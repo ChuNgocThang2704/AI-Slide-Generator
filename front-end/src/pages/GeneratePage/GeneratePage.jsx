@@ -2,10 +2,13 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import { projectService, documentService } from '../../services/documentService';
+import { templateService } from '../../services/templateService';
 import { evaluatePromptQuality } from '../../utils/promptQuality';
+import { codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
+import { explainGenerationError } from '../../utils/generationErrors';
 import {
-  Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X,
-  LayoutDashboard, AlertCircle, CheckCircle2, Library, Search,
+  Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
+  LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
 } from 'lucide-react';
 import './GeneratePage.css';
 
@@ -28,8 +31,6 @@ const PROMPT_SUGGESTIONS = [
   },
 ];
 
-
-
 export default function GeneratePage() {
   const { addProject, updateProject } = useProjectStore();
   const { addToast } = useUIStore();
@@ -44,17 +45,67 @@ export default function GeneratePage() {
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryDocuments, setLibraryDocuments] = useState([]);
   const [librarySearch, setLibrarySearch] = useState('');
+  // The user's own PowerPoint templates: uploaded here without a deck, picked before generating.
+  const [myTemplates, setMyTemplates] = useState([]);
+  const [templateId, setTemplateId] = useState(null);
+  const [templateUploading, setTemplateUploading] = useState(false);
+  const [fastMode, setFastMode] = useState(false);
   const [form, setForm] = useState({
     prompt: '',
     slideCount: 8,
-    templateId: 'soft-blue',
   });
+  React.useEffect(() => {
+    let cancelled = false;
+    templateService.getAll()
+      .then((items) => { if (!cancelled) setMyTemplates(items.filter((item) => item.sourceType === 'CUSTOM_PPTX')); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleTemplateUpload = async (event) => {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked) return;
+    const extension = picked.name.slice(picked.name.lastIndexOf('.')).toLowerCase();
+    if (!['.pptx', '.potx'].includes(extension)) {
+      addToast('Chỉ hỗ trợ template PowerPoint định dạng PPTX hoặc POTX', 'error');
+      return;
+    }
+    if (picked.size > 50 * 1024 * 1024) {
+      addToast('Dung lượng template tối đa là 50MB', 'error');
+      return;
+    }
+    setTemplateUploading(true);
+    try {
+      const template = await templateService.uploadCustom(picked);
+      setMyTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
+      setTemplateId(template.id);
+      addToast(`Đã lưu template "${template.name}" vào thư viện của bạn`, 'success');
+    } catch (error) {
+      addToast(error.message || 'Không thể phân tích template PowerPoint', 'error');
+    } finally {
+      setTemplateUploading(false);
+    }
+  };
+
+  const handleTemplateDelete = async (template) => {
+    try {
+      await templateService.deleteCustom(template.id);
+      setMyTemplates((current) => current.filter((item) => item.id !== template.id));
+      if (templateId === template.id) setTemplateId(null);
+    } catch (error) {
+      addToast(error.message || 'Không thể xóa template', 'error');
+    }
+  };
+
+  // Why the last attempt failed, shown right under the prompt (not a toast that disappears).
+  const [genError, setGenError] = useState(null);
   const promptQuality = evaluatePromptQuality(form.prompt, { hasFile: Boolean(uploadedFileData) });
 
   // Progress states
   const [showProgress, setShowProgress] = useState(false);
   const [progressVal, setProgressVal] = useState(0);
-  const [progressStatus, setProgressStatus] = useState('Đang gửi dữ liệu đến AI...');
+  const [progressStatus, setProgressStatus] = useState('Đang gửi nội dung để xử lý...');
   const [currentProjectId, setCurrentProjectId] = useState(null);
   const [pollingIntervalId, setPollingIntervalId] = useState(null);
 
@@ -176,7 +227,7 @@ export default function GeneratePage() {
     if (pct >= 100 || aiStatus === 'completed') {
       return 'Hoàn thành! Đang chuẩn bị mở trình soạn thảo...';
     }
-    return 'AI đang tạo slide, Vui lòng chờ...';
+    return 'Đang xây dựng nội dung và bố cục slide, vui lòng chờ...';
   };
 
   // Hủy tác vụ
@@ -215,28 +266,40 @@ export default function GeneratePage() {
     }
 
     let intervalId = null;
+    setGenError(null);
 
     try {
       setLoading(true);
       setProgressVal(0);
-      setProgressStatus('Đang khởi tạo project...');
+      setProgressStatus('Đang chuẩn bị bài trình chiếu...');
       setShowProgress(true);
       const promptText = form.prompt.trim();
       
       const project = await projectService.create(
         promptText,
-        form.templateId,
+        // Every prompt gets its own template, derived from the subject, unless the user picked one.
+        templateId || makeThemeCode(promptText),
         promptText,
         uploadedFileData?.fileUrl || null,
         uploadedFileData?.fileName || null,
         uploadedFileData?.fileSize || null,
-        uploadedFileData?.sourceDocId || null
+        uploadedFileData?.sourceDocId || null,
+        fastMode
       );
       
       addProject(project);
+      // The keyword-based template is applied at once; the AI's design for the same subject
+      // replaces it in the background (the slides are still being generated meanwhile).
+      if (!templateId) projectService.themeBrief(promptText).then((brief) => {
+        if (!brief) return null;
+        const code = codeFromBrief(brief, promptText);
+        return projectService.update(project.id, { templateId: code }).then(() => {
+          updateProject(project.id, { templateId: code });
+        });
+      }).catch(() => {});
       setCurrentProjectId(project.id);
       setProgressVal(0);
-      setProgressStatus('Đang khởi tạo tác vụ...');
+      setProgressStatus('Đang bắt đầu tạo slide...');
       setShowProgress(true);
 
       // Bắt đầu vòng lặp check status mỗi 1.5 giây
@@ -262,7 +325,7 @@ export default function GeneratePage() {
             setPollingIntervalId(null);
             setShowProgress(false);
             setLoading(false);
-            addToast(res.errorMessage || 'AI sinh slide thất bại, vui lòng thử lại', 'error');
+            setGenError(explainGenerationError(res.errorMessage));
           } else if (status === 'cancelled') {
             clearInterval(intervalId);
             setPollingIntervalId(null);
@@ -279,7 +342,7 @@ export default function GeneratePage() {
       setPollingIntervalId(intervalId);
 
     } catch (err) {
-      addToast(err.message || 'Tạo project thất bại', 'error');
+      setGenError(explainGenerationError(err.message, { status: err.status }));
       setShowProgress(false);
       setLoading(false);
     }
@@ -293,31 +356,52 @@ export default function GeneratePage() {
           <h1 className="gen2-title">
             <Sparkles size={26} style={{ color: '#a89fff' }} /> Tạo slide với AI
           </h1>
-          <p className="gen2-desc">Nhập chủ đề, chọn template, AI sẽ tạo slide thuyết trình cho bạn</p>
+          <p className="gen2-desc">Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn</p>
         </div>
 
         <div className="gen2-form-card">
           {/* Prompt */}
           <div className="gen2-field">
-            <label className="gen2-label">📝 Chủ đề thuyết trình</label>
+            <label className="gen2-label"><PenLine size={15} /> Chủ đề thuyết trình</label>
             <textarea
               id="gen-prompt"
               className="input gen2-textarea"
               rows={4}
               placeholder="Ví dụ: Giới thiệu về Trí Tuệ Nhân Tạo và ứng dụng trong giáo dục hiện đại..."
               value={form.prompt}
-              onChange={(e) => setForm({ ...form, prompt: e.target.value })}
+              onChange={(e) => { setForm({ ...form, prompt: e.target.value }); if (genError) setGenError(null); }}
               disabled={loading || uploading}
             />
-            <div className={`gen2-prompt-quality ${promptQuality.level}`} role="status">
-              {promptQuality.valid
-                ? <CheckCircle2 size={16} aria-hidden="true" />
-                : <AlertCircle size={16} aria-hidden="true" />}
-              <div>
-                <strong>{promptQuality.label}</strong>
-                <span>{promptQuality.message}</span>
+            {genError ? (
+              <div className="gen2-prompt-quality error" role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
+                <div>
+                  <strong>{genError.title}</strong>
+                  <span>{genError.detail}</span>
+                  {genError.action && (
+                    <div className="gen2-error-actions">
+                      {genError.action === 'upgrade' && (
+                        <button type="button" className="gen2-error-btn primary" onClick={() => navigate('/pricing')}>Nâng cấp gói</button>
+                      )}
+                      {genError.action === 'retry' && (
+                        <button type="button" className="gen2-error-btn primary" onClick={handleCreate} disabled={loading}>Thử lại</button>
+                      )}
+                      <button type="button" className="gen2-error-btn" onClick={() => setGenError(null)}>Đóng</button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className={`gen2-prompt-quality ${promptQuality.level}`} role="status">
+                {promptQuality.valid
+                  ? <CheckCircle2 size={16} aria-hidden="true" />
+                  : <AlertCircle size={16} aria-hidden="true" />}
+                <div>
+                  <strong>{promptQuality.label}</strong>
+                  <span>{promptQuality.message}</span>
+                </div>
+              </div>
+            )}
             <div className="gen2-suggestions">
               {PROMPT_SUGGESTIONS.map((suggestion) => (
                 <button
@@ -336,7 +420,7 @@ export default function GeneratePage() {
           {/* File Upload Zone */}
           <div className="gen2-field">
             <div className="gen2-source-heading">
-              <label className="gen2-label">📁 Tài liệu nguồn (PDF / DOCX)</label>
+              <label className="gen2-label"><FolderOpen size={15} /> Tài liệu nguồn (PDF / DOCX)</label>
               <button
                 type="button"
                 className="gen2-library-trigger"
@@ -383,7 +467,38 @@ export default function GeneratePage() {
             )}
           </div>
 
+          <div className="gen2-field">
+            <label className="gen2-label"><Palette size={15} /> Template</label>
+            <div className="gen2-tpl-row">
+              <button type="button" className={`gen2-tpl-chip${templateId ? '' : ' selected'}`} onClick={() => setTemplateId(null)} disabled={loading}>
+                Tự động theo chủ đề
+              </button>
+              {myTemplates.map((template) => (
+                <span key={template.id} className={`gen2-tpl-chip${templateId === template.id ? ' selected' : ''}`}>
+                  <button type="button" className="gen2-tpl-pick" onClick={() => setTemplateId(template.id)} disabled={loading} title={template.name}>
+                    <i style={{ background: template.primaryColor || template.backgroundColor || '#4f46e5' }} />
+                    <span>{template.name}</span>
+                  </button>
+                  <button type="button" className="gen2-tpl-del" onClick={() => handleTemplateDelete(template)} disabled={loading} aria-label={`Xóa template ${template.name}`}>
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+              <label className={`gen2-tpl-chip gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
+                {templateUploading ? <Loader2 size={13} className="spin" /> : <UploadCloud size={13} />}
+                {templateUploading ? 'Đang phân tích...' : 'Upload template PPTX'}
+                <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
+              </label>
+            </div>
+          </div>
 
+          <label className="gen2-fast">
+            <input type="checkbox" checked={fastMode} onChange={(event) => setFastMode(event.target.checked)} disabled={loading} />
+            <span>
+              <strong>Tạo nhanh (bản nháp)</strong>
+              <small>Nhanh hơn: AI bỏ bước viết tài liệu nền và bước trau chuốt ghi chú diễn giả, nội dung gọn hơn.</small>
+            </span>
+          </label>
 
           <button
             id="create-btn"
@@ -393,7 +508,7 @@ export default function GeneratePage() {
           >
             {loading && !showProgress ? (
               <>
-                <Loader2 size={18} className="spin" /> Đang tạo project...
+                <Loader2 size={18} className="spin" /> Đang chuẩn bị bài trình chiếu...
               </>
             ) : (
               <>
@@ -410,7 +525,7 @@ export default function GeneratePage() {
           <div className="gen2-progress-modal">
             <div className="gen2-progress-header">
               <Sparkles size={32} className="gen2-progress-sparkle spin-slow" />
-              <h3>Đang tạo slide với AI</h3>
+              <h3>Đang tạo bài trình chiếu</h3>
             </div>
             
             <div className="gen2-progress-circle-container">

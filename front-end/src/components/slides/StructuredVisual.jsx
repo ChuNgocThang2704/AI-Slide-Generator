@@ -171,7 +171,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
   const [cellRange, setCellRange] = useState(null);
   const cellRangeRef = useRef(null);
   const selectingRef = useRef(false);
-  const visibleRows = rows.slice(0, 8);
+  const visibleRows = rows;
   const density = Math.max(headers.length, rows.length);
   const visibleCells = [...headers, ...visibleRows.flat()].map((value) => String(value ?? ''));
   const cellWidth = Math.max(72, 810 / Math.max(1, headers.length));
@@ -496,7 +496,8 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
   if (!headers.length) return <div className="sv-empty">Không có dữ liệu bảng</div>;
 
   return (
-    <div className="sv-table-wrap" style={{ borderColor: theme.surfaceBorder, '--table-font-size': `${tableFontSize}px` }}
+    <div className="sv-table-wrap" style={{ borderColor: theme.surfaceBorder, '--table-font-size': `${tableFontSize}px`,
+      '--cell-padding-y': rows.length > 8 ? '2px' : undefined }}
       onPaste={pasteCellMatrix}
       onPointerDown={(event) => {
         if (event.target.closest('.sv-cell-editor, .sv-column-resizer, .sv-row-resizer')) {
@@ -576,12 +577,18 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
 
 function chartData(chart) {
   const labels = chart?.labels || chart?.categories || [];
+  // The AI backend emits Chart.js-style `datasets: [{ label, data }]`, not
+  // the `series: [{ name, values }]` shape this component edits in — without
+  // this, every freshly generated chart falls through to the single-series
+  // fallback with an empty values array and renders as "no data".
   const rawSeries = Array.isArray(chart?.series) && chart.series.length
     ? chart.series
-    : [{ name: chart?.title || 'Giá trị', values: chart?.values || [] }];
+    : Array.isArray(chart?.datasets) && chart.datasets.length
+      ? chart.datasets
+      : [{ name: chart?.title || 'Giá trị', values: chart?.values || [] }];
   const series = rawSeries.map((item, index) => ({
     ...(item && typeof item === 'object' ? item : {}),
-    name: item?.name || `Dữ liệu ${index + 1}`,
+    name: item?.name || item?.label || `Dữ liệu ${index + 1}`,
     values: (item?.values || item?.data || []).map((value) => Number(value) || 0),
   }));
   return { labels: labels.map(String), series };

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Callable, Awaitable
 
+import asyncio
+import os
 import httpx
 
 import io
@@ -191,9 +193,15 @@ async def fetch_external_image(
     # Giới hạn ở 5 truy vấn hàng đầu để đảm bảo nhanh và hoạt động ổn định
     query_list = query_list[:5]
 
+    # Each judged candidate is one vision call (5-10 s); a slide whose first few photos are all
+    # off-topic will not get a better one from the 25th, so stop and let the slide go without.
+    judge_budget = int(os.getenv("STOCK_MAX_JUDGED_PER_SLIDE", "6"))
+    judged = 0
     for provider in providers:
         provider_l = str(provider or "").strip().lower()
         for query in query_list:
+            if vlm_validate_fn is not None and judged >= judge_budget:
+                return None
             candidates: List[Dict[str, Any]] = []
             if provider_l == "wikimedia":
                 candidates = await _search_wikimedia(client, query)
@@ -203,17 +211,32 @@ async def fetch_external_image(
             # Giới hạn ở 3 ứng viên hàng đầu cho mỗi truy vấn để đảm bảo nhanh
             candidates = candidates[:3]
             
+            if vlm_validate_fn is not None:
+                # The few candidates of one search are downloaded and judged side by side (the
+                # judge is a vision call of several seconds each); the first one in search order
+                # that passes is taken, the same photo the one-by-one loop would have chosen.
+                candidates = candidates[: max(0, judge_budget - judged)]
+
+                async def _check(meta: Dict[str, Any]):
+                    downloaded = await _download_image(client, str(meta.get("image_url") or ""))
+                    if not downloaded:
+                        return None, False
+                    return downloaded, bool(await vlm_validate_fn(downloaded["bytes"], meta))
+
+                checked = await asyncio.gather(*[_check(meta) for meta in candidates], return_exceptions=True)
+                judged += sum(1 for item in checked if not isinstance(item, BaseException) and item[0] is not None)
+                for meta, outcome in zip(candidates, checked):
+                    if isinstance(outcome, BaseException):
+                        continue
+                    downloaded, is_valid = outcome
+                    if downloaded is not None and is_valid:
+                        return {**meta, **downloaded}
+                continue
+
             for meta in candidates:
                 downloaded = await _download_image(client, str(meta.get("image_url") or ""))
                 if not downloaded:
                     continue
-                
-                # Kiểm tra gọi lại (callback) độ liên quan/an toàn của VLM nếu được cung cấp
-                if vlm_validate_fn is not None:
-                    is_valid = await vlm_validate_fn(downloaded["bytes"], meta)
-                    if not is_valid:
-                        continue
-                        
                 return {
                     **meta,
                     **downloaded,

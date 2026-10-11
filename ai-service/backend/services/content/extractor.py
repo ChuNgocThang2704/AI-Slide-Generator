@@ -10,6 +10,7 @@ composing specialised mixins:
   - ImageExtractionMixin → services.content.image_extraction
 """
 import asyncio
+import copy
 import json
 from typing import Dict, List, Any, Optional, Callable, Awaitable
 import re
@@ -37,7 +38,7 @@ from services.content.json_utils import (
     try_fix_json as _try_fix_json_util,
 )
 from services.content.input_processing import InputProcessingMixin
-from services.content.llm_client import LLMClientMixin
+from services.content.llm_client import LLMClientMixin, llm_gateway_headers
 from services.content.slide_normalizer import SlideNormalizerMixin
 from services.content.slide_pipeline import SlidePipelineMixin
 from services.lecture_quality import (
@@ -49,6 +50,11 @@ from services.lecture_quality import (
     select_relevant_source_excerpt,
 )
 from services.content.image_extraction import ImageExtractionMixin
+from services.presentation_mode import classify_presentation_mode, lock_presentation_mode
+from services.source_retrieval import retrieve_source_pages
+from services.deck_planner import generate_outline_first_deck
+from services.llm_telemetry import infer_call_purpose, monotonic_start, record_llm_call
+from services.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
 
 
 try:
@@ -72,6 +78,11 @@ try:
         GEMINI_API_KEY,
         GEMINI_MODEL,
         GEMINI_TIMEOUT_SEC,
+        SOURCE_RETRIEVAL_ENABLED,
+        SOURCE_EMBEDDING_ENABLED,
+        SOURCE_EMBEDDING_MODEL,
+        SOURCE_RETRIEVAL_MIN_CONFIDENCE,
+        SOURCE_RETRIEVAL_MAX_PAGES,
         LLM_FINAL_COMPOSE,
         LLM_FINAL_COMPOSE_ENFORCE_OUTLINE,
         LLM_FINAL_COMPOSE_AUTO,
@@ -110,6 +121,11 @@ except Exception:
     GEMINI_API_KEY = ""
     GEMINI_MODEL = "gemini-3.1-flash-lite-preview"
     GEMINI_TIMEOUT_SEC = 120.0
+    SOURCE_RETRIEVAL_ENABLED = True
+    SOURCE_EMBEDDING_ENABLED = True
+    SOURCE_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    SOURCE_RETRIEVAL_MIN_CONFIDENCE = 0.62
+    SOURCE_RETRIEVAL_MAX_PAGES = 8
     LLM_FINAL_COMPOSE = True
     LLM_FINAL_COMPOSE_ENFORCE_OUTLINE = False
     LLM_FINAL_COMPOSE_AUTO = True
@@ -233,6 +249,10 @@ class ContentExtractor(
         self._focused_source_content: str = ""
         # Tiến độ extract (progress_cb): đếm mỗi lần vLLM trả JSON hợp lệ.
         self._extract_progress: Optional[Dict[str, Any]] = None
+        self._generation_context = GenerationContext()
+
+    def _set_generation_context(self, context: GenerationContext) -> None:
+        bind_legacy_extractor_state(self, context)
 
     async def _ensure_auto_min_slide_count(
         self,
@@ -382,7 +402,45 @@ class ContentExtractor(
         if len(source) <= max_chars:
             return source
 
-        page_index = build_source_page_index(source)
+        retrieval = None
+        retrieval_candidates = ""
+        if SOURCE_RETRIEVAL_ENABLED:
+            try:
+                retrieval = await asyncio.to_thread(
+                    retrieve_source_pages,
+                    source,
+                    instruction,
+                    model_name=SOURCE_EMBEDDING_MODEL,
+                    semantic_enabled=SOURCE_EMBEDDING_ENABLED,
+                    max_pages=SOURCE_RETRIEVAL_MAX_PAGES,
+                )
+                if retrieval.pages:
+                    retrieval_candidates = excerpt_from_source_pages(
+                        source,
+                        retrieval.pages,
+                        max_chars=max(max_chars, 50000),
+                        include_neighbors=False,
+                    )
+                    print(
+                        "[pipeline] source retrieval candidates "
+                        f"pages={retrieval.pages} "
+                        f"confidence={retrieval.confidence:.2f} "
+                        f"method={retrieval.method}"
+                    )
+                    if (
+                        retrieval.confidence >= SOURCE_RETRIEVAL_MIN_CONFIDENCE
+                        and not (self.vllm_available or self.gemini_available)
+                    ):
+                        return excerpt_from_source_pages(
+                            source,
+                            retrieval.pages,
+                            max_chars=max_chars,
+                            include_neighbors=True,
+                        )
+            except Exception as exc:
+                print(f"[pipeline] source retrieval failed: {exc}")
+
+        page_index = build_source_page_index(retrieval_candidates or source)
         if page_index and (self.vllm_available or self.gemini_available):
             messages = [
                 {
@@ -442,6 +500,19 @@ class ContentExtractor(
                 )
             except Exception as exc:
                 print(f"[pipeline] AI semantic scope failed: {exc}")
+
+        if (
+            retrieval is not None
+            and retrieval.pages
+            and retrieval.confidence >= SOURCE_RETRIEVAL_MIN_CONFIDENCE
+        ):
+            print("[pipeline] AI reranker unavailable; using retrieval candidates")
+            return excerpt_from_source_pages(
+                source,
+                retrieval.pages,
+                max_chars=max_chars,
+                include_neighbors=True,
+            )
 
         return select_relevant_source_excerpt(
             source,
@@ -552,6 +623,10 @@ class ContentExtractor(
             "- For a numbered slide outline, preserve the exact slide order and count. Never merge, split, reorder, or replace a requested slide.\n"
             "- Preserve every requested visual type and its data verbatim: table headers/rows, chart labels/values/units, and image subject. Put them only in their corresponding numbered section.\n"
             f"- Generate enough sections and detail to cover roughly {target_slides} slides.\n"
+            "- Use a precise number only when it is given in the prompt, computed from numbers in the prompt "
+            "(say so: a total, a growth rate), or established general knowledge (a historical date, a constant). "
+            "NEVER invent statistics, survey or study results, percentages, financial figures, targets, forecasts, "
+            "or the names of studies and organisations; describe such points qualitatively instead.\n"
             "- Write in a formal, informative, and engaging tone.\n"
             "- DO NOT output slide JSON or code blocks. Output ONLY raw text/markdown content."
             "\n\n"
@@ -577,6 +652,7 @@ class ContentExtractor(
         should_stop: Optional[Callable[[], Awaitable[bool]]] = None,
         user_instruction: Optional[str] = None,
         doc_title_hint: Optional[str] = None,
+        source_is_document: bool = False,
     ) -> Dict[str, Any]:
         """
         Trích xuất và cấu trúc hóa nội dung thành format phù hợp cho slide.
@@ -603,11 +679,31 @@ class ContentExtractor(
             }
         """
         target_slides = int(target_slides_override or 10)
-        self._user_instruction = user_instruction or ""
-        self._doc_title_hint = doc_title_hint or ""
-        self._source_content = raw_content or ""
-        self._focused_source_content = self._source_content
-        self._lecture_mode = detect_lecture_mode(self._source_content, self._user_instruction)
+        context = GenerationContext(
+            task_id=str(getattr(self, "_telemetry_task_id", "") or ""),
+            source_text=raw_content or "",
+            focused_source_text=raw_content or "",
+            user_instruction=user_instruction or "",
+            doc_title_hint=doc_title_hint or "",
+            target_slides=target_slides,
+            force_exact_slide_count=force_exact_slide_count,
+        )
+        self._set_generation_context(context)
+        self._mode_decision = await classify_presentation_mode(
+            self, self._source_content, self._user_instruction
+        )
+        self._presentation_mode = str(self._mode_decision.get("mode") or "presentation")
+        self._lecture_mode = self._presentation_mode == "lecture"
+        context = context.evolve(
+            presentation_mode=self._presentation_mode,
+            mode_decision=self._mode_decision,
+        )
+        self._set_generation_context(context)
+        print(
+            "[mode_classifier] "
+            f"mode={self._presentation_mode} confidence={self._mode_decision.get('confidence')} "
+            f"provider={self._mode_decision.get('provider')}"
+        )
         if self._lecture_mode:
             print("[pipeline] lecture mode enabled")
         original_language_hint = self._resolve_output_language_hint(
@@ -621,16 +717,23 @@ class ContentExtractor(
 
         explicit_deck = self._parse_explicit_slide_blocks(raw_content)
         if explicit_deck:
+            self._set_generation_context(context.evolve(mode=GenerationMode.EXPLICIT_SLIDES))
             print(f"Detected explicit slide blocks: {len(explicit_deck.get('slides') or [])} slide(s)")
             structured = self._normalize_structured_content(explicit_deck)
             if force_exact_slide_count and target_slides_override:
                 structured = await self._force_slide_count_exact(structured, target_slides_override)
             if progress_cb:
                 await progress_cb(1, 1)
-            return enrich_lecture_deck(structured, self._source_content, self._user_instruction)
+            return self._finalize_presentation_mode(structured)
 
         # Nếu đầu vào là câu lệnh ngắn/dàn ý, tự động sinh nội dung chi tiết trước
-        self._is_document_mode = not self._is_prompt_input(raw_content)
+        # An uploaded file remains authoritative even when it is shorter than
+        # the heuristic 800-character prompt threshold.
+        self._is_document_mode = source_is_document or not self._is_prompt_input(raw_content)
+        context = context.evolve(
+            mode=GenerationMode.DOCUMENT if self._is_document_mode else GenerationMode.PROMPT
+        )
+        self._set_generation_context(context)
         if self._is_document_mode:
             print("[pipeline] document mode: expand will be skipped to preserve technical detail")
             if self._user_instruction:
@@ -646,8 +749,10 @@ class ContentExtractor(
                     )
                     raw_content = focused_content
                     self._focused_source_content = focused_content
+                    context = context.evolve(focused_source_text=focused_content)
+                    self._set_generation_context(context)
 
-        if (self.vllm_available or self.gemini_available) and not self._is_document_mode:
+        if (self.vllm_available or self.gemini_available) and not self._is_document_mode and not getattr(self, "_fast_draft", False):
             print(f"Detected prompt/outline input. Pre-generating detailed content for {target_slides} slides...")
             if progress_cb:
                 await progress_cb(1, 18)
@@ -672,16 +777,18 @@ class ContentExtractor(
         # _llm_completion_plain_text() routes every pass to Gemini.
         if not self.vllm_available and not self.gemini_available:
             structured = self._normalize_structured_content(self._fallback_structure(raw_content))
-            if force_exact_slide_count and target_slides_override:
+            outline_locked = bool(structured.get("_outline_locked"))
+            if not outline_locked and force_exact_slide_count and target_slides_override:
                 structured = await self._force_slide_count_exact(structured, target_slides_override)
-            structured = await self._ensure_auto_min_slide_count(
-                structured,
-                target_slides_override=target_slides_override,
-                force_exact_slide_count=force_exact_slide_count,
-            )
+            if not outline_locked:
+                structured = await self._ensure_auto_min_slide_count(
+                    structured,
+                    target_slides_override=target_slides_override,
+                    force_exact_slide_count=force_exact_slide_count,
+                )
             if progress_cb:
                 await progress_cb(1, 1)
-            return enrich_lecture_deck(structured, self._source_content, self._user_instruction)
+            return self._finalize_presentation_mode(structured)
 
         if progress_cb:
             self._progress_track_begin(progress_cb)
@@ -711,7 +818,7 @@ class ContentExtractor(
                     raw_content=raw_content,
                     hint=self._doc_title_hint,
                 )
-                return enrich_lecture_deck(structured, self._source_content, self._user_instruction)
+                return self._finalize_presentation_mode(structured)
 
             if should_stop and await should_stop():
                 raise TaskCancelledError("Task cancelled by user")
@@ -735,26 +842,61 @@ class ContentExtractor(
                 )
             target_slides = int(target_slides_override or slide_plan.get("target") or 10)
 
-            structured = await self._expand_group_generate_refine_pipeline(
-                merged_summary, target_slides
-            )
-            if force_exact_slide_count and target_slides_override:
+            try:
+                print(f"[outline_first] planning exact {target_slides}-slide deck")
+                planned = await generate_outline_first_deck(
+                    self,
+                    source_text=merged_summary["content"],
+                    user_instruction=self._user_instruction,
+                    target_slides=target_slides,
+                    presentation_mode=self._presentation_mode,
+                    language=getattr(self, "_slide_lang_hint", "auto") or "auto",
+                )
+                # The outline author already satisfies the locked schema. The legacy
+                # normalizer may discard a short cover/closing slide, which breaks the
+                # exact-count contract before semantic review can run.
+                structured = copy.deepcopy(planned)
+                structured["requirement_spec"] = planned.get("requirement_spec") or []
+                structured["locked_outline"] = planned.get("locked_outline") or []
+                structured["_outline_locked"] = True
+                print("[outline_first] outline locked and deck authored")
+            except Exception as outline_error:
+                print(f"[outline_first] fallback to legacy pipeline: {outline_error}")
+                structured = await self._expand_group_generate_refine_pipeline(
+                    merged_summary, target_slides
+                )
+            outline_locked = bool(structured.get("_outline_locked"))
+            if not outline_locked and force_exact_slide_count and target_slides_override:
                 structured = await self._force_slide_count_exact(structured, target_slides_override)
-            structured = await self._ensure_auto_min_slide_count(
-                structured,
-                target_slides_override=target_slides_override,
-                force_exact_slide_count=force_exact_slide_count,
-            )
+            if not outline_locked:
+                structured = await self._ensure_auto_min_slide_count(
+                    structured,
+                    target_slides_override=target_slides_override,
+                    force_exact_slide_count=force_exact_slide_count,
+                )
             structured["title"] = self._resolve_deck_title(
                 candidate=structured.get("title"),
                 raw_content=raw_content,
                 hint=self._doc_title_hint,
             )
-            return enrich_lecture_deck(structured, self._source_content, self._user_instruction)
+            return self._finalize_presentation_mode(structured)
         finally:
             if progress_cb:
                 await self._progress_track_finalize()
                 self._progress_track_clear()
+
+    def _finalize_presentation_mode(self, structured: Dict[str, Any]) -> Dict[str, Any]:
+        deck = lock_presentation_mode(structured, getattr(self, "_mode_decision", None))
+        if deck.get("_outline_locked"):
+            return deck
+        return enrich_lecture_deck(
+            deck,
+            self._source_content,
+            self._user_instruction,
+            locked_mode=getattr(self, "_presentation_mode", ""),
+        )
+        context = context.evolve(output_language=self._slide_lang_hint)
+        self._set_generation_context(context)
 
     def _resolve_deck_title(
         self,
@@ -841,103 +983,6 @@ class ContentExtractor(
             
         return "Bài thuyết trình"
 
-    async def _extract_compact_content(
-        self,
-        raw_content: str,
-        target_slides: int,
-        chunk_mode: bool,
-        fast_mode: bool = False,
-        compose_mode: bool = False,
-        min_slides: Optional[int] = None,
-        section_count: int = 0,
-        outline: Optional[List[Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
-        """Run one chat call that returns final slide JSON for already-compact content.
-
-        Safe retry policy:
-        - Attempt 0: normal call, result is saved as best_result.
-        - Attempt 1 (compose mode only): use fast_mode to reduce num_predict/VRAM pressure.
-          If attempt 1 crashes, return best_result from attempt 0 instead of fallback.
-        """
-        best_result: Optional[Dict[str, Any]] = None
-
-        try:
-            for attempt in range(2):
-                messages = self._build_compose_messages(
-                    raw_content,
-                    target_slides=target_slides,
-                    section_count=section_count,
-                    enforce_expansion=(compose_mode and attempt == 1),
-                    outline=outline,
-                ) if compose_mode else self._build_messages(
-                    raw_content,
-                    target_slides=target_slides,
-                    chunk_mode=chunk_mode,
-                    fast_mode=fast_mode,
-                )
-
-                # Retry uses fast_mode to cut num_predict and lower VRAM pressure.
-                _fast = fast_mode or (attempt == 1 and compose_mode)
-
-                try:
-                    structured_content = await self._request_json_dict(
-                        messages,
-                        target_slides=target_slides,
-                        fast_mode=_fast,
-                        compose_mode=compose_mode,
-                        structured_output=(
-                            "slide_deck" if compose_mode else None
-                        ),
-                    )
-                except TaskCancelledError:
-                    raise
-                except Exception as req_err:
-                    print(f"LLM call attempt {attempt + 1} failed: {req_err}")
-                    # Retry crashed → preserve attempt 0 result, don't fall to fallback
-                    if best_result is not None:
-                        print(
-                            f"Retry failed; returning saved result from attempt 1 "
-                            f"({len(best_result.get('slides', []))} slides)"
-                        )
-                        return best_result
-                    continue  # attempt 0 failed, still try attempt 1
-
-                # Soft-validate — skip invalid structure silently
-                if not isinstance(structured_content, dict):
-                    continue
-                if "title" not in structured_content or "slides" not in structured_content:
-                    continue
-                if not isinstance(structured_content["slides"], list):
-                    continue
-
-                slide_count = len(structured_content.get("slides", []))
-                normalized = self._normalize_structured_content(structured_content)
-
-                # Always keep the richest valid result seen so far
-                if best_result is None or slide_count > len(best_result.get("slides", [])):
-                    best_result = normalized
-
-                if compose_mode and min_slides and slide_count < min_slides and attempt == 0:
-                    print(
-                        f"Compose returned only {slide_count} slides (< {min_slides}), "
-                        f"retrying with stronger expansion prompt"
-                    )
-                    continue
-
-                print(f"Successfully parsed JSON: {slide_count} slides")
-                return normalized
-
-        except TaskCancelledError:
-            raise
-        except Exception as e:
-            print(f"Error extracting content with LLM: {e}")
-
-        if best_result is not None:
-            print(f"Returning best saved result: {len(best_result.get('slides', []))} slides")
-            return best_result
-        return self._normalize_structured_content(self._fallback_structure(raw_content))
-
-
     async def _request_json_dict(
         self,
         messages: List[Dict[str, str]],
@@ -945,6 +990,7 @@ class ContentExtractor(
         fast_mode: bool = False,
         compose_mode: bool = False,
         structured_output: Optional[str] = None,
+        call_purpose: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Gọi vLLM chat và parse JSON object đầu tiên trong response.
 
@@ -952,6 +998,7 @@ class ContentExtractor(
             None — không guided JSON.
             \"slide_deck\" | \"expanded_text\" | \"sections\" | \"bullet\" | \"bullets\".
         """
+        purpose = call_purpose or infer_call_purpose()
         _model, _msgs, _opts = self.model_name, messages, self._build_llm_options(
             target_slides=target_slides,
             fast_mode=fast_mode,
@@ -973,6 +1020,7 @@ class ContentExtractor(
 
         base_payload: Dict[str, Any] = {
             "model": _model,
+            "stream": False,
             "messages": _msgs,
             "temperature": float(_opts.get("temperature", 0.1)),
             "top_p": float(_opts.get("top_p", 0.9)),
@@ -999,14 +1047,29 @@ class ContentExtractor(
         )
 
         async def _vllm_chat_once(p: Dict[str, Any]) -> tuple:
-            async with httpx.AsyncClient(timeout=timeout_cfg) as client:
-                resp = await client.post(
-                    f"{self.vllm_base_url}/v1/chat/completions",
-                    json=p,
-                    auth=self.vllm_basic_auth,
+            attempt_started = monotonic_start()
+            try:
+                async with httpx.AsyncClient(timeout=timeout_cfg) as client:
+                    resp = await client.post(
+                        f"{self.vllm_base_url}/v1/chat/completions",
+                        json=p,
+                        headers=llm_gateway_headers(),
+                        auth=self.vllm_basic_auth,
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                record_llm_call(
+                    self, purpose=purpose, provider="vllm", model=_model,
+                    started_at=attempt_started, status="success", max_tokens=int(p.get("max_tokens") or max_tokens),
+                    json_mode=True,
                 )
-                resp.raise_for_status()
-                data = resp.json()
+            except Exception as error:
+                record_llm_call(
+                    self, purpose=purpose, provider="vllm", model=_model,
+                    started_at=attempt_started, status="error", max_tokens=int(p.get("max_tokens") or max_tokens),
+                    json_mode=True, error=error,
+                )
+                raise
             choice0 = data.get("choices", [{}])[0]
             txt = (choice0.get("message") or {}).get("content", "") or ""
             fr = choice0.get("finish_reason")
@@ -1056,6 +1119,8 @@ class ContentExtractor(
                 max_tokens=max_tokens,
                 temperature=float(_opts.get("temperature", 0.1)),
                 json_mode=True,
+                call_purpose=purpose,
+                fallback_from="vllm",
             )
             finish_reason = "stop"
 
@@ -1093,33 +1158,6 @@ class ContentExtractor(
             result_text,
             clean_result_text=self._clean_result_text,
         )
-
-    async def _extract_single_chunk(self, chunk_content: str, fast_mode: bool = False) -> Dict[str, Any]:
-        """Xử lý 1 chunk với LLM (vLLM)."""
-        target_slides = self._estimate_target_slides(chunk_content, chunk_mode=True)
-        if fast_mode:
-            target_slides = max(AUTO_MIN_SLIDES, target_slides - 1)
-        messages = self._build_messages(
-            chunk_content,
-            target_slides=target_slides,
-            chunk_mode=True,
-            fast_mode=fast_mode,
-        )
-
-        try:
-            structured_content = await self._request_json_dict(
-                messages,
-                target_slides=target_slides,
-                fast_mode=fast_mode,
-                compose_mode=False,
-                structured_output="slide_deck",
-            )
-            return self._normalize_structured_content(structured_content)
-        except TaskCancelledError:
-            raise
-        except Exception as e:
-            print(f"Error extracting chunk: {e}")
-            return self._normalize_structured_content(self._fallback_structure(chunk_content))
 
     def _estimate_target_slides(self, content: str, chunk_mode: bool) -> int:
         """Estimate target slide count to keep output within token budget."""
@@ -1242,7 +1280,8 @@ class ContentExtractor(
             "- Never end with ... or …\n"
             f"- Each slide: 3–5 bullets. Slide title: 3–8 words.\n"
             f"- You MUST return EXACTLY {target_slides} slides. If running out of tokens: close JSON cleanly—do not leave half sentences.\n"
-            "- Slide 1 must be a cover with layout='intro', the deck topic as title, and no more than two short subtitle bullets.\n"
+            "- Slide 1 must be a cover with layout='intro', the deck topic as title, and exactly one 8-16 word subtitle bullet that previews the whole deck's scope.\n"
+            "- The cover subtitle must not define the topic, state a detail/fact, repeat the title, use a label such as Definition/Overview, or contain a colon.\n"
             "- The final slide must use layout='thankyou' and contain a concise closing or Q&A invitation with no more than two bullets.\n"
             "- Both cover and closing are included in the exact requested slide count; do not append them as extra slides.\n"
             "- No duplicated content across slides.\n"
@@ -1339,6 +1378,7 @@ class ContentExtractor(
             "- Omit lecture-only fields or use presentation_mode='presentation' unless LECTURE MODE is active.\n"
             f"3. Each bullet: complete sentence, min ~10 words and ~45 chars, target ~10–18 words, hard max {MAX_WORDS_PER_BULLET} words, ends with a period; keep names, numbers, technical terms, function names exactly as in source; if an idea is long, use two bullets.\n"
             f"4. Each slide: 3–{MAX_BULLETS_PER_SLIDE} bullets (prefer 3–4 when tight on length); use {MAX_BULLETS_PER_SLIDE} only when every bullet stays short and complete.\n"
+            "   Exception: code, formulas, commands, and exact input/output examples may be short and need no final period. Keep them as separate bullet strings and preserve their executable syntax.\n"
             f"5. The source has about {section_count} major sections.\n"
             f"6. {expansion_rule}"
             "7. Paraphrase—do not copy verbatim; stay concise but complete; preserve technical vocabulary.\n"
@@ -1361,9 +1401,3 @@ class ContentExtractor(
             {"role": "system", "content": system_msg},
             {"role": "user", "content": user_msg},
         ]
-
-    def _try_fix_json(self, json_str: str) -> Optional[str]:
-        """Thử fix JSON bị lỗi format"""
-        return _try_fix_json_util(json_str)
-    
-

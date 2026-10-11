@@ -14,4 +14,5 @@ public class ProjectUpdateRequest {
     private String templateId;
     private Integer status;
     private String slideUrl;
+    private String deckMaster;
 }

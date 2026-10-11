@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 import json
 
@@ -14,11 +15,51 @@ from config import (
     LLM_QUALITY_MODE,
     LLM_SUBCHUNK_TIMEOUT_SEC,
 )
+from services.content_plan import content_plan_from_sections
+
+
+def _planning_score(value: Any, default: float = 0.5) -> float:
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
 from services.content.errors import TaskCancelledError
 from services.content.prompts import MAX_BULLETS_PER_SLIDE
 
 
 class ChunkingMixin:
+    async def _generate_from_content_plan(
+        self,
+        merged_summary: Dict[str, str],
+        target_slides: int,
+        content_plan,
+    ) -> Dict[str, Any]:
+        """Use hierarchical planning first and retain the legacy pipeline as fallback."""
+        from services.deck_planner import generate_outline_first_deck
+
+        try:
+            planned = await generate_outline_first_deck(
+                self,
+                source_text=merged_summary["content"],
+                user_instruction=str(getattr(self, "_user_instruction", "") or ""),
+                target_slides=target_slides,
+                presentation_mode=str(getattr(self, "_presentation_mode", "presentation") or "presentation"),
+                language=str(getattr(self, "_slide_lang_hint", "auto") or "auto"),
+                content_plan=content_plan.to_dict(),
+            )
+            planned["_content_plan"] = content_plan.to_dict()
+            print("[content_plan] hierarchical outline authored and locked")
+            return planned
+        except Exception as error:
+            print(f"[content_plan] planner failed; using legacy long-document pipeline: {error}")
+            legacy = await self._expand_group_generate_refine_pipeline(merged_summary, target_slides)
+            legacy = await self._force_slide_count_exact(legacy, target_slides)
+            legacy["_content_plan"] = content_plan.to_dict()
+            legacy["_content_plan_fallback"] = True
+            return legacy
+
     def _estimate_summary_bullets(self, content: str, fast_mode: bool = False) -> int:
         """Ước lượng số lượng gạch đầu dòng (bullet points) tóm tắt cho bước map (map step)."""
         length = len(content or "")
@@ -54,8 +95,10 @@ class ChunkingMixin:
             "- Do not use double-quote characters inside title/bullets (breaks JSON).\n"
             "- One idea per bullet—do not merge unrelated ideas.\n"
             f"- For long passages: return at least 4 bullets. At most {bullet_limit} bullets.\n"
+            "- Score importance from 0.0 to 1.0 based on relevance to the user's goal and source-wide significance.\n"
+            "- Score complexity from 0.0 to 1.0 based on explanation difficulty, not text length.\n"
             "- Return ONLY JSON, no markdown fences or extra commentary.\n"
-            "- Schema: {\"title\": \"section name\", \"bullets\": [\"...\"]}\n"
+            "- Schema: {\"title\": \"section name\", \"bullets\": [\"...\"], \"importance\": 0.0, \"complexity\": 0.0}\n"
         )
         user_msg = (
             "Summarize this document chunk for the final slide step.\n\n"
@@ -100,6 +143,8 @@ class ChunkingMixin:
                 fast_mode=fast_mode,
             )
             title = str(summary.get("title") or "Nội dung chính").strip()[:120]
+            importance = _planning_score(summary.get("importance"))
+            complexity = _planning_score(summary.get("complexity"))
             raw_bullets = summary.get("bullets", [])
             if isinstance(raw_bullets, str):
                 raw_bullets = [raw_bullets]
@@ -135,10 +180,17 @@ class ChunkingMixin:
                         if len(b2) >= len(bullets):
                             title = str(summary2.get("title") or title).strip()[:120]
                             bullets = b2
+                            importance = _planning_score(summary2.get("importance"), importance)
+                            complexity = _planning_score(summary2.get("complexity"), complexity)
                             print(f"  (chunk summary retry → {len(bullets)} bullets)")
                 except Exception as re:
                     print(f"  (chunk summary retry skipped: {re})")
-            return {"title": title or "Nội dung chính", "bullets": bullets}
+            return {
+                "title": title or "Nội dung chính",
+                "bullets": bullets,
+                "importance": importance,
+                "complexity": complexity,
+            }
         except Exception as e:
             print(f"Summary fallback due to error: {e}")
             return self._fallback_summary(chunk_content, max_bullets=max_bullets)
@@ -253,80 +305,6 @@ class ChunkingMixin:
                 )
         return expanded
 
-    def _build_deck_from_chunk_summaries(
-        self,
-        summaries: List[Dict[str, Any]],
-        slide_plan: Dict[str, int],
-        outline: Optional[List[Dict[str, Any]]] = None,
-    ) -> Dict[str, Any]:
-        """Tạo trực tiếp slide deck cuối cùng từ các bản tóm tắt phân mảnh mà không cần bước LLM tổng hợp (compose) cuối cùng."""
-        if not summaries:
-            return {"title": "Bài thuyết trình", "slides": []}
-
-        slides: List[Dict[str, Any]] = []
-        doc_title = "Bài thuyết trình"
-
-        for idx, summary in enumerate(summaries):
-            raw_title = str(summary.get("title") or f"Phần {idx + 1}").strip()
-            section_title = self._sanitize_title(raw_title)[:120] or f"Phần {idx + 1}"
-            if idx == 0 and section_title:
-                doc_title = section_title
-
-            bullets_raw = summary.get("bullets", [])
-            if isinstance(bullets_raw, str):
-                bullets_raw = [bullets_raw]
-
-            bullets: List[str] = []
-            seen: set[str] = set()
-            for bullet in bullets_raw:
-                clean = str(bullet).strip()
-                key = clean.lower()
-                if clean and key not in seen:
-                    bullets.append(clean)
-                    seen.add(key)
-
-            if not bullets:
-                continue
-
-            desired_slides = 1
-            if outline and idx < len(outline):
-                desired_slides = max(1, int(outline[idx].get("slides") or 1))
-            elif len(bullets) >= 5:
-                desired_slides = 2
-
-            # Outline thường phân bổ nhiều slide hơn số bullet thực tế → mỗi slide 1 dòng.
-            # Giới hạn: trung bình ~≥3 bullet/slide khi chia (ceil(n/3) slide tối đa).
-            max_slides_for_bullets = max(1, (len(bullets) + 2) // 3)
-            desired_slides = min(desired_slides, max_slides_for_bullets)
-
-            for part_idx, part in enumerate(self._partition_bullets(bullets, desired_slides), start=1):
-                base_title = self._strip_continued_suffix(section_title)
-                slide_title = base_title if part_idx == 1 else f"{base_title} - Phần {part_idx}"
-                slides.append({"title": slide_title, "bullets": part, "notes": ""})
-
-        min_slides = max(1, int(slide_plan.get("min") or 1))
-        title_counts: Dict[str, int] = {}
-        for slide in slides:
-            base_title = self._strip_continued_suffix(str(slide.get("title") or "Nội dung"))
-            title_counts[base_title] = title_counts.get(base_title, 0) + 1
-            count = title_counts[base_title]
-            derived_title = self._derive_slide_title_from_bullets(
-                slide.get("bullets") or [],
-                fallback=base_title,
-            )
-            slide["title"] = base_title if count == 1 else f"{base_title} - Phần {count}"
-        final_title_counts: Dict[str, int] = {}
-        for slide in slides:
-            base_title = self._strip_continued_suffix(str(slide.get("title") or "Nội dung"))
-            final_title_counts[base_title] = final_title_counts.get(base_title, 0) + 1
-            if final_title_counts[base_title] > 1 or " - Ph" in base_title:
-                slide["title"] = self._derive_slide_title_from_bullets(
-                    slide.get("bullets") or [],
-                    fallback=base_title,
-                )
-        expanded_slides = self._expand_compact_slides(slides, min_slides=min_slides)
-        return self._normalize_structured_content({"title": doc_title, "slides": expanded_slides})
-
     def _estimate_reduce_slide_plan(self, summaries: List[Dict[str, Any]], merged_content: str) -> Dict[str, int]:
         """Ước lượng số lượng slide mục tiêu/tối thiểu/tối đa cho bước tổng hợp cuối cùng từ các bản tóm tắt rút gọn."""
         section_count = max(1, len(summaries))
@@ -422,21 +400,6 @@ class ChunkingMixin:
             for i in range(n)
         ]
 
-    async def _plan_outline(
-        self,
-        summaries: List[Dict[str, Any]],
-        merged_content: str,
-        slide_plan: Dict[str, int],
-    ) -> Optional[List[Dict[str, Any]]]:
-        """Lên kế hoạch dàn ý (outline planning): sử dụng quy tắc (chạy tức thời) không cần gọi LLM.
-
-        Trả về danh sách dạng [{"section": "X", "slides": 2}] hoặc None nếu có ít hơn 2 phần.
-        """
-        if len(summaries) < 2:
-            return None
-        plan = self._plan_outline_rule_based(summaries, slide_plan)
-        return plan if plan else None
-
     def _build_outline_sections_messages(
         self,
         merged_content: str,
@@ -472,44 +435,6 @@ class ChunkingMixin:
             {"role": "system", "content": system_msg},
             {"role": "user", "content": user_msg},
         ]
-
-    async def _plan_outline_sections(
-        self,
-        merged_content: str,
-        min_sections: int = 5,
-        max_sections: int = 8,
-    ) -> List[Dict[str, Any]]:
-        messages = self._build_outline_sections_messages(
-            merged_content,
-            min_sections=min_sections,
-            max_sections=max_sections,
-        )
-        data = await self._request_json_dict(
-            messages,
-            target_slides=max_sections,
-            fast_mode=True,
-            compose_mode=False,
-        )
-        sections = data.get("sections") if isinstance(data, dict) else None
-        if not isinstance(sections, list):
-            return []
-        cleaned: List[Dict[str, Any]] = []
-        for s in sections:
-            if not isinstance(s, dict):
-                continue
-            title = str(s.get("title") or "").strip()
-            desc = str(s.get("description") or "").strip()
-            if not title or not desc:
-                continue
-            cleaned.append({"title": title[:80], "description": desc})
-        # Clamp số section về [min,max] (nếu model trả lệch).
-        if len(cleaned) > max_sections:
-            cleaned = cleaned[:max_sections]
-        if len(cleaned) < min_sections and cleaned:
-            # Nếu ít hơn, duplicate description để đủ số section theo đúng schema.
-            while len(cleaned) < min_sections:
-                cleaned.append(dict(cleaned[-1]))
-        return cleaned
 
     def _build_expansion_messages(
         self,
@@ -552,30 +477,6 @@ class ChunkingMixin:
             {"role": "system", "content": system_msg},
             {"role": "user", "content": user_msg},
         ]
-
-    async def _expand_content(
-        self,
-        merged_content: str,
-        outline_sections: List[Dict[str, Any]],
-        target_slides: int,
-    ) -> str:
-        if not outline_sections:
-            # Nếu outline fail, vẫn fallback bằng nội dung đã có để không chết pipeline.
-            return merged_content
-        messages = self._build_expansion_messages(
-            merged_content,
-            outline_sections=outline_sections,
-            target_slides=target_slides,
-        )
-        data = await self._request_json_dict(
-            messages,
-            target_slides=max(8, min(target_slides, 16)),
-            fast_mode=True,
-            compose_mode=False,
-        )
-        expanded = data.get("expanded_content") if isinstance(data, dict) else None
-        expanded = str(expanded or "").strip()
-        return expanded if expanded else merged_content
 
     # ------------------------------------------------------------------
     # Paragraph-based split (fallback khi không có heading structure)
@@ -709,10 +610,14 @@ class ChunkingMixin:
             merged_summary = self._merge_chunk_summaries([summary_result])
             slide_plan = self._estimate_reduce_slide_plan([summary_result], merged_summary["content"])
             target_slides = int(target_slides_override or slide_plan.get("target") or 10)
-            final_result = await self._expand_group_generate_refine_pipeline(
-                merged_summary, target_slides
+            content_plan = content_plan_from_sections(
+                deck_goal=merged_summary.get("title") or "Create a coherent presentation",
+                sections=[{**summary_result, "chunk_index": 0}],
+                target_slides=target_slides,
             )
-            final_result = await self._force_slide_count_exact(final_result, target_slides)
+            final_result = await self._generate_from_content_plan(
+                merged_summary, target_slides, content_plan
+            )
             if merged_summary.get("title") and final_result.get("title") == "Bài thuyết trình":
                 final_result["title"] = merged_summary["title"]
             return final_result
@@ -737,6 +642,18 @@ class ChunkingMixin:
                 plist = await self._summarize_chunk_with_retries(
                     chunk, idx, n_chunks, should_stop=should_stop
                 )
+                page_numbers = sorted(
+                    {
+                        int(value)
+                        for value in re.findall(r"(?im)^\s*PAGE\s+(\d+)\b", chunk)
+                    }
+                )
+                for section in plist:
+                    if not isinstance(section, dict):
+                        continue
+                    section.setdefault("chunk_index", idx)
+                    if page_numbers:
+                        section.setdefault("source_pages", page_numbers)
             return idx, plist
 
         indexed = await asyncio.gather(
@@ -763,11 +680,21 @@ class ChunkingMixin:
         if should_stop and await should_stop():
             raise TaskCancelledError("Task cancelled by user")
         target_slides = int(target_slides_override or slide_plan.get("target") or 10)
-
-        final_result = await self._expand_group_generate_refine_pipeline(
-            merged_summary, target_slides
+        content_plan = content_plan_from_sections(
+            deck_goal=merged_summary.get("title") or "Create a coherent presentation",
+            sections=[
+                {
+                    **section,
+                    "chunk_index": section.get("chunk_index", index),
+                }
+                for index, section in enumerate(summary_sections)
+            ],
+            target_slides=target_slides,
         )
-        final_result = await self._force_slide_count_exact(final_result, target_slides)
+
+        final_result = await self._generate_from_content_plan(
+            merged_summary, target_slides, content_plan
+        )
         if merged_summary.get("title") and final_result.get("title") == "Bài thuyết trình":
             final_result["title"] = merged_summary["title"]
 

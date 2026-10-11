@@ -91,6 +91,8 @@ logs/
 .env
 .env.local
 .env.*
+flux-server.env
+**/flux-server.env
 !.env.example
 !**/.env.example
 back-end/**/.env
@@ -112,3 +114,13 @@ service-account.json
 .coverage
 coverage/
 htmlcov/
+.codex-review/
+
+# Second-lock password file for the 9Router dashboard (created on the server, never committed)
+docker/9router.htpasswd
+
+# Throwaway browser-test scripts and their saved logins; never part of the project
+front-end/.pw-scratch/
+
+# Claude Code local settings
+.claude/

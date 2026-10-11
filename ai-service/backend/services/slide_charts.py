@@ -64,15 +64,15 @@ def chart_intent_from_slide(slide: Dict[str, Any], slide_spec: Optional[Dict[str
 
     # 2. Fallback: sử dụng heuristic từ khóa thô nếu AI không định nghĩa
     text = _fold_text(_slide_context(slide, max_chars=1200))
-    if not any(k in text for k in ("chart", "bieu do", "graph")):
+    if not re.search(r"\b(?:chart|bieu\s+do|graph)\b", text):
         return None
-    if any(k in text for k in ("tron", "pie", "thi phan")):
+    if re.search(r"\b(?:tron|pie|thi\s+phan)\b", text):
         return "pie"
-    if any(k in text for k in ("duong", "line", "xu huong", "trend")):
+    if re.search(r"\b(?:duong|line|xu\s+huong|trend)\b", text):
         return "line"
-    if any(k in text for k in ("cot", "column", "bar")):
+    if re.search(r"\b(?:cot|column|bar)\b", text):
         return "bar"
-    if "radar" in text:
+    if re.search(r"\bradar\b", text):
         return "radar"
     return "bar"
 
@@ -304,9 +304,171 @@ def _pair_chart_from_lines(title: str, lines: List[str], chart_type: str) -> Opt
     )
 
 
+_SERIES_PAREN = re.compile(r"^\s*([^:(]{2,40}?)\s*\(\s*([-+]?\d+(?:[.,]\d+)?)\s*([^\d()]{0,14}?)\s*\)\s*:")
+_SERIES_COLON = re.compile(r"^\s*([^:(]{2,40}?)\s*:\s*([-+]?\d+(?:[.,]\d+)?)\s*([^\d\s.,;()]{0,8})(?=[\s.,;]|$)")
+
+
+_BARE_SERIES_BULLET = re.compile(r"^\s*[^:(]{2,40}:\s*[-+]?\d+(?:[.,]\d+)?\s*\S{0,8}\s*$")
+
+
+def drop_charted_series_bullets(slide: Dict[str, Any]) -> int:
+    """A slide that got a chart keeps no bullet that is only one of its data points ("2021: 1.74"):
+    the chart shows it. Nothing is removed unless at least two real bullets stay."""
+    bullets = [b for b in (slide.get("bullets") or []) if str(b).strip()]
+    bare = [b for b in bullets if _BARE_SERIES_BULLET.match(str(b))]
+    if len(bare) < 3 or len(bullets) - len(bare) < 2:
+        return 0
+    slide["bullets"] = [b for b in bullets if b not in bare]
+    return len(bare)
+
+
+def labelled_value_series(bullets: List[Any]) -> Optional[List[tuple]]:
+    """[(label, value, unit)] when at least three bullets each open with a label and one value in a
+    shared unit ("Quý 1 (12 tỷ VNĐ): ..." or "2023: 12 cuốn ..."); otherwise None."""
+    series: List[tuple] = []
+    for bullet in bullets or []:
+        text = str(bullet or "")
+        match = _SERIES_PAREN.match(text) or _SERIES_COLON.match(text)
+        if not match:
+            continue
+        try:
+            value = float(match.group(2).replace(",", "."))
+        except ValueError:
+            continue
+        series.append((match.group(1).strip(), value, _fold_text(match.group(3)).strip()))
+    if len(series) < 3:
+        return None
+    units = {unit for _, _, unit in series}
+    return series if len(units) == 1 else None
+
+
+_NAMED_TYPE = re.compile(
+    r"(?:bieu\s*do|do\s*thi|chart|graph)\s+(?:hinh\s+|dang\s+)?(?P<vi>tron|duong|cot|thanh|mien|radar)\b"
+    r"|\b(?P<en>pie|donut|doughnut|line|bar|column|area|radar)\s+(?:chart|graph)\b"
+)
+_NAMED_TYPE_MAP = {
+    "tron": "pie", "pie": "pie", "donut": "doughnut", "doughnut": "doughnut",
+    "duong": "line", "line": "line", "cot": "bar", "bar": "bar", "column": "bar",
+    "thanh": "bar_horizontal", "mien": "area", "area": "area", "radar": "radar",
+}
+_TIME_LABEL = re.compile(
+    r"^(?:nam\s+)?(?:19|20)\d{2}(?:\s*[-/]\s*(?:19|20)?\d{2})?$"
+    r"|^(?:q|quy)\s*[1-4](?:\s*[/-]?\s*(?:19|20)?\d{2})?$"
+    r"|^(?:thang|t|month)\s*\d{1,2}(?:\s*[/-]\s*(?:19|20)?\d{2})?$"
+    r"|^\d{1,2}\s*[/-]\s*(?:19|20)?\d{2}$"
+    r"|^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?:\s+(?:19|20)?\d{2})?$"
+)
+_SHARE_HINT = re.compile(r"thi\s+phan|co\s+cau|ty\s+trong|ti\s+trong|market\s+share|breakdown|share\s+of|proportion")
+_TREND_HINT = re.compile(r"xu\s+huong|tang\s+truong|bien\s+dong|dien\s+bien|qua\s+cac\s+nam|theo\s+thoi\s+gian|trend|over\s+time|growth")
+
+
+def named_chart_type(text: str) -> Optional[str]:
+    """The chart type the text asks for by name ("biểu đồ tròn", "line chart"), else None."""
+    match = _NAMED_TYPE.search(_fold_text(text))
+    if not match:
+        return None
+    chart_type = _NAMED_TYPE_MAP.get(match.group("vi") or match.group("en"))
+    return chart_type if chart_type in _ALLOWED_CHART_TYPES else None
+
+
+def suggest_chart_type(labels: List[Any], values: List[Any], is_percent: bool = False, text: str = "") -> str:
+    """The type that fits the shape of one series when nobody named one:
+    parts that add up to a whole -> pie, points along time -> line, anything else -> bar."""
+    folded = _fold_text(text)
+    numbers = [float(v) for v in values if isinstance(v, (int, float))]
+    count = len(numbers)
+    if count != len(labels) or count < 2:
+        return "bar"
+    total = sum(numbers)
+    whole = abs(total - 100) <= 1.5 or (is_percent and abs(total - 1) <= 0.015)
+    if 2 <= count <= 6 and min(numbers) >= 0 and (whole or (is_percent and _SHARE_HINT.search(folded) and total <= 101.5)):
+        return "pie"
+    temporal = all(_TIME_LABEL.match(_fold_text(str(label)).strip()) for label in labels)
+    if temporal and (count >= 4 or (count >= 3 and _TREND_HINT.search(folded))):
+        return "line"
+    if not temporal and (count > 7 or max(len(str(label)) for label in labels) > 22):
+        return "bar_horizontal" if "bar_horizontal" in _ALLOWED_CHART_TYPES else "bar"
+    return "bar"
+
+
+def _retyped(spec: Optional[Dict[str, Any]], text: str) -> Optional[Dict[str, Any]]:
+    """`spec` with the type the text names, or else the one its data suggests. Only for charts read
+    off plain numbers, where the type was a default; a multi-series chart is left as it is."""
+    if not isinstance(spec, dict) or len(spec.get("series") or []) > 1:
+        return spec
+    chart_type = named_chart_type(text) or suggest_chart_type(
+        spec.get("labels") or [], spec.get("values") or [], bool(spec.get("is_percent")), text,
+    )
+    if chart_type == spec.get("chart_type"):
+        return spec
+    return normalize_chart_spec({**spec, "chart_type": chart_type}) or spec
+
+
+_INLINE_CHART_WORD = re.compile(r"biểu đồ|đồ thị|\bcharts?\b|\bgraphs?\b", re.IGNORECASE)
+_INLINE_ITEM = re.compile(
+    r"^\s*(?P<label>[^,;:=]{1,30}?)\s*(?:\blà\b|:|=|\bis\b|\bđạt\b|\bat\b)\s*"
+    r"(?P<value>[-+]?\d+(?:[.,]\d+)?)\s*(?P<unit>%|[^\d,;.]{0,24})?\s*$",
+    re.IGNORECASE,
+)
+_INLINE_TYPE_WORDS = re.compile(
+    r"\b(?:cột|đường|tròn|thanh|miền|bar|line|pie|column|area|of|về|cho|thể hiện|showing|for|a|an|the)\b",
+    re.IGNORECASE,
+)
+
+
+def _inline_series_candidates(raw_content: str) -> List[Dict[str, Any]]:
+    """Charts the user dictates inside a sentence of the request:
+    "một slide biểu đồ cột sản lượng theo năm: 2020 là 1,76 triệu tấn, 2021 là 1,74, 2022 là 1,85"."""
+    candidates: List[Dict[str, Any]] = []
+    seen: Set[tuple] = set()
+    for sentence in re.split(r"[.!?](?:\s+|$)|\n", str(raw_content or "")):
+        word = _INLINE_CHART_WORD.search(sentence)
+        if not word:
+            continue
+        tail = sentence[word.end():]
+        head, colon, data = tail.partition(":")
+        if not colon:
+            head, data = "", tail
+        labels: List[str] = []
+        values: List[float] = []
+        unit = ""
+        for item in re.split(r";|,\s+|\s+và\s+|\s+and\s+", data):
+            match = _INLINE_ITEM.match(item)
+            if not match:
+                continue
+            try:
+                value = float(match.group("value").replace(",", "."))
+            except ValueError:
+                continue
+            labels.append(" ".join(match.group("label").split()))
+            values.append(value)
+            unit = unit or " ".join((match.group("unit") or "").split())
+        if len(labels) < 3 or len(set(labels)) != len(labels) or (tuple(labels), tuple(values)) in seen:
+            continue
+        seen.add((tuple(labels), tuple(values)))
+        chart_type = named_chart_type(sentence) or suggest_chart_type(labels, values, unit == "%", sentence)
+        subject = " ".join(_INLINE_TYPE_WORDS.sub(" ", head).split()).strip(" -–—")
+        title = (subject[:1].upper() + subject[1:]) if subject else ""
+        if title and unit and unit != "%":
+            title = f"{title} ({unit})"
+        spec = normalize_chart_spec({
+            "title": title or "Tổng quan số liệu",
+            "chart_type": chart_type,
+            "labels": labels,
+            "values": values,
+            "unit": "percent" if unit == "%" else "number",
+            "is_percent": unit == "%",
+        })
+        if spec:
+            candidates.append({
+                "source": "request_inline_series", "heading": title, "context": _fold_text(sentence), "spec": spec,
+            })
+    return candidates
+
+
 def _raw_chart_candidates(raw_content: str) -> List[Dict[str, Any]]:
     lines = str(raw_content or "").splitlines()
-    candidates: List[Dict[str, Any]] = []
+    candidates: List[Dict[str, Any]] = _inline_series_candidates(raw_content)
     current_heading = ""
     section_lines: List[str] = []
 
@@ -353,13 +515,14 @@ def _raw_chart_candidates(raw_content: str) -> List[Dict[str, Any]]:
 def _explicit_chart_requests(raw_content: str, slide_count: int) -> Dict[int, Dict[str, Any]]:
     text = str(raw_content or "")
     marker_re = re.compile(
-        r"\b(?:slide|trang)\s*(?:(?:số|so|thứ|thu)\s*)?(?:#\s*)?(\d+)\b",
-        flags=re.IGNORECASE,
+        r"(?:\b(?:slide|trang)\s*(?:(?:số|so|thứ|thu)\s*)?(?:#\s*)?(?P<slide>\d+)\b"
+        r"|^[ \t]*(?P<item>\d+)[.)][ \t]+)",
+        flags=re.IGNORECASE | re.MULTILINE,
     )
     markers = list(marker_re.finditer(text))
     out: Dict[int, Dict[str, Any]] = {}
     for pos, marker in enumerate(markers):
-        idx = int(marker.group(1)) - 1
+        idx = int(marker.group("slide") or marker.group("item")) - 1
         if not (0 <= idx < slide_count):
             continue
         end = markers[pos + 1].start() if pos + 1 < len(markers) else len(text)
@@ -367,18 +530,25 @@ def _explicit_chart_requests(raw_content: str, slide_count: int) -> Dict[int, Di
         folded = _fold_text(segment)
         if not re.search(r"\b(?:bieu\s*do|chart|graph)\b", folded):
             continue
-        if re.search(r"\b(?:duong|line|xu\s+huong|trend)\b", folded):
-            chart_type = "line"
-        elif re.search(r"\b(?:tron|pie|thi\s+phan)\b", folded):
-            chart_type = "pie"
+        named_type = named_chart_type(segment)
+        if named_type:
+            chart_type = named_type
+        elif re.search(r"\b(?:duong|line)\b", folded):
+            chart_type = named_type = "line"
+        elif re.search(r"\b(?:tron|pie)\b", folded):
+            chart_type = named_type = "pie"
+        elif re.search(r"\b(?:cot|column|bar)\b", folded):
+            chart_type = named_type = "bar"
         else:
             chart_type = "bar"
+        titles = {"line": "Biểu đồ đường", "bar": "Biểu đồ cột", "pie": "Biểu đồ tròn"}
 
         # Natural requests often provide a label range followed by a separate
         # value list: "2021-2025 with values 13, 16, 20, 25, 31".
         range_match = re.search(r"\b(\d{4})\s*[-–—]\s*(\d{4})\b", segment)
         values_match = re.search(
-            r"\b(?:cac\s+)?(?:gia\s+tri|values?|data)\s*(?::|la|are|gom|including)?\s*(.{1,180})",
+            r"\b(?:cac\s+)?(?:gia\s+tri|du\s+lieu|values?|data)\s*"
+            r"(?::|la|are|gom|including)?\s*(.{1,180})",
             _fold_text(segment),
         )
         if range_match and values_match:
@@ -391,8 +561,10 @@ def _explicit_chart_requests(raw_content: str, slide_count: int) -> Dict[int, Di
                 ) if value is not None
             ]
             if len(labels) >= 2 and len(labels) == len(values):
+                if not named_type:
+                    chart_type = suggest_chart_type(labels, values, "%" in segment, segment)
                 spec = normalize_chart_spec({
-                    "title": "Biá»ƒu Ä‘á»“ cá»™t" if chart_type == "bar" else "Biá»ƒu Ä‘á»“ Ä‘Æ°á»ng",
+                    "title": titles.get(chart_type, "Biểu đồ"),
                     "chart_type": chart_type,
                     "labels": labels,
                     "values": values,
@@ -438,14 +610,11 @@ def _explicit_chart_requests(raw_content: str, slide_count: int) -> Dict[int, Di
                 break
         if len(labels) < 2:
             continue
-        titles = {
-            "line": "Biểu đồ đường",
-            "bar": "Biểu đồ cột",
-            "pie": "Biểu đồ tròn",
-        }
+        if not named_type:
+            chart_type = suggest_chart_type(labels, values, "%" in " ".join(raw_values), segment)
         spec = normalize_chart_spec(
             {
-                "title": titles[chart_type],
+                "title": titles.get(chart_type, "Biểu đồ"),
                 "chart_type": chart_type,
                 "labels": labels,
                 "values": values,
@@ -656,6 +825,50 @@ def _user_chart_from_slide(slide: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _chart_from_inline_table(slide: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Convert a chart-intended category/value table into an editable chart."""
+    if not chart_intent_from_slide(slide, slide_spec=slide):
+        return None
+    table = slide.get("table")
+    if not isinstance(table, dict):
+        return None
+    headers = [str(value or "").strip() for value in (table.get("headers") or [])]
+    rows = [row for row in (table.get("rows") or []) if isinstance(row, list)]
+    if len(headers) < 2 or len(rows) < 2:
+        return None
+
+    labels = [str(row[0] if row else "").strip() for row in rows]
+    if any(not label for label in labels):
+        return None
+    series = []
+    for column in range(1, len(headers)):
+        values = []
+        for row in rows:
+            if column >= len(row):
+                values = []
+                break
+            value = _parse_float_cell(row[column])
+            if value is None:
+                values = []
+                break
+            values.append(value)
+        if len(values) == len(labels):
+            series.append({"name": headers[column] or f"Series {column}", "values": values})
+    if not series:
+        return None
+
+    chart_type = chart_intent_from_slide(slide, slide_spec=slide) or "bar"
+    if chart_type == "bar" and all(re.fullmatch(r"(?:19|20)\d{2}", label) for label in labels):
+        chart_type = "line"
+    return normalize_chart_spec({
+        "title": str(table.get("title") or slide.get("title") or "Biểu đồ"),
+        "chart_type": chart_type,
+        "labels": labels,
+        "series": series,
+        "unit": "percent" if any("%" in str(cell) for row in rows for cell in row) else "number",
+    })
+
+
 async def build_chart_specs_for_slides(
     content_extractor,
     structured: Dict[str, Any],
@@ -705,15 +918,8 @@ async def build_chart_specs_for_slides(
 
     explicit_requests = _explicit_chart_requests(raw_content, len(slides))
     for idx, spec in explicit_requests.items():
-        if idx in skip:
-            continue
-        planned_visual = str(
-            (visual_plan or {}).get(idx)
-            or (visual_plan or {}).get(str(idx))
-            or ""
-        ).strip().lower()
-        if planned_visual and planned_visual != "chart":
-            continue
+        # Explicit user data is stronger evidence than a generated visual
+        # plan or a table inferred by another quality pass.
         out[idx] = spec
         assigned_raw.add(idx)
         debug_records.append(
@@ -827,6 +1033,26 @@ async def build_chart_specs_for_slides(
             )
             continue
 
+        inline_table_chart = _chart_from_inline_table(slide)
+        if inline_table_chart:
+            inline_table_chart = _retyped(inline_table_chart, _slide_context(slide, max_chars=1200))
+            out[idx] = inline_table_chart
+            debug_records.append(
+                {
+                    "slide_index": idx,
+                    "title": str(slide.get("title") or ""),
+                    "context": "chart_intended_inline_table",
+                    "raw": slide.get("table"),
+                    "spec": inline_table_chart,
+                    "status": "created",
+                }
+            )
+            print(
+                f"[slide_charts] slide {idx} chart: converted inline table "
+                f"to {inline_table_chart['chart_type']} with {len(inline_table_chart['labels'])} point(s)"
+            )
+            continue
+
         planned_visual = str((visual_plan or {}).get(idx) or "").strip().lower()
         if planned_visual and planned_visual != "chart":
             debug_records.append(
@@ -841,6 +1067,7 @@ async def build_chart_specs_for_slides(
 
         markdown_chart = _chart_from_markdown_table(slide)
         if markdown_chart and (idx not in skip or chart_intent_from_slide(slide, slide_spec=slide)):
+            markdown_chart = _retyped(markdown_chart, _slide_context(slide, max_chars=1200))
             out[idx] = markdown_chart
             debug_records.append(
                 {
@@ -872,6 +1099,7 @@ async def build_chart_specs_for_slides(
             chart_intent_from_slide(slide, slide_spec=slide) or "bar",
         )
         if pair_chart:
+            pair_chart = _retyped(pair_chart, _slide_context(slide, max_chars=1200))
             out[idx] = pair_chart
             debug_records.append(
                 {
@@ -916,6 +1144,8 @@ async def build_chart_specs_for_slides(
                 f"{spec['chart_type']} {len(spec['labels'])} point(s)"
             )
     for idx in list(out):
+        if idx in explicit_requests:
+            continue
         planned_visual = str(
             (visual_plan or {}).get(idx)
             or (visual_plan or {}).get(str(idx))
@@ -935,4 +1165,7 @@ async def build_chart_specs_for_slides(
     if task_id:
         _write_debug_json(task_id, debug_records)
         _write_quality_report(task_id, debug_records)
+    for idx in out:
+        if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
+            drop_charted_series_bullets(slides[idx])
     return out

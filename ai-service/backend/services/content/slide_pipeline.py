@@ -5,6 +5,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from services.revision_intent import PLANNER_INTENT_RULES, PLANNER_INTENT_SHAPE
 from services.content.prompts import (
     ANTI_TRUNCATION_TOKEN_RULE,
     MAX_BULLETS_PER_SLIDE,
@@ -216,7 +217,13 @@ class SlidePipelineMixin:
             "2) SLIDE DENSITY:\n"
             "- Each slide MUST have 3–4 bullets.\n"
             "- Never fewer than 3 bullets.\n"
-            "- If the section is thin, invent substantive expansion (still faithful to the topic).\n\n"
+            "- Keep visible slide copy near 500 characters; never exceed roughly 760 characters on a slide that "
+            "uses an image. Put secondary explanation in speaker notes instead of shrinking the slide text.\n"
+            "- If the section is thin, expand with stable conceptual explanation, definitions, relationships, "
+            "or clearly framed teaching examples that remain faithful to the topic.\n"
+            "- Never invent statistics, percentages, dates, named studies, measured outcomes, quotations, "
+            "or document-specific claims. Use a numeric example only when the user explicitly allows "
+            "illustrative/sample/simulated data, and label it as illustrative.\n\n"
             "3) BULLET QUALITY:\n"
             f"- Each bullet MUST be a detailed, rich, complete sentence of {BULLET_WORD_RANGE} words (Vietnamese/English).\n"
             "- Do NOT write short, fragmented bullet points or labels (e.g. write a full sentence, not just a keyword phrase).\n"
@@ -240,12 +247,18 @@ class SlidePipelineMixin:
             "- No keyword-only bullets; write full explanatory sentences.\n\n"
             "4b) SPEAKER NOTES:\n"
             "- Write 70-120 words of ready-to-speak presenter narration for every slide, in the slide's language.\n"
+            "- ONLY slide 1 may start with a greeting (e.g. 'Xin chào các bạn...'). From slide 2 onwards, NEVER greet or re-introduce the deck topic. Jump straight into that specific slide's content.\n"
             "- Ground every statement in that slide's title, bullets, numbers, table, or chart; never invent facts.\n"
             "- Explain meaning, significance, and relationships instead of reading bullets verbatim.\n"
             "- Do not use meta narration such as 'Slide này giới thiệu/trình bày...' or 'This slide presents...'.\n"
+            "- Keep sentences short (12-20 words) for natural TTS pauses.\n"
             "- End with a short, natural bridge to the next idea when appropriate; do not mention slide numbers.\n\n"
             "5) STRUCTURE:\n"
             "- Group related points on the same slide.\n"
+            "- When content naturally contains categories, stages, criteria, or techniques, expose hierarchy with "
+            "2-4 bullets in 'Short label: complete explanation' form. Do not force labels onto a simple narrative.\n"
+            "- Never present a long flat list of equally weighted details; retain the main ideas visibly and move "
+            "supporting detail to speaker notes.\n"
             "- No \"(continued)\" / \"(tiếp)\" slides.\n\n"
             "5b) SLIDE TITLES:\n"
             "- Each slide title must be specific, descriptive, and meaningful (3-8 words).\n"
@@ -255,7 +268,10 @@ class SlidePipelineMixin:
             "  * 'intro': Use ONLY for title slide, cover page, or team/member introduction slide.\n"
             "  * 'timeline': Use when slide content describes sequential steps, stages, roadmap, history, or a chronological workflow.\n"
             "  * 'split_columns': Use when comparing options, pros/cons, before/after, or listing parallel components.\n"
+            "    For split_columns, encode every bullet as 'Column heading — point'. Use exactly two concise "
+            "column headings and repeat the matching heading for all points in that column.\n"
             "  * 'big_quote': Use when presenting a singular key quote, vision statement, or main focal slogan.\n"
+            "    For big_quote, bullet 1 is the exact quote and optional bullet 2 is its verified attribution.\n"
             "  * 'text_image': Use when the slide explains visual concepts, physical items, design mockups, or needs a supporting illustration.\n"
             "  * 'text_chart': Use when the slide has numeric data, performance metrics, growth rates, or comparisons suitable for charts.\n"
             "  * 'text_table': Use when the slide lists attributes, feature grids, option matrices, or distinct categories suitable for a table.\n"
@@ -443,6 +459,7 @@ class SlidePipelineMixin:
             "- Each bullet: context + explanation + impact or significance—in rich wording.\n"
             f"- Rewrite shallow/short bullets into clear complete statements of {BULLET_WORD_RANGE} words; fix vague bullets with concrete detail.\n"
             "- Ensure each bullet carries meaningful information—not filler or labels.\n"
+            "- Code, formulas, commands, and exact input/output lines are exempt from prose length rules. Keep them exact and in separate bullet strings; never expand executable syntax into prose.\n"
             "- Fix thin or broken bullets; do not only fix spelling.\n"
             "- Merge slides with fewer than 2 bullets into the previous slide.\n"
             "- Each slide should have 3–4 bullets.\n"
@@ -513,6 +530,13 @@ class SlidePipelineMixin:
         )
         return [{"role": "system", "content": system_msg}, {"role": "user", "content": user_msg}]
 
+    def _apply_requested_translation(self, prompt: str) -> None:
+        """A request to translate the deck sets the output language, overriding the deck's own."""
+        from services.revision_rules import requested_translation_language
+        target = getattr(self, "_revision_target_language", None) or requested_translation_language(prompt)
+        if target:
+            self._slide_lang_hint = target
+
     async def revise_slide_deck(
         self,
         structured: Dict[str, Any],
@@ -532,6 +556,7 @@ class SlidePipelineMixin:
                 ]
             )
         )
+        self._apply_requested_translation(prompt)
         msgs = self._build_revision_messages(base, prompt)
         target = max(1, min(len(base.get("slides") or []) or 8, 30))
         revised = await self._request_json_dict(
@@ -605,6 +630,7 @@ class SlidePipelineMixin:
             )
         )
 
+        self._apply_requested_translation(prompt)
         deck_title = str(base.get("title") or "Bài thuyết trình")
         for idx in valid_indices:
             current = dict(slides[idx]) if isinstance(slides[idx], dict) else {}
@@ -677,9 +703,12 @@ class SlidePipelineMixin:
             "does not identify another target and is naturally a single-slide edit.\n"
             "- Requests such as adding more visuals throughout the presentation may target several "
             "appropriate slides even when a selected slide is provided.\n"
-            "- Prefer scope slides when one or more target slides are intended; otherwise use deck.\n\n"
-            + "Return ONLY JSON with this shape:\n"
-            "{\"scope\":\"slides|deck\",\"target_slide_numbers\":[1],\"operations\":[{\"type\":\"rewrite_text|regenerate_image|change_layout|restructure_deck\",\"instruction\":\"...\"}],\"preserve_unmentioned\":true}\n"
+            "- Prefer scope slides when one or more target slides are intended; otherwise use deck.\n"
+            "- If the request is not an understandable editing instruction at all (random characters, no "
+            "meaning), return operations as an empty list and add \"unclear\": true.\n\n"
+            + PLANNER_INTENT_RULES
+            + "\nReturn ONLY JSON with this shape:\n"
+            "{\"scope\":\"slides|deck\",\"target_slide_numbers\":[1],\"operations\":[{\"type\":\"rewrite_text|regenerate_image|change_layout|restructure_deck\",\"instruction\":\"...\"}],\"preserve_unmentioned\":true" + PLANNER_INTENT_SHAPE + "}\n"
         )
         user_msg = (
             f"Current deck summary JSON:\n{payload}\n\n"
@@ -766,10 +795,14 @@ class SlidePipelineMixin:
             instruction = str(op.get("instruction") or prompt).strip()
             operations.append({"type": op_type, "instruction": instruction or prompt})
 
-        if not operations:
+        unclear = planner_succeeded and not operations and not target_numbers and bool(plan.get("unclear"))
+        if not operations and not unclear:
             operations = [{"type": "rewrite_text", "instruction": prompt}]
 
         return {
+            # The planner's reading of the concrete operations (validated by services.revision_intent).
+            "intent_raw": plan.get("intent") if planner_succeeded and isinstance(plan.get("intent"), dict) else None,
+            "unclear": unclear,
             "scope": scope,
             "target_slide_numbers": sorted(set(target_numbers)),
             "operations": operations,
@@ -918,62 +951,6 @@ class SlidePipelineMixin:
             + self._user_lang_reminder()
         )
         return [{"role": "system", "content": system_msg}, {"role": "user", "content": user_msg}]
-
-    async def _expand_slide_bullets_for_no_image(
-        self,
-        structured: Dict[str, Any],
-        missing_indices: List[int],
-    ) -> Dict[str, Any]:
-        """Bước tối ưu hóa visual: viết thêm/dài chữ cho các slide ban đầu có ý định sinh ảnh nhưng thất bại."""
-        if not isinstance(structured, dict) or not missing_indices:
-            return structured
-        slides = structured.get("slides") or []
-        if not isinstance(slides, list) or not slides:
-            return structured
-
-        deck_title = str(structured.get("title") or "Bài thuyết trình")
-        
-        tasks = []
-        indices_map = []
-        
-        for idx in missing_indices:
-            if idx < 0 or idx >= len(slides):
-                continue
-            slide = slides[idx]
-            if not isinstance(slide, dict):
-                continue
-            slide_title = str(slide.get("title") or "Nội dung")
-            bullets = slide.get("bullets") or []
-            in_bullets = [str(b or "").strip() for b in bullets if str(b or "").strip()]
-            if not in_bullets:
-                continue
-                
-            msgs = self._build_expand_no_image_messages(deck_title, slide_title, in_bullets)
-            tasks.append(self._request_json_dict(
-                msgs,
-                target_slides=1,
-                fast_mode=False,
-                compose_mode=False,
-                structured_output="bullets",
-            ))
-            indices_map.append(idx)
-            
-        if not tasks:
-            return structured
-            
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for i, res in enumerate(results):
-            if isinstance(res, Exception):
-                print(f"[slide_pipeline] Expand bullets failed for slide {indices_map[i]}: {res}")
-                continue
-            out = res.get("bullets") if isinstance(res, dict) else None
-            if isinstance(out, list) and out:
-                cleaned = [str(x or "").strip() for x in out if str(x or "").strip()]
-                if cleaned:
-                    slides[indices_map[i]]["bullets"] = cleaned[:5]
-                    print(f"[slide_images_postprocess] Expanded bullets for slide {indices_map[i]} due to missing image")
-                    
-        return structured
 
     async def _polish_slide_bullets_quality(
         self,
@@ -1370,11 +1347,20 @@ class SlidePipelineMixin:
                 if str(item).strip()
             ]
             folded_intro = self._fold_language_text(" ".join(intro_bullets))
+            intro_text = " ".join(intro_bullets).strip()
+            definition_copy = (
+                len(intro_bullets) != 1
+                or len(intro_text) > 150
+                or ":" in intro_text[:40]
+                or any(marker in folded_intro for marker in (
+                    "dinh nghia", "khai niem la", "duoc dinh nghia", "definition", "is defined as"
+                ))
+            )
             wrong_mode_copy = not lecture_mode and any(
                 marker in folded_intro
                 for marker in ("bai giang", "lecture overview", "lecture introduction")
             )
-            if not intro_bullets or wrong_mode_copy:
+            if not intro_bullets or wrong_mode_copy or definition_copy:
                 intro_slide["bullets"] = [cover_fallback]
             if not str(intro_slide.get("notes") or "").strip():
                 intro_slide["notes"] = cover_notes
@@ -1560,19 +1546,6 @@ class SlidePipelineMixin:
             slide["bullets"] = bullets
         return structured
 
-    async def _refine_deck_with_optional_second(self, structured: Dict[str, Any]) -> Dict[str, Any]:
-        """Tinh chỉnh (refine) lần 1, sau đó lặp thêm tối đa LLM_REFINE_MAX_EXTRA_PASSES lượt khi vẫn phát hiện gạch đầu dòng bị cụt."""
-        structured = await self._refine_slides_final(structured)
-        if not LLM_REFINE_EXTRA_IF_TRUNCATED:
-            return structured
-        extra = 0
-        max_extra = max(0, int(LLM_REFINE_MAX_EXTRA_PASSES))
-        while extra < max_extra and self._deck_has_truncated_bullets(structured):
-            extra += 1
-            print(f"Extra refine pass {extra}/{max_extra} (truncated bullets still detected)...")
-            structured = await self._refine_slides_final(structured)
-        return structured
-
     # -----------------------------
     # FINAL SPEC: Title repair (LLM semantic check)
     # -----------------------------
@@ -1687,12 +1660,20 @@ class SlidePipelineMixin:
             + "You are a premium presentation editor.\n\n"
             + "TASK: Conduct a comprehensive revision of the generated slide deck JSON to guarantee professional quality.\n\n"
             + "DECK BOUNDARIES: Keep the exact slide count. Rewrite slide 1 as a cover with layout='intro', "
-            "the deck topic as title, and at most two concise subtitle bullets. Rewrite the final slide as a "
+            "the deck topic as title, and exactly one concise scope-preview subtitle bullet (8-16 words). "
+            "The subtitle previews the whole deck; it must not define the topic, state a fact, repeat the title, "
+            "use a label such as Definition/Overview, or contain a colon. Rewrite the final slide as a "
             "closing with layout='thankyou', one or two key takeaways plus an optional Q&A invitation, and at most four bullets. "
             "Do not append extra slides.\n\n"
             + "CRITICAL QUALITY RULES:\n"
             "1. NO TRUNCATION: Fix any bullet point that is cut off or incomplete. Vietnamese bullets MUST NOT end with a preposition/conjunction/function word followed by a period (e.g., 'của.', 'cho.', 'với.', 'để.', 'gồm.', 'và.', 'hoặc.'). Complete the sentence or rewrite it.\n"
             f"2. BULLET LENGTH & STRUCTURE: Each bullet must be a single complete sentence, containing roughly {BULLET_WORD_RANGE} words (hard max {MAX_WORDS_PER_BULLET} words). No bullet should be a single phrase/label or a huge paragraph.\n"
+            "2b. VISUAL DENSITY: Keep ordinary slides at 3-6 visible bullets and near 500 characters. A slide intended "
+            "for an image must remain below roughly 760 visible characters. Preserve central ideas on-slide and move "
+            "secondary explanation to notes; never solve crowding by producing tiny text. When natural semantic groups "
+            "exist, use 'Short label: complete explanation' bullets instead of a flat list.\n"
+            "Practice and knowledge-check slides must show at most 6 primary prompts; place optional variants and "
+            "answer guidance in speaker notes.\n"
             "3. SLIDE TITLES: Sửa các slide title chung chung hoặc là placeholder ('Nội dung', 'Slide 1', 'Tiếp theo') bằng một tiêu đề cụ thể, mô tả chính xác nội dung các bullet của slide đó. Độ dài tiêu đề slide từ 3-8 từ.\n"
             "4. NO DUPLICATIONS: Xóa bỏ các slide hoặc bullet bị lặp ý hoàn toàn. Nếu slide quá mỏng (< 2 bullets), hãy mượn hoặc ghép nó vào slide hợp lý trước đó.\n"
             "5. PRESERVE TECHNICAL DETAILS: Giữ nguyên các thuật ngữ chuyên ngành, tên hàm, số liệu kỹ thuật, tên thuật toán từ slide gốc.\n\n"

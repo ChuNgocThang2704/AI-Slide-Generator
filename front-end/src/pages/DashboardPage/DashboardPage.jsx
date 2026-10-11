@@ -1,36 +1,57 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useProjectStore, useUIStore } from '../../store';
 import { projectService } from '../../services/documentService';
+import { isCustomTemplateId, templateService } from '../../services/templateService';
 import ElementCanvas from '../../components/slides/ElementCanvas';
-import { formatSlideDeck } from '../../utils/slideMapping';
+import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
+import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import {
-  Plus, Trash2, Clock,
-  Download, Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight
+  Plus, Trash2, Clock, Loader2,
+  Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud
 } from 'lucide-react';
 import './DashboardPage.css';
 
 const PLAN_INFO = {
-  free:  { label: 'Free',  color: '#6c63ff', desc: '3 bài trình chiếu/ngày', price: 'Miễn phí' },
-  pro:   { label: 'Pro',   color: '#f72585', desc: '20 bài trình chiếu/ngày', price: '199.000đ/tháng' },
+  free: { label: 'Free', color: '#6c63ff', desc: '3 bài trình chiếu/ngày', price: 'Miễn phí' },
+  pro: { label: 'Pro', color: '#f72585', desc: '20 bài trình chiếu/ngày', price: '199.000đ/tháng' },
   ultra: { label: 'Ultra', color: '#fbbf24', desc: 'Không giới hạn lượt tạo', price: '499.000đ/tháng' },
 };
 
 const getStatusBadge = (status) => {
   const key = typeof status === 'string' ? status.toUpperCase() : status;
   const mapping = {
-    0:            { label: '⏳ Đang tạo...',   color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    'CREATE':     { label: '⏳ Đang tạo...',   color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    'PROCESSING': { label: '⏳ Đang tạo...',   color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    1:            { label: '✅ Hoàn thành',   color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    'DONE':       { label: '✅ Hoàn thành',   color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    'COMPLETED':  { label: '✅ Hoàn thành',   color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    2:            { label: '❌ Thất bại',     color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
-    'FAILED':     { label: '❌ Thất bại',     color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+    0: { label: 'Đang tạo...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
+    'CREATE': { label: 'Đang tạo...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
+    'PROCESSING': { label: 'Đang tạo...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
+    1: { label: 'Hoàn thành', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+    'DONE': { label: 'Hoàn thành', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+    'COMPLETED': { label: 'Hoàn thành', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+    2: { label: 'Thất bại', color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+    'FAILED': { label: 'Thất bại', color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
   };
-  return mapping[key] || { label: `⏳ Processing (${status})`, color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
+  return mapping[key] || { label: 'Đang xử lý...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
 };
 const PAGE_SIZE = 12;
+
+const looksLikePromptName = (value) => {
+  const name = String(value || '').trim();
+  if (!name) return true;
+  const normalized = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return name.endsWith('...')
+    || /^(hay\s+)?(tao|lam|soan|viet|thiet ke)\b/.test(normalized)
+    || /^(create|make|prepare|generate)\b/.test(normalized);
+};
+
+const projectDisplayName = (project, previewSlide) => {
+  const coverTitle = String(previewSlide?.title || '').trim();
+  if (coverTitle && looksLikePromptName(project?.name)) return coverTitle;
+  return project?.name || coverTitle || 'Bài trình chiếu';
+};
 
 function ProjectSlideThumbnail({ slide, theme }) {
   const [scale, setScale] = useState(0.3);
@@ -57,6 +78,10 @@ function ProjectSlideThumbnail({ slide, theme }) {
   );
 }
 
+// Opening an existing .pptx is switched off until it can reproduce the file exactly (see
+// utils/pptxImport.js); the import path below is kept so it can be switched back on.
+const OPEN_PPTX_ENABLED = false;
+
 export default function DashboardPage() {
   const { user } = useAuthStore();
   const { projects, setProjects, updateProject, deleteProject } = useProjectStore();
@@ -72,6 +97,7 @@ export default function DashboardPage() {
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => loadProjects(), search ? 300 : 0);
@@ -126,7 +152,7 @@ export default function DashboardPage() {
         }
         setProjects(items);
         setTotalPages(Number(data.totalPages) || 0);
-        setTotalElements(Number(data.totalElements) || 0);
+        setTotalElements(Number(data.totalElements) || items.length);
       }
     } catch (err) {
       console.error('Load projects error:', err);
@@ -224,7 +250,22 @@ export default function DashboardPage() {
     ? { title: 'Đã mở khóa Ultra', description: 'Toàn bộ tính năng cao cấp', clickable: false }
     : user?.plan === 'pro'
       ? { title: 'Nâng cấp Ultra', description: 'Giới hạn cao nhất + ảnh chất lượng cao', clickable: true }
-      : { title: 'Nâng cấp Pro', description: '20 bài trình chiếu/ngày + ảnh HD', clickable: true };
+      : { title: 'Nâng cấp Pro', description: '20 bài trình chiếu/ngày', clickable: true };
+
+  // A deck opened from a PPTX keeps a private, hidden template behind it (its pictures live
+  // there). It is not in the user's template picker, so once its deck is gone nothing else
+  // can reach it — remove it too, best effort. A template that IS in the picker is a real
+  // custom template the user may still want, and is left alone.
+  const discardImportedTemplate = async (templateId) => {
+    if (!isCustomTemplateId(templateId)) return;
+    try {
+      const visible = await templateService.getAll();
+      if (visible.some((template) => template.id === templateId)) return;
+      await templateService.deleteCustom(templateId);
+    } catch {
+      // Leftover storage only; never worth failing the delete the user asked for.
+    }
+  };
 
   const handleDelete = async (id, e) => {
     e.stopPropagation();
@@ -233,11 +274,12 @@ export default function DashboardPage() {
     const confirmation = isGenerating
       ? 'Bài trình chiếu đang được tạo. Bạn có muốn hủy tác vụ và xóa bài này?'
       : 'Bạn có chắc muốn xóa bài trình chiếu này?';
-    if (!window.confirm(confirmation)) return;
+    if (!(await confirmDialog({ title: 'Xóa bài trình chiếu', message: confirmation, confirmLabel: isGenerating ? 'Hủy và xóa' : 'Xóa', danger: true }))) return;
     try {
       setDeleting(id);
       await projectService.deleteMultiple([id]);
       deleteProject(id);
+      discardImportedTemplate(project?.templateId);
       if (projects.length === 1 && page > 0) {
         setPage((current) => current - 1);
       } else {
@@ -255,6 +297,30 @@ export default function DashboardPage() {
     navigate(`/editor/${pres.id}`);
   };
 
+  // Opens a real .pptx for editing: parse it (each slide kept 1-to-1, real text and
+  // pictures), create a blank project with no AI step, then seed its slides straight
+  // from the parse — see utils/pptxImport.js for what does and doesn't come through.
+  const handleImportPptx = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setImporting(true);
+    try {
+      const imported = await templateService.importSlides(file);
+      const slides = slidesFromImportedManifest(imported.manifest);
+      if (!slides.length) throw new Error('Không đọc được slide nào trong file này');
+      const projectName = file.name.replace(/\.(pptx|potx)$/i, '');
+      const project = await projectService.createImported(projectName, imported.templateId);
+      await projectService.syncSlidePages(project.id, slides.map(toSlidePageUpdate));
+      addToast(`Đã mở "${projectName}" — ${slides.length} slide`, 'success');
+      navigate(`/editor/${project.id}`);
+    } catch (err) {
+      addToast(err.message || 'Không thể mở file này', 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const formatDate = (d) => {
     if (!d) return '';
     const date = new Date(d);
@@ -269,26 +335,35 @@ export default function DashboardPage() {
         <div className="dash-header">
           <div>
             <h1 className="dash-title">
-              Xin chào, <span className="gradient-text">{user?.name}</span> 👋
+              Xin chào, <span className="gradient-text">{user?.name}</span>
             </h1>
             <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
               Quản lý tất cả bài thuyết trình của bạn tại đây
             </p>
           </div>
-          <button className="btn btn-primary btn-lg" onClick={() => navigate('/generate')}>
-            <Plus size={18} /> Tạo slide mới
-          </button>
+          <div style={{ display: 'flex', gap: 10 }}>
+            {OPEN_PPTX_ENABLED && (
+            <label className={`btn btn-ghost btn-lg ${importing ? 'disabled' : ''}`} style={{ cursor: importing ? 'not-allowed' : 'pointer' }}>
+              {importing ? <Loader2 size={18} className="spin" /> : <UploadCloud size={18} />}
+              {importing ? 'Đang mở...' : 'Mở file PPTX có sẵn'}
+              <input type="file" accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={handleImportPptx} disabled={importing} hidden />
+            </label>
+            )}
+            <button className="btn btn-primary btn-lg" onClick={() => navigate('/generate')}>
+              <Plus size={18} /> Tạo slide mới
+            </button>
+          </div>
         </div>
 
         {/* ── Stats cards ── */}
         <div className="dash-stats">
           <div className="dash-stat-card">
             <div className="dsc-icon" style={{ background: 'rgba(108,99,255,0.15)', color: '#a89fff' }}>
-              📊
+              <BarChart3 size={20} />
             </div>
             <div>
               <div className="dsc-value">{loading ? '-' : totalElements}</div>
-              <div className="dsc-label">Tổng presentations</div>
+              <div className="dsc-label">Tổng bài thuyết trình</div>
             </div>
           </div>
           <div className="dash-stat-card">
@@ -331,7 +406,7 @@ export default function DashboardPage() {
             <Search size={15} className="search-icon" />
             <input
               className="input search-input"
-              placeholder="Tìm kiếm presentations..."
+              placeholder="Tìm bài thuyết trình..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -356,8 +431,8 @@ export default function DashboardPage() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="dash-empty">
-            <div className="empty-icon">🎨</div>
-            <h3>Chưa có presentation nào</h3>
+            <div className="empty-icon"><Palette size={44} strokeWidth={1.4} /></div>
+            <h3>Chưa có bài thuyết trình nào</h3>
             <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.9rem', marginTop: 8, marginBottom: 24 }}>
               Bắt đầu tạo slide AI đầu tiên của bạn ngay nào!
             </p>
@@ -371,6 +446,7 @@ export default function DashboardPage() {
               const taskProgress = progressById[pres.id];
               const progressPercent = Math.max(0, Math.min(100, Number(taskProgress?.progress) || 0));
               const previewSlide = previewById[pres.id];
+              const displayName = projectDisplayName(pres, previewSlide);
               const statusKey = typeof pres.status === 'string' ? pres.status.toUpperCase() : pres.status;
               const isCompleted = statusKey === 1 || statusKey === 'DONE' || statusKey === 'COMPLETED';
               const isPreviewLoading = isCompleted && typeof previewSlide === 'undefined';
@@ -380,7 +456,7 @@ export default function DashboardPage() {
                     background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)'
                   }}>
                     {isPreviewLoading ? (
-                      <div className="pres-thumb-loading" aria-label="Äang táº£i áº£nh xem trÆ°á»›c">
+                      <div className="pres-thumb-loading" aria-label="Đang tải ảnh xem trước">
                         <span />
                       </div>
                     ) : previewSlide ? (
@@ -392,7 +468,7 @@ export default function DashboardPage() {
                           ✦ AI Slide
                         </div>
                         <div className="pres-thumb-title" style={{ color: 'white' }}>
-                          {pres.name}
+                          {displayName}
                         </div>
                         <div className="pres-thumb-bar" style={{ background: '#6c63ff' }} />
                       </>
@@ -404,12 +480,12 @@ export default function DashboardPage() {
 
                   <div className="pres-info">
                     <div className="pres-info-top">
-                      <h4 className="pres-title-text">{pres.name}</h4>
+                      <h4 className="pres-title-text">{displayName}</h4>
                       <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title="Xóa" disabled={deleting === pres.id}>
                         <Trash2 size={14} />
                       </button>
                     </div>
-                    <div className="pres-meta">
+                    <div className="pres-meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                       {(() => {
                         const effectiveStatus = progressPercent >= 100
                           || taskProgress?.projectStatus === 1
@@ -426,7 +502,7 @@ export default function DashboardPage() {
                     </div>
                     {progressPercent < 100 && (pres.status === 0 || ['CREATE', 'PROCESSING'].includes(String(pres.status).toUpperCase())) && (
                       <div className="pres-progress" title={taskProgress?.aiStatus || 'Đang tạo slide'}>
-                        <div className="pres-progress-track"><span style={{ width: `${progressPercent}%` }}/></div>
+                        <div className="pres-progress-track"><span style={{ width: `${progressPercent}%` }} /></div>
                         <span>{progressPercent}%</span>
                       </div>
                     )}

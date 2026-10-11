@@ -1,5 +1,4 @@
 import apiClient from './apiClient';
-import { useAuthStore } from '../store';
 
 const normalizeApiResponse = (response) => {
   if (!response) {
@@ -75,15 +74,56 @@ export const authService = {
       },
     });
     const meData = normalizeApiResponse(meResponse.data);
+    const mappedUser = mapUser(meData);
 
     return {
-      user: mapUser(meData),
+      user: mappedUser,
+      token: authData.token,
+      refreshToken: authData.refreshToken,
+    };
+  },
+
+  async getGoogleAuthUrl() {
+    try {
+      const response = await apiClient.get('/auth/google/login');
+      return normalizeApiResponse(response.data);
+    } catch {
+      try {
+        const fallback = await apiClient.get('/auth/google/url');
+        return normalizeApiResponse(fallback.data);
+      } catch (e) {
+        console.warn('Google Auth URL endpoint failed:', e.message);
+        return { url: '#' };
+      }
+    }
+  },
+
+  async loginWithGoogle(code) {
+    let response;
+    try {
+      response = await apiClient.post('/auth/google/redirect', { code });
+    } catch {
+      response = await apiClient.post('/auth/google/callback', { code });
+    }
+    const authData = normalizeApiResponse(response.data);
+    if (!authData?.token) {
+      throw new Error('Đăng nhập Google thất bại');
+    }
+    const meResponse = await apiClient.get('/users/my-info', {
+      headers: { Authorization: `Bearer ${authData.token}` },
+    });
+    const meData = normalizeApiResponse(meResponse.data);
+    const mappedUser = mapUser(meData);
+
+    return {
+      user: mappedUser,
       token: authData.token,
       refreshToken: authData.refreshToken,
     };
   },
 
   async register(email, password) {
+    // Chỉ gửi đăng ký để tạo mã OTP; tài khoản được kích hoạt sau khi người dùng nhập mã.
     const response = await apiClient.post('/auth/register', { email, password });
     return normalizeApiResponse(response.data);
   },
@@ -108,47 +148,22 @@ export const authService = {
     return normalizeApiResponse(response.data);
   },
 
-  async resetPassword(email, newPassword, confirmPassword) {
-    const response = await apiClient.post('/auth/reset-password', {
-      email,
-      newPassword,
-      confirmPassword,
-    });
+  async resetPassword(token, newPassword) {
+    const response = await apiClient.post('/auth/reset-password', { token, newPassword });
     return normalizeApiResponse(response.data);
   },
 
   async logout() {
-    const refreshToken = useAuthStore.getState().refreshToken;
-    const response = await apiClient.post('/auth/logout', {
-      token: refreshToken,
-    });
-    return normalizeApiResponse(response.data);
-  },
+    const token = localStorage.getItem('token');
+    if (!token) return;
 
-  async getGoogleAuthUrl() {
-    const response = await apiClient.get('/auth/google/login');
-    return normalizeApiResponse(response.data);
-  },
-
-  async loginWithGoogle(code) {
-    const response = await apiClient.post('/auth/google/redirect', { code });
-    const authData = normalizeApiResponse(response.data);
-
-    if (!authData?.token) {
-      throw new Error('Đăng nhập Google thất bại');
+    try {
+      await apiClient.post('/auth/logout', null, {
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: 3000
+      });
+    } catch (err) {
+      console.warn('Logout API background call warning:', err.message);
     }
-
-    const meResponse = await apiClient.get('/users/my-info', {
-      headers: {
-        Authorization: `Bearer ${authData.token}`,
-      },
-    });
-    const meData = normalizeApiResponse(meResponse.data);
-
-    return {
-      user: mapUser(meData),
-      token: authData.token,
-      refreshToken: authData.refreshToken,
-    };
-  },
+  }
 };

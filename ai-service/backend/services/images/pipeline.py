@@ -1,11 +1,14 @@
 from __future__ import annotations
 import asyncio
+import hashlib
+import time
 import re
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Callable, Awaitable
 
 import httpx
+from PIL import Image, ImageStat
 
 from config import (
     IMAGE_DIR,
@@ -51,6 +54,8 @@ from .validation import (
 )
 from .providers import (
     _try_secondary_ai_image_fallback,
+    _try_gateway_image,
+    gateway_images_enabled,
     _try_stock_photo_fallback,
 )
 from services.source_visuals import (
@@ -58,6 +63,73 @@ from services.source_visuals import (
     match_source_visuals_to_slides,
     match_source_visuals_with_ai,
 )
+
+
+_IMAGE_SERVER_DOWN_UNTIL = [0.0]  # monotonic deadline; set when the self-hosted image server refuses connections
+
+def _image_fingerprint(path: str) -> Optional[tuple[int, tuple[float, float, float]]]:
+    try:
+        with Image.open(path) as image:
+            rgb = image.convert("RGB")
+            grayscale = rgb.convert("L").resize((9, 8))
+            pixels = list(grayscale.get_flattened_data())
+            mean_color = tuple(ImageStat.Stat(rgb.resize((1, 1))).mean[:3])
+        value = 0
+        for row in range(8):
+            offset = row * 9
+            for column in range(8):
+                value = (value << 1) | int(pixels[offset + column] > pixels[offset + column + 1])
+        return value, mean_color
+    except Exception:
+        return None
+
+
+def _remove_duplicate_deck_images(
+    paths: Dict[int, str],
+    debug_records: List[Dict[str, Any]],
+) -> Dict[int, str]:
+    """Drop exact or near-identical images so a deck never repeats a visual."""
+    kept: Dict[int, str] = {}
+    fingerprints: List[tuple[int, str, Optional[tuple[int, tuple[float, float, float]]]]] = []
+    records_by_index = {
+        int(record.get("slide_index")): record
+        for record in debug_records
+        if isinstance(record, dict) and str(record.get("slide_index", "")).isdigit()
+    }
+    for index, path in sorted(paths.items()):
+        try:
+            digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        except OSError:
+            digest = ""
+        fingerprint = _image_fingerprint(path)
+        duplicate_of: Optional[int] = None
+        for previous_index, previous_digest, previous_fingerprint in fingerprints:
+            exact_match = bool(digest and digest == previous_digest)
+            near_match = (
+                fingerprint is not None
+                and previous_fingerprint is not None
+                and (fingerprint[0] ^ previous_fingerprint[0]).bit_count() <= 2
+                and sum(abs(a - b) for a, b in zip(fingerprint[1], previous_fingerprint[1])) <= 45
+            )
+            if exact_match or near_match:
+                duplicate_of = previous_index
+                break
+        if duplicate_of is None:
+            kept[index] = path
+            fingerprints.append((index, digest, fingerprint))
+            continue
+
+        record = records_by_index.get(index)
+        if record is not None:
+            record["status"] = "rejected_duplicate"
+            record["duplicate_of_slide"] = duplicate_of
+            record.pop("image_path", None)
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError:
+            pass
+        print(f"[slide_images] slide {index} duplicate of slide {duplicate_of}; image removed")
+    return kept
 
 
 
@@ -112,18 +184,12 @@ def _normalize_slide_content(slide: Dict[str, Any]) -> Dict[str, Any]:
 
 
 
-# Premium quality prompt suffix for Ultra tier
-_ULTRA_PROMPT_SUFFIX = ", exceptionally detailed, masterpiece, highly realistic, cinematic lighting, 8k resolution"
+# Keep the quality hint short: FLUX's CLIP encoder truncates prompts after 77 tokens.
+_ULTRA_PROMPT_SUFFIX = ", professional detail, coherent lighting"
 
-_SENSITIVE_CONTENT_TYPES = frozenset({
+_FACTUAL_CONTENT_TYPES = frozenset({"historical", "medical_diagram"})
+_FACTUAL_RISK_TAGS = frozenset({
     "historical",
-    "cultural",
-    "religious",
-    "medical_diagram",
-})
-_SENSITIVE_RISK_TAGS = frozenset({
-    "historical",
-    "cultural",
     "religious",
     "medical_diagram",
     "person_protected",
@@ -133,11 +199,72 @@ _SENSITIVE_RISK_TAGS = frozenset({
     "identity_sensitive",
     "child_sensitive",
     "map_symbol_sensitive",
-    "finance_sensitive",
 })
 
-def _is_sensitive_visual_route(content_type: str, risk: Optional[str]) -> bool:
-    return str(content_type or "").lower() in _SENSITIVE_CONTENT_TYPES or str(risk or "").lower() in _SENSITIVE_RISK_TAGS
+def _requires_factual_visual_source(
+    semantic: Dict[str, Any],
+    content_type: str,
+    risk: Optional[str],
+) -> bool:
+    """Route by factual requirements instead of broad topic keywords."""
+    source = str(semantic.get("visual_source") or "either").strip().lower()
+    if source in {"stock", "scientific_reference"}:
+        return True
+    if any(bool(semantic.get(flag)) for flag in (
+        "requires_exact_identity",
+        "requires_exact_location",
+        "requires_exact_event",
+        "requires_scientific_accuracy",
+    )):
+        return True
+    return (
+        str(content_type or "").lower() in _FACTUAL_CONTENT_TYPES
+        or str(risk or "").lower() in _FACTUAL_RISK_TAGS
+    )
+
+
+def _allows_generated_factual_fallback(semantic: Dict[str, Any]) -> bool:
+    """Never fabricate visuals that explicitly require an exact real-world reference."""
+    if str(semantic.get("visual_source") or "").lower() == "scientific_reference":
+        return False
+    return not any(bool(semantic.get(flag)) for flag in (
+        "requires_exact_identity",
+        "requires_exact_location",
+        "requires_exact_event",
+        "requires_scientific_accuracy",
+    ))
+
+
+def _slug_tokens(text: str) -> set:
+    return {t for t in re.findall(r"[a-z]{4,}", (text or "").lower())}
+
+
+def _unverified_stock_verdict(meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Verdict for a stock photo when the VLM judge itself could not run (quota, outage, gateway down).
+
+    "Could not check" is not "wrong", but a search hit can still be off-topic (a phone-navigation
+    photo for "why we need RAG"). Without the judge the only evidence is the photo's own page
+    slug (Pexels/Wikimedia name the subject in the URL), so it is accepted only when that slug
+    shares at least two words with the search query; otherwise it is rejected like a failed check.
+    """
+    meta = meta or {}
+    slug = str(meta.get("page_url") or "").rstrip("/").rsplit("/", 1)[-1]
+    overlap = _slug_tokens(slug.replace("-", " ").replace("_", " ")) & _slug_tokens(str(meta.get("query") or ""))
+    matched = len(overlap) >= 2
+    return {
+        "relevance_score": 0.5 if matched else 0.2,
+        "artifact_score": 0.0,
+        "style_match_score": 0.5,
+        "reasons": [
+            "VLM judge unavailable; "
+            + (f"accepted unverified (page slug matches query: {sorted(overlap)})" if matched
+               else "rejected unverified (page slug does not match the slide's query)")
+        ],
+        "pass": matched,
+        "severe_failure": False,
+        "unverified": True,
+    }
+
 
 async def _process_single_slide(
     idx: int,
@@ -209,20 +336,12 @@ async def _process_single_slide(
         }
         return None, rec
 
-    # Slide type / semantic / data skip
+    # Slide type / semantic analysis. A data-heavy slide may still need a
+    # contextual image when the visual plan explicitly selected one. Concrete
+    # chart/table specs above remain authoritative and already skip images.
     slide_type = _detect_slide_type(slide)
     semantic = await _get_image_semantic(content_extractor, slide)
     content_type = str(semantic.get("content_type") or "normal")
-    if content_type == "data" and not force_requested:
-        print(f"[slide_images] skip image for data slide {idx}")
-        rec = {
-            "slide_index": idx,
-            "title": str(slide.get("title") or ""),
-            "status": "skipped_data_chart_route",
-            "content_type": content_type,
-            "semantic": semantic,
-        }
-        return None, rec
 
     # Keyword risk detection is advisory. Semantic/VLM validation below owns the
     # decision because hard keyword blocks can misclassify ordinary domain text.
@@ -285,14 +404,7 @@ async def _process_single_slide(
                 min_relevance=0.80 if force_requested else 0.45,
                 is_stock_photo=True,
             )
-            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else {
-                "relevance_score": 0.65,
-                "artifact_score": 0.20,
-                "style_match_score": 0.65,
-                "reasons": ["VLM judge unavailable; stock photo accepted with default scores"],
-                "pass": True,
-                "severe_failure": False,
-            }
+            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else _unverified_stock_verdict(meta)
             meta["vlm_judge"] = vlm_judge_dict
             tried_candidates.append({
                 "type": "external",
@@ -314,10 +426,16 @@ async def _process_single_slide(
             })
             return bool(vlm_judge_dict.get("pass"))
 
-        external = await _try_stock_photo_fallback(
-            client, slide, semantic, content_type, risk,
-            vlm_validate_fn=_external_vlm_validate_free,
-        )
+        external = None
+        if gateway_images_enabled("free"):
+            generated = await _try_gateway_image(client, prompt=full_prompt)
+            if generated:
+                external = {"bytes": generated, "extension": ".jpg", "source": "ai_gateway", "query": None}
+        if not external:
+            external = await _try_stock_photo_fallback(
+                client, slide, semantic, content_type, risk,
+                vlm_validate_fn=_external_vlm_validate_free,
+            )
         if not external:
             external_candidates = [c for c in tried_candidates if c.get("type") == "external"]
             if external_candidates:
@@ -467,15 +585,18 @@ async def _process_single_slide(
         "return_base64": False,
     }
 
-    sensitive_route = _is_sensitive_visual_route(content_type, risk)
+    sensitive_route = _requires_factual_visual_source(semantic, content_type, risk)
+    allow_generated_fallback = bool(
+        IMAGE_SENSITIVE_ALLOW_FLUX and _allows_generated_factual_fallback(semantic)
+    )
     saved = False
     last_error: Optional[str] = None
     image_path: Optional[str] = None
 
     if sensitive_route:
-        debug_record["priority_route"] = "sensitive_stock_then_flux_then_secondary_ai"
-        debug_record["sensitive_allow_generated_model"] = bool(IMAGE_SENSITIVE_ALLOW_FLUX)
-        print(f"[slide_images] slide {idx} sensitive route -> try stock before generated AI")
+        debug_record["priority_route"] = "factual_source_then_validated_generation"
+        debug_record["sensitive_allow_generated_model"] = allow_generated_fallback
+        print(f"[slide_images] slide {idx} factual route -> try verified source before generated AI")
 
         async def _priority_external_vlm_validate(img_bytes: bytes, meta: Dict[str, Any]) -> bool:
             vlm_judge_res = await _vlm_judge_image(
@@ -487,14 +608,7 @@ async def _process_single_slide(
                 min_relevance=0.72,
                 is_stock_photo=True,
             )
-            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else {
-                "relevance_score": 0.65,
-                "artifact_score": 0.20,
-                "style_match_score": 0.65,
-                "reasons": ["VLM judge unavailable; stock photo accepted with default scores"],
-                "pass": True,
-                "severe_failure": False,
-            }
+            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else _unverified_stock_verdict(meta)
             meta["vlm_judge"] = vlm_judge_dict
             tried_candidates.append({
                 "type": "external_priority",
@@ -556,7 +670,7 @@ async def _process_single_slide(
             debug_record["secondary_ai_route"] = "deferred_until_after_flux"
             print(f"[slide_images] slide {idx} sensitive route -> try FLUX before secondary AI")
 
-        if not saved and not IMAGE_SENSITIVE_ALLOW_FLUX:
+        if not saved and not allow_generated_fallback:
             debug_record["status"] = "sensitive_flux_skipped"
             debug_record["error"] = "sensitive topic failed stock validation; FLUX fallback disabled"
             print(
@@ -572,6 +686,17 @@ async def _process_single_slide(
             "negative": slide_negative,
         },
     ]
+    retry_prompt = alternate_prompt or _simplify_prompt_for_retry(
+        semantic,
+        slide,
+        content_type,
+    )
+    if retry_prompt and retry_prompt.strip() != full_prompt.strip():
+        attempts_plan.append({
+            "label": "semantic_retry",
+            "prompt": retry_prompt,
+            "negative": slide_negative,
+        })
     debug_record["attempts"] = []
 
     dest = IMAGE_DIR / f"{task_id}_{idx}.png"
@@ -579,6 +704,9 @@ async def _process_single_slide(
     try:
         for attempt_idx, plan in enumerate(attempts_plan):
             if saved:
+                break
+            if time.monotonic() < _IMAGE_SERVER_DOWN_UNTIL[0]:
+                last_error = "image server unreachable (paused)"
                 break
             if should_stop is not None and await should_stop():
                 return None, None
@@ -602,6 +730,9 @@ async def _process_single_slide(
                 attempt_record["status"] = "exception"
                 attempt_record["error"] = str(e)
                 last_error = str(e)
+                if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
+                    _IMAGE_SERVER_DOWN_UNTIL[0] = time.monotonic() + 600.0
+                    print("[slide_images] image server unreachable -> skipping it for 10 minutes")
                 debug_record["attempts"].append(attempt_record)
                 if attempt_idx == 0:
                     print(f"[slide_images] slide {idx} primary failed: {e} -> retry next candidate")
@@ -810,7 +941,8 @@ async def _process_single_slide(
                             "ai_fallback_provider": "secondary_generate_api"
                         }
                     })
-                vlm_pass = bool(vlm_judge and vlm_judge.get("pass"))
+                # Judge unavailable (quota/outage) is "could not check", not "failed the check".
+                vlm_pass = vlm_judge is None or bool(vlm_judge.get("pass"))
                 if (clip_score is None or clip_score >= float(IMAGE_CLIP_MIN_SCORE)) and vlm_pass:
                     dest = IMAGE_DIR / f"{task_id}_{idx}_ai_fallback.png"
                     dest.write_bytes(secondary_raw)
@@ -862,14 +994,7 @@ async def _process_single_slide(
                 min_relevance=0.80 if force_requested else 0.45,
                 is_stock_photo=True,
             )
-            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else {
-                "relevance_score": 0.65,
-                "artifact_score": 0.20,
-                "style_match_score": 0.65,
-                "reasons": ["VLM judge unavailable; stock photo accepted with default scores"],
-                "pass": True,
-                "severe_failure": False,
-            }
+            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else _unverified_stock_verdict(meta)
             meta["vlm_judge"] = vlm_judge_dict
             tried_candidates.append({
                 "type": "external",
@@ -1017,16 +1142,6 @@ async def _validate_source_visual_candidate(
     record["status"] = "saved_source_visual"
     record["image_path"] = str(path.resolve())
     return True, record
-
-
-def _score_slide_for_image(
-    slide: Dict[str, Any],
-    idx: int,
-    table_specs: Optional[Dict[int, Any]] = None,
-    chart_specs: Optional[Dict[int, Any]] = None
-) -> int:
-    # Deprecated sync version, will be bypassed
-    return 0
 
 
 async def _score_slide_for_image_async(
@@ -1362,6 +1477,7 @@ async def build_image_paths_for_slides(
         if debug_rec:
             debug_records.append(debug_rec)
 
+    out = _remove_duplicate_deck_images(out, debug_records)
     print(f"[slide_images] done: {len(out)}/{n} images saved to {IMAGE_DIR}")
     _write_debug_json(task_id, "images", debug_records)
     _write_image_quality_report(task_id, debug_records)

@@ -1,4 +1,19 @@
-import { inferImageFit } from './imageFit';
+import { inferImageFit } from './imageFit.js';
+import { reflowSlideTemplate } from './slideElements.js';
+import { ADAPTIVE_TEMPLATES, normalizeBoundaryElements, normalizeTableElements, orderedBodyElements } from './templateLayouts.js';
+
+// Compositions the first template generator produced (rails, split columns,
+// per-theme text profiles). They hid the traditional horizontal text layout,
+// so slides still carrying them return to the classic arrangement on load.
+const LEGACY_GENERATED_LAYOUT = /(^title-rail$|-points$|-text$)/;
+// Cover/closing slides saved by the first generator carry the bare "cover"
+// marker (the current engine writes cover-* / closing-*).
+const hasLegacyBoundaryLayout = (elements) => elements.some((element) => (
+  element?.type === 'text' && element.templateLayout === 'cover'
+));
+const isLegacyGeneratedLayout = (elements) => elements.some((element) => (
+  element?.type === 'text' && LEGACY_GENERATED_LAYOUT.test(String(element.templateLayout || ''))
+));
 
 export function parseBullets(page) {
   if (Array.isArray(page?.bullets)) return page.bullets;
@@ -14,6 +29,14 @@ export function parseBullets(page) {
   return [];
 }
 
+// The closing composition shows two lines (a closing sentence and a contact line). A last slide
+// the AI filled with a real summary has more points than that: it is shown as a content slide,
+// otherwise every point after the second is dropped on screen and then on the next save.
+const CLOSING_LINES = 2;
+const fitsClosingComposition = (page) => (
+  parseBullets(page).filter((bullet) => String(bullet || '').trim()).length <= CLOSING_LINES
+);
+
 export function backendLayoutToFrontend(page) {
   const layout = String(page?.layout || '').toLowerCase();
   const role = String(page?.pedagogicalRole || '').toLowerCase();
@@ -22,11 +45,12 @@ export function backendLayoutToFrontend(page) {
   // Boundary slides keep their dedicated composition even when they contain
   // an optional visual or stale persisted editor metadata.
   if (layout === 'title' || layout === 'intro') return 'title';
-  if (['thankyou', 'thank_you'].includes(layout)) return 'thankyou';
+  if (['thankyou', 'thank_you'].includes(layout) && fitsClosingComposition(page)) return 'thankyou';
   if (Number(page?.pageIndex) === 0 && !['table', 'chart'].includes(layout)) return 'title';
   if (
     role === 'summary'
     && /(tổng kết|kết luận|hỏi đáp|cảm ơn|summary|conclusion|thank|q&a)/i.test(title)
+    && fitsClosingComposition(page)
   ) return 'thankyou';
 
   if (page?.table) return 'table';
@@ -60,13 +84,20 @@ function splitText(value) {
   return String(value || '').split(/\r?\n+/).map((item) => item.trim()).filter(Boolean);
 }
 
+export function slideTextLines(html) {
+  const separated = String(html || '').replace(/<\/(?:li|p|div|h[1-6])>/gi, '\n').replace(/<br\s*\/?>/gi, '\n');
+  let text;
+  if (typeof DOMParser !== 'undefined') {
+    text = new DOMParser().parseFromString(separated, 'text/html').body.textContent || '';
+  } else {
+    text = separated.replace(/<[^>]+>/g, '').replace(/&nbsp;|&#160;/gi, ' ')
+      .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&amp;/gi, '&');
+  }
+  return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
 function normalizeElementText(value) {
-  return String(value || '')
-    .replace(/<\/li>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;|&#160;/gi, ' ')
-    .replace(/&amp;/gi, '&')
+  return slideTextLines(value).join(' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLocaleLowerCase('vi');
@@ -78,7 +109,8 @@ function currentElements(page, bullets) {
 
   const titleElement = elements.find((element) => element?.type === 'text' && element?.role === 'title');
   const bodyElement = elements.find((element) => element?.type === 'text' && element?.role === 'body');
-  const backendLayout = String(page?.layout || '').toLowerCase();
+  const bodyContent = orderedBodyElements(elements)
+    .map((element) => element.content).join(' ');
   const frontendType = backendLayoutToFrontend(page);
   const isBoundarySlide = frontendType === 'title' || frontendType === 'thankyou';
   const isLegacyBoundaryTextCanvas = isBoundarySlide
@@ -119,29 +151,42 @@ function currentElements(page, bullets) {
   // AI revision updates semantic fields first. Do not let persisted editor
   // elements from the previous revision hide that newer content.
   if (titleElement && expectedTitle && normalizeElementText(titleElement.content) !== expectedTitle) return [];
-  if (bodyElement && expectedBody && normalizeElementText(bodyElement.content) !== expectedBody) return [];
+  if (bodyElement && expectedBody && normalizeElementText(bodyContent) !== expectedBody) return [];
   return elements;
 }
 
-function parseTwoColumns(bullets) {
+// A two-column slide carries its column headings in its bullets ("Heading — point"). The AI
+// service's text clean-up turns the long dash into a plain hyphen, so both are read; a hyphen only
+// counts when it yields exactly two headings shared by every bullet (a lone "A - b" is just text).
+function groupByHeading(bullets, separator) {
   const groups = [];
-  bullets.forEach((bullet) => {
-    const [heading, ...contentParts] = String(bullet).split(' — ');
-    if (!contentParts.length) return;
-    const content = contentParts.join(' — ').trim();
-    let group = groups.find((item) => item.heading === heading.trim());
+  for (const bullet of bullets) {
+    const text = String(bullet);
+    const at = text.indexOf(separator);
+    if (at <= 0) return null;
+    const heading = text.slice(0, at).trim();
+    const content = text.slice(at + separator.length).trim();
+    if (!heading || !content) return null;
+    let group = groups.find((item) => item.heading === heading);
     if (!group) {
-      group = { heading: heading.trim(), points: [] };
+      group = { heading, points: [] };
       groups.push(group);
     }
-    if (content) group.points.push(content);
-  });
+    group.points.push(content);
+  }
+  return groups;
+}
 
-  if (groups.length >= 2) return [groups[0], groups[1]];
+export function parseTwoColumns(bullets) {
+  for (const separator of [' — ', ' – ', ' - ']) {
+    const groups = groupByHeading(bullets, separator);
+    if (groups && groups.length === 2) return groups;
+  }
+  // No headings to read: two plain columns, without inventing names for them.
   const half = Math.ceil(bullets.length / 2);
   return [
-    { heading: 'Cơ hội & Lợi ích', points: bullets.slice(0, half) },
-    { heading: 'Thách thức & Rủi ro', points: bullets.slice(half) },
+    { heading: '', points: bullets.slice(0, half) },
+    { heading: '', points: bullets.slice(half) },
   ];
 }
 
@@ -149,7 +194,7 @@ function serializeBullets(slide) {
   if (slide.type === 'imageText') return splitText(slide.text);
   if (slide.type === 'twoColumn') {
     const columns = [slide.left, slide.right].filter(Boolean);
-    return columns.flatMap((column) => (column.points || []).map((point) => `${column.heading || 'Nội dung'} — ${point}`));
+    return columns.flatMap((column) => (column.points || []).map((point) => (column.heading ? `${column.heading} — ${point}` : point)));
   }
   if (slide.type === 'quote') {
     const attribution = [slide.author, slide.role].filter(Boolean).join(', ');
@@ -161,7 +206,7 @@ function serializeBullets(slide) {
   return Array.isArray(slide.bullets) ? slide.bullets : [];
 }
 
-export function formatSlidePage(page, presentationMode = 'presentation') {
+export function formatSlidePage(page, { presentationMode = 'presentation', theme } = {}) {
   const bullets = parseBullets(page);
   const type = backendLayoutToFrontend(page);
   const joinedText = bullets.join('\n');
@@ -177,10 +222,10 @@ export function formatSlidePage(page, presentationMode = 'presentation') {
     };
   });
 
-  return {
+  const formatted = {
     id: page.id,
     type,
-    title: page.title || '',
+    title: page.title || page.table?.title || '',
     bullets,
     subtitle: page.subtitle || ((type === 'title' || type === 'thankyou') ? bullets[0] || '' : ''),
     contact: type === 'thankyou' ? bullets[1] || '' : '',
@@ -197,46 +242,75 @@ export function formatSlidePage(page, presentationMode = 'presentation') {
     chart: page.chart || null,
     table: page.table || null,
     richText: page.richText || {},
-    elements,
+    elements: normalizeBoundaryElements(normalizeTableElements(elements), type, theme),
     imageFit,
     notes: page.notes || '',
     primaryVisual: page.primaryVisual || '',
     likelyMultiPptxSlides: page.likelyMultiPptxSlides || false,
     pedagogicalRole: page.pedagogicalRole || '',
     sourcePages: Array.isArray(page.sourcePages) ? page.sourcePages : [],
-    presentationMode: String(page.presentationMode || presentationMode || 'presentation').toLowerCase(),
+    presentationMode: String(
+      page.presentationMode || page.presentation_mode || presentationMode || 'presentation'
+    ).toLowerCase(),
+  };
+  if (ADAPTIVE_TEMPLATES.has(theme) && !['title', 'thankyou', 'quote'].includes(type)
+    && isLegacyGeneratedLayout(formatted.elements)) {
+    return { ...formatted, elements: reflowSlideTemplate(formatted, theme).elements };
+  }
+  return formatted;
+}
+
+function polishedCoverSubtitle(slide) {
+  const current = String(slide?.subtitle || '').trim();
+  const plain = current.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const folded = plain.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const definitionLike = !plain
+    || plain.length > 150
+    || plain.slice(0, 40).includes(':')
+    || /^(dinh nghia|khai niem|definition\b|defined as\b)/.test(folded);
+  if (!definitionLike) return { subtitle: plain, replaced: false };
+
+  const rawTitle = String(slide?.title || '').trim();
+  const topic = rawTitle
+    .replace(/^\s*(giới thiệu|tổng quan)\s+(về\s+)?/i, '')
+    .replace(/^\s*(introduction|overview)\s+(to|of)\s+/i, '')
+    .trim() || rawTitle;
+  const vietnamese = /[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i.test(rawTitle + plain);
+  return {
+    subtitle: vietnamese
+      ? `Khám phá ${topic} qua các nội dung trọng tâm và góc nhìn thực tiễn.`
+      : `Explore ${topic} through its key ideas and practical perspectives.`,
+    replaced: true,
   };
 }
 
-function hasCustomBoundaryCanvas(slide) {
-  const elements = Array.isArray(slide?.elements) ? slide.elements : [];
-  const systemLabels = new Set([
-    'bài giảng',
-    'lecture',
-    'kết thúc bài giảng',
-    'end of lecture',
-  ]);
-  return elements.some((element) => (
-    element?.type !== 'text'
-    || !['title', 'body', 'custom'].includes(element?.role)
-    || (
-      element?.role === 'custom'
-      && !systemLabels.has(normalizeElementText(element?.content))
-    )
-  ));
-}
-
-export function formatSlideDeck(pages, presentationMode = 'presentation') {
+export function formatSlideDeck(pages, presentationMode = '', theme) {
   const source = Array.isArray(pages) ? pages : [];
-  const slides = source.map((page) => formatSlidePage(page, presentationMode));
+  const explicitMode = String(presentationMode || '').trim().toLowerCase();
+  const pageMode = source
+    .map((page) => String(page?.presentationMode || page?.presentation_mode || '').trim().toLowerCase())
+    .find((mode) => mode === 'lecture' || mode === 'presentation');
+  const hasLectureMetadata = source.some((page) => (
+    Boolean(page?.pedagogicalRole || page?.pedagogical_role)
+    || (Array.isArray(page?.sourcePages || page?.source_pages) && (page.sourcePages || page.source_pages).length > 0)
+  ));
+  const effectiveMode = explicitMode === 'lecture' || explicitMode === 'presentation'
+    ? explicitMode
+    : pageMode || (hasLectureMetadata ? 'lecture' : 'presentation');
+  const slides = source.map((page) => formatSlidePage(page, { presentationMode: effectiveMode, theme }));
   if (!slides.length) return slides;
 
+  // Cover and closing slides are ordinary canvases. Whatever the user placed,
+  // resized or restyled must survive a reload, so saved elements are kept as-is;
+  // only a slide with no canvas yet is generated (and its subtitle polished).
   const first = slides[0];
-  slides[0] = {
-    ...first,
-    type: 'title',
-    elements: hasCustomBoundaryCanvas(first) ? first.elements : [],
-  };
+  const hasCanvas = (slide) => Array.isArray(slide?.elements) && slide.elements.length > 0;
+  if (hasCanvas(first)) {
+    slides[0] = { ...first, type: 'title' };
+  } else {
+    const cover = polishedCoverSubtitle(first);
+    slides[0] = { ...first, type: 'title', subtitle: cover.subtitle, bullets: [cover.subtitle], elements: [] };
+  }
 
   if (slides.length > 1) {
     const lastIndex = slides.length - 1;
@@ -245,30 +319,37 @@ export function formatSlideDeck(pages, presentationMode = 'presentation') {
     const rawLayout = String(rawLast.layout || '').toLowerCase();
     const rawRole = String(rawLast.pedagogicalRole || '').toLowerCase();
     const closingTitle = String(rawLast.title || last.title || '').toLocaleLowerCase('vi');
-    const isClosing = ['thankyou', 'thank_you'].includes(rawLayout)
+    const isClosing = fitsClosingComposition(rawLast) && (
+      ['thankyou', 'thank_you'].includes(rawLayout)
       || (
         rawRole === 'summary'
         && /(tổng kết|kết luận|hỏi đáp|cảm ơn|summary|conclusion|thank|q&a)/i.test(closingTitle)
-      );
-    if (isClosing) {
-      slides[lastIndex] = {
-        ...last,
-        type: 'thankyou',
-        elements: hasCustomBoundaryCanvas(last) ? last.elements : [],
-      };
-    }
+      )
+    );
+    if (isClosing) slides[lastIndex] = { ...last, type: 'thankyou' };
+  }
+
+  // Old-generator covers and closings return to the current composition once.
+  if (ADAPTIVE_TEMPLATES.has(theme)) {
+    [0, slides.length - 1].forEach((index) => {
+      const slide = slides[index];
+      if (slide && ['title', 'thankyou'].includes(slide.type) && hasLegacyBoundaryLayout(slide.elements || [])) {
+        slides[index] = { ...slide, elements: reflowSlideTemplate(slide, theme).elements };
+      }
+    });
   }
 
   return slides;
 }
 
 export function toSlidePageUpdate(slide) {
+  slide = { ...slide, elements: normalizeBoundaryElements(normalizeTableElements(slide.elements), slide.type) };
   const elementTitle = slide.elements?.find((element) => element.role === 'title' && element.type === 'text');
-  const elementBody = slide.elements?.find((element) => element.role === 'body' && element.type === 'text');
-  const plainText = (html) => String(html || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const bodyElements = orderedBodyElements(slide.elements);
+  const plainText = (html) => slideTextLines(html).join(' ');
   const semanticTitle = elementTitle ? plainText(elementTitle.content) : slide.title;
-  const semanticBullets = elementBody
-    ? String(elementBody.content || '').replace(/<\/li>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').split('\n').map((item) => item.trim()).filter(Boolean)
+  const semanticBullets = bodyElements.length
+    ? bodyElements.flatMap((element) => slideTextLines(element.content))
     : serializeBullets(slide);
   const richText = {
     ...(slide.richText || {}),

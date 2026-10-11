@@ -23,6 +23,7 @@ import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import java.text.ParseException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -197,7 +198,7 @@ public class AuthenticationService {
     }
 
     private String generateToken(UserEntity userEntity, long durationInSeconds, String tokenType) {
-        JWSHeader jwsHeader = new JWSHeader(JWSAlgorithm.HS512);
+        JWSHeader jwsHeader = new JWSHeader(JWSAlgorithm.HS256);
 
         JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
                 .subject(userEntity.getId().toString())
@@ -319,10 +320,11 @@ public class AuthenticationService {
             RoleEntity defaultRole = roleRepository.findById(String.valueOf(RoleEnum.USER_FREE))
                     .orElseThrow(() -> new AppException(ErrorCode.ROLE_NOT_FOUND));
 
+            String rawPassword = UUID.randomUUID().toString();
             user = UserEntity.builder()
                     .email(googleUserInfo.getEmail())
                     .username(generateUsernameFromEmail(googleUserInfo.getEmail()))
-                    .password(passwordEncoder.encode(UUID.randomUUID().toString()))
+                    .password(passwordEncoder.encode(rawPassword))
                     .googleId(googleUserInfo.getSub())
                     .status(Status.USER_STATUS.VERIFIED)
                     .emailVerified(true)
@@ -332,7 +334,8 @@ public class AuthenticationService {
                     .fullName(googleUserInfo.getName())
                     .avatarUrl(googleUserInfo.getPicture())
                     .build());
-            return userRepository.save(user);
+            UserEntity savedUser = userRepository.save(user);
+            return savedUser;
         }
 
         user.setGoogleId(googleUserInfo.getSub());

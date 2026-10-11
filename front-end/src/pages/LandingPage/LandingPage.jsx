@@ -1,32 +1,63 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Sparkles, Zap, FileText, Download, Palette, CheckCircle, ArrowRight, Star, Users, BarChart3, ChevronRight } from 'lucide-react';
+import { Sparkles, Zap, FileText, Download, Palette, CheckCircle, ArrowRight, BarChart3, ChevronRight } from 'lucide-react';
 import { useAuthStore } from '../../store';
+import ElementCanvas from '../../components/slides/ElementCanvas';
 import './LandingPage.css';
 
 const FEATURES = [
-  { icon: <Sparkles size={24} />, title: 'AI Tạo Slide Tự Động', desc: 'Chỉ cần nhập chủ đề, AI sẽ tạo toàn bộ nội dung và bố cục slide chuyên nghiệp trong vài giây.' },
-  { icon: <Palette size={24} />, title: '6 Template Đẹp', desc: 'Modern Dark, Corporate Blue, Creative Minimal... Mỗi template với màu sắc và font riêng biệt.' },
-  { icon: <Download size={24} />, title: 'Xuất PDF Dễ Dàng', desc: 'Tải slide về dạng PDF chất lượng cao chỉ với một cú click, sẵn sàng trình bày ngay.' },
+  { icon: <Sparkles size={24} />, title: 'AI Tạo Slide Tự Động', desc: 'Nhập yêu cầu hoặc tải tài liệu để hệ thống xây dựng nội dung và bố cục bài trình chiếu.' },
+  { icon: <Palette size={24} />, title: 'Nhiều phong cách trình bày', desc: 'Chọn giao diện phù hợp với bài giảng, báo cáo hoặc bài thuyết trình thông thường.' },
+  { icon: <Download size={24} />, title: 'Xuất PPTX và PDF', desc: 'Tải bài trình chiếu về để tiếp tục chỉnh sửa hoặc sử dụng ngoại tuyến.' },
   { icon: <FileText size={24} />, title: 'Nhiều Loại Slide', desc: 'Title, Content, Two-Column, Image+Text, Quote, Thank You – đầy đủ cấu trúc bài thuyết trình.' },
-  { icon: <Zap size={24} />, title: 'Sinh Slide Siêu Nhanh', desc: 'Không cần kỹ năng thiết kế. AI xử lý mọi thứ từ nội dung đến bố cục trong dưới 5 giây.' },
-  { icon: <BarChart3 size={24} />, title: 'Quản Lý Dễ Dàng', desc: 'Lưu trữ toàn bộ presentation, chỉnh sửa lại bất cứ lúc nào, không bao giờ mất dữ liệu.' },
+  { icon: <Zap size={24} />, title: 'Quy trình tự động', desc: 'Hệ thống xử lý nội dung, lựa chọn bố cục và bổ sung thành phần trực quan theo tiến trình.' },
+  { icon: <BarChart3 size={24} />, title: 'Quản Lý Dễ Dàng', desc: 'Lưu trữ toàn bộ bài thuyết trình, chỉnh sửa lại bất cứ lúc nào, không bao giờ mất dữ liệu.' },
 ];
 
-const TEMPLATES_PREVIEW = [
-  { id: 'modern-dark', name: 'Modern Dark', tag: 'Phổ biến', grad: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)', accent: '#6c63ff' },
-  { id: 'vibrant-gradient', name: 'Vibrant Gradient', tag: 'Nổi bật', grad: 'linear-gradient(135deg,#f72585,#7209b7,#3a0ca3)', accent: '#f72585' },
-  { id: 'corporate-blue', name: 'Corporate Blue', tag: 'Doanh nghiệp', grad: 'linear-gradient(135deg,#001f4d,#003080)', accent: '#0077e6' },
-  { id: 'tech-purple', name: 'Tech Purple', tag: 'Công nghệ', grad: 'linear-gradient(135deg,#0a0015,#160026)', accent: '#e056fd' },
-  { id: 'nature-green', name: 'Nature Green', tag: 'Tươi mát', grad: 'linear-gradient(135deg,#0a2318,#0f3426)', accent: '#27ae60' },
-  { id: 'creative-minimal', name: 'Creative Minimal', tag: 'Sáng tạo', grad: 'linear-gradient(135deg,#f8f8f8,#fff)', accent: '#ff4757' },
+// Real templates from the editor, rendered with the real slide renderer.
+const SHOWCASE_TEMPLATES = [
+  { id: 'soft-blue', name: 'Soft Blue', tag: 'Phổ biến' },
+  { id: 'royal-purple', name: 'Royal Purple', tag: 'Sang trọng' },
+  { id: 'clean-white', name: 'Clean White', tag: 'Tối giản' },
+  { id: 'modern-dark', name: 'Modern Dark', tag: 'Hiện đại' },
+  { id: 'playful-yellow', name: 'Playful Yellow', tag: 'Vui tươi' },
+  { id: 'gradient-border', name: 'Gradient Border', tag: 'Nổi bật' },
+  { id: 'blue-planet', name: 'Blue Planet', tag: 'Vũ trụ' },
+  { id: 'nature-green', name: 'Nature Green', tag: 'Tươi mát' },
+  { id: 'tech-purple', name: 'Tech Purple', tag: 'Công nghệ' },
+  { id: 'ocean-teal', name: 'Ocean Teal', tag: 'Dịu mát' },
+  { id: 'editorial-paper', name: 'Editorial Paper', tag: 'Biên tập' },
+  { id: 'midnight-gold', name: 'Midnight Gold', tag: 'Cao cấp' },
 ];
+const SHOWCASE_SLIDE = {
+  id: 'showcase', type: 'title', title: 'Trí tuệ nhân tạo',
+  bullets: ['Tương lai của công nghệ và giáo dục'], elements: [],
+};
 
-const STATS = [
-  { value: '10K+', label: 'Slide đã tạo' },
-  { value: '500+', label: 'Người dùng' },
-  { value: '6', label: 'Templates đẹp' },
-  { value: '99%', label: 'Hài lòng' },
+function TemplateThumb({ theme }) {
+  const ref = React.useRef(null);
+  const [scale, setScale] = React.useState(0.3);
+  React.useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => setScale(node.clientWidth / 960));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="tpc-slide" ref={ref}>
+      <div style={{ width: 960, height: 540, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+        <ElementCanvas slide={SHOWCASE_SLIDE} theme={theme} scale={1} readonly onUpdate={() => {}} />
+      </div>
+    </div>
+  );
+}
+
+const CAPABILITIES = [
+  { value: 'Prompt & tài liệu', label: 'Nguồn nội dung' },
+  { value: 'Text • Ảnh', label: 'Nội dung trực quan' },
+  { value: 'Bảng • Biểu đồ', label: 'Dữ liệu có cấu trúc' },
+  { value: 'PPTX • PDF', label: 'Định dạng xuất' },
 ];
 
 export default function LandingPage() {
@@ -49,8 +80,8 @@ export default function LandingPage() {
               <span className="gradient-text">Chuyên Nghiệp Với AI</span>
             </h1>
             <p className="hero-desc">
-              Nhập chủ đề, chọn template, AI sẽ tự động tạo toàn bộ nội dung slide
-              đẹp mắt trong vài giây. Không cần kỹ năng thiết kế.
+              Nhập yêu cầu hoặc tải tài liệu, chọn template và để AI xây dựng nội dung slide.
+              Bạn có thể chỉnh sửa, trình chiếu và xuất tệp ngay trên hệ thống.
             </p>
             <div className="hero-actions">
               <button
@@ -65,8 +96,8 @@ export default function LandingPage() {
               </Link>
             </div>
             <div className="hero-trust">
-              {[...Array(5)].map((_, i) => <Star key={i} size={14} fill="#fbbf24" color="#fbbf24" />)}
-              <span>4.9/5 từ 500+ người dùng</span>
+              <CheckCircle size={15} color="#2ecc71" />
+              <span>Hỗ trợ prompt, PDF và DOCX</span>
             </div>
           </div>
 
@@ -119,7 +150,7 @@ export default function LandingPage() {
       <section className="stats-section">
         <div className="container">
           <div className="stats-grid">
-            {STATS.map((s, i) => (
+            {CAPABILITIES.map((s, i) => (
               <div key={i} className="stat-item">
                 <div className="stat-value gradient-text">{s.value}</div>
                 <div className="stat-label">{s.label}</div>
@@ -154,25 +185,16 @@ export default function LandingPage() {
         <div className="container">
           <div className="section-header">
             <div className="section-badge">Templates</div>
-            <h2>6 Template <span className="gradient-text">Đẹp Mắt</span></h2>
+            <h2>{SHOWCASE_TEMPLATES.length} Template <span className="gradient-text">Đẹp Mắt</span></h2>
             <p>Mỗi template được thiết kế tỉ mỉ cho từng phong cách thuyết trình khác nhau</p>
           </div>
           <div className="templates-showcase">
-            {TEMPLATES_PREVIEW.map((t) => (
+            {SHOWCASE_TEMPLATES.map((t) => (
               <div key={t.id} className="template-preview-card">
-                <div className="tpc-slide" style={{ background: t.grad }}>
-                  <div className="tpc-deco" style={{ background: t.accent + '25' }} />
-                  <div className="tpc-badge" style={{ color: t.accent, borderColor: t.accent + '55', background: t.accent + '15' }}>
-                    ✦ Slide
-                  </div>
-                  <div className="tpc-title" style={{ color: t.id === 'creative-minimal' ? '#1a1a1a' : 'white' }}>
-                    {t.name}
-                  </div>
-                  <div className="tpc-bar" style={{ background: t.accent }} />
-                </div>
+                <TemplateThumb theme={t.id} />
                 <div className="tpc-info">
                   <span className="tpc-name">{t.name}</span>
-                  <span className="tpc-tag" style={{ color: t.accent, background: t.accent + '18' }}>{t.tag}</span>
+                  <span className="tpc-tag">{t.tag}</span>
                 </div>
               </div>
             ))}
@@ -194,9 +216,9 @@ export default function LandingPage() {
           </div>
           <div className="steps-grid">
             {[
-              { num: '01', title: 'Nhập chủ đề', desc: 'Gõ chủ đề bài thuyết trình và chọn số lượng slide mong muốn' },
-              { num: '02', title: 'Chọn template', desc: 'Lựa chọn 1 trong 6 template thiết kế đẹp phù hợp với nội dung' },
-              { num: '03', title: 'Tải về PDF', desc: 'AI tạo slide trong vài giây, xuất PDF và sẵn sàng trình bày' },
+              { num: '01', title: 'Nhập yêu cầu', desc: 'Mô tả chủ đề, số lượng slide và nội dung mong muốn hoặc chọn tài liệu đã tải lên' },
+              { num: '02', title: 'Chọn template', desc: 'Lựa chọn 1 trong 12 template thiết kế đẹp phù hợp với nội dung' },
+              { num: '03', title: 'Hoàn thiện', desc: 'Chỉnh sửa, trình chiếu trực tiếp hoặc xuất bài dưới dạng PPTX và PDF' },
             ].map((s, i) => (
               <div key={i} className="step-card">
                 <div className="step-num gradient-text">{s.num}</div>
@@ -214,9 +236,9 @@ export default function LandingPage() {
         <div className="container">
           <div className="cta-box">
             <div className="cta-glow" />
-            <div className="cta-badge"><Users size={13} /> Tham gia 500+ người dùng</div>
+            <div className="cta-badge"><Sparkles size={13} /> Tạo bài trình chiếu với AI</div>
             <h2>Bắt đầu tạo slide<br /><span className="gradient-text">ngay hôm nay</span></h2>
-            <p>Miễn phí 5 slides đầu tiên. Không cần thẻ tín dụng.</p>
+            <p>Bắt đầu với gói miễn phí. Không cần thẻ tín dụng.</p>
             <div className="flex gap-4 justify-center" style={{flexWrap:'wrap'}}>
               <button className="btn btn-primary btn-lg" onClick={() => navigate(isAuthenticated ? '/generate' : '/register')}>
                 <Sparkles size={18} /> Tạo slide miễn phí
@@ -224,7 +246,7 @@ export default function LandingPage() {
               <Link to="/pricing" className="btn btn-secondary btn-lg">Xem bảng giá</Link>
             </div>
             <div className="cta-checks">
-              {['Miễn phí 5 slides', 'Không cần thẻ tín dụng', 'Xuất PDF ngay'].map(c => (
+              {['Có gói miễn phí', 'Không cần thẻ tín dụng', 'Xuất PPTX và PDF'].map(c => (
                 <span key={c} className="cta-check"><CheckCircle size={14} color="#2ecc71" /> {c}</span>
               ))}
             </div>
@@ -239,7 +261,7 @@ export default function LandingPage() {
             <div className="footer-brand">
               <div className="navbar-logo" style={{display:'flex',alignItems:'center',gap:10}}>
                 <div className="logo-icon"><Sparkles size={16}/></div>
-                <span style={{fontFamily:'Outfit',fontWeight:800,fontSize:'1.1rem',color:'white'}}>
+                <span style={{fontFamily:'Be Vietnam Pro',fontWeight:800,fontSize:'1.1rem',color:'white'}}>
                   Lec<span className="gradient-text">Gen</span>
                 </span>
               </div>

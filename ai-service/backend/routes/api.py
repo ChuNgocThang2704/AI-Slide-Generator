@@ -1,7 +1,7 @@
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+import asyncio
 import uuid
 import json
 import httpx
@@ -10,7 +10,7 @@ import unicodedata
 
 from services.file_processor import FileProcessor
 from services.content_extractor import ContentExtractor, TaskCancelledError
-from services.slide_generator import SlideGenerator
+from services.theme_palette import detect_theme, normalize_slide_preset
 from services.redis_queue import RedisQueue, exc_to_error_message
 from config import (
     LLM_MODEL,
@@ -20,12 +20,14 @@ from config import (
     REDIS_OFFLOAD_WHEN_WORKER_ALIVE,
     REDIS_QUEUE_MIN_CHARS,
 )
-from filename_utils import pptx_path_for_task, resolve_pptx_by_task_id
 from services.slide_charts import build_chart_specs_for_slides
 from services.slide_tables import build_table_specs_for_slides
 from services.images import build_image_paths_for_slides
 from services.slide_text_quality import improve_slide_text_quality
-from services.slide_quality import build_visual_plan, improve_deck_source_grounding
+from services.slide_quality import build_visual_plan
+from services.generation_workflow import ground_finalize_and_lock
+from services.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
+from services.grounding_policy import sparse_document_slide_cap
 from services.plan_limits import (
     as_bool_flag as _as_bool_flag,
     enforce_plan_slide_limit as _enforce_plan_slide_limit,
@@ -34,10 +36,12 @@ from services.plan_limits import (
     validate_generation_instruction as _validate_generation_instruction,
     validate_plan_limits as _validate_plan_limits,
 )
+from services.text_utils import plain_slide_block as _plain_slide_block
 from services.text_utils import plain_slide_text as _plain_slide_text
 from services.revision_rules import (
     apply_explicit_chart_type_targets as _apply_explicit_chart_type_targets,
     explicit_chart_type_targets_from_prompt as _explicit_chart_type_targets_from_prompt,
+    refers_to_current_slide as _refers_to_current_slide,
     explicit_slide_instruction_from_prompt as _explicit_slide_instruction_from_prompt,
     explicit_visual_targets_from_prompt as _explicit_visual_targets_from_prompt,
     fold_revision_text as _fold_revision_text,
@@ -62,21 +66,25 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 
 file_processor: Optional[FileProcessor] = None
 content_extractor: Optional[ContentExtractor] = None
-slide_generator: Optional[SlideGenerator] = None
 redis_queue: Optional[RedisQueue] = None
 
 
 def initialize_api_services(queue: Optional[RedisQueue] = None) -> None:
     """Initialize stateful API services during the FastAPI lifespan."""
-    global file_processor, content_extractor, slide_generator, redis_queue
+    global file_processor, content_extractor, redis_queue
     if file_processor is None:
         file_processor = FileProcessor()
     if content_extractor is None:
         content_extractor = ContentExtractor(model_name=LLM_MODEL)
-    if slide_generator is None:
-        slide_generator = SlideGenerator()
     if redis_queue is None:
         redis_queue = queue or RedisQueue()
+
+
+def _new_task_content_extractor(task_id: str = "") -> ContentExtractor:
+    """Create an isolated extractor because generation state is request-scoped."""
+    extractor = ContentExtractor(model_name=LLM_MODEL)
+    extractor._telemetry_task_id = str(task_id or "")
+    return extractor
 
 
 def _detect_generate_images_request(text: str) -> bool:
@@ -104,10 +112,9 @@ def _image_url_from_path(path_str: str) -> Optional[str]:
         return None
 
 
-# Khớp phụ đề / footer trong `slide_generator` (PPTX).
 _TITLE_SLIDE_SUBTITLE = "Tạo bởi LecGen"
 _CONTENT_SLIDE_FOOTER = "LecGen"
-# `SlideGenerator.create_slide`: tách slide khi nhiều bullet (max 6 / slide vật lý).
+# Hint cho frontend: slide có nhiều bullet quá mức này nên được coi là dày nội dung.
 _MAX_BULLETS_BEFORE_PPTX_SPLIT = 6
 
 _SLIDE_SPEC_VERSION = "1.3"
@@ -125,13 +132,12 @@ def _mime_from_image_path(path_str: str) -> Optional[str]:
 
 
 def _resolve_visual_theme(structured_content: dict, slide_theme: Optional[str]) -> Tuple[str, Optional[str]]:
-    """Trả về (color_theme_key, slide_preset_or_none) — logic tương tự create_slide."""
+    """Trả về (color_theme_key, slide_preset_or_none)."""
     preset_raw = (slide_theme or "").strip().lower() or None
-    resolved = SlideGenerator.normalize_slide_preset(preset_raw)
+    resolved = normalize_slide_preset(preset_raw)
     if resolved:
         return resolved, resolved
-    generator = slide_generator or SlideGenerator()
-    return generator._detect_theme(structured_content.get("title", "")), None
+    return detect_theme(structured_content.get("title", "")), None
 
 
 def _infer_slide_layout(
@@ -258,6 +264,32 @@ def _clean_visual_schema_bullets(
         else "The available data is insufficient to build a reliable trend chart."
     ]
 
+
+_ABSENT_CHART_REFERENCE_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:"
+    r"bieu\s+do\s+(?:minh\s+hoa|cho\s+thay|the\s+hien|so\s+sanh)|"
+    r"(?:the\s+)?chart\s+(?:illustrates?|shows?|presents?|compares?)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _remove_absent_chart_references(
+    bullets: List[str],
+    *,
+    has_chart: bool,
+) -> List[str]:
+    """Drop prose that promises a chart after its unsupported spec was rejected."""
+    if has_chart:
+        return bullets
+    return [
+        bullet
+        for bullet in bullets
+        if not _ABSENT_CHART_REFERENCE_RE.match(
+            _fold_revision_text(str(bullet or "").strip())
+        )
+    ]
+
 def _build_slide_spec_payload(
     *,
     task_id: str,
@@ -280,7 +312,7 @@ def _build_slide_spec_payload(
             "index": idx,
             "slide_id": str(slide.get("slide_id") or f"slide-{idx + 1:03d}"),
             "title": _plain_slide_text(slide.get("title") or ""),
-            "bullets": [_plain_slide_text(x) for x in (slide.get("bullets") or slide.get("content") or []) if _plain_slide_text(x)],
+            "bullets": [_plain_slide_block(x) for x in (slide.get("bullets") or slide.get("content") or []) if _plain_slide_block(x)],
             "notes": _plain_slide_text(slide.get("notes") or slide.get("script") or ""),
             "chart": None,
             "table": None,
@@ -300,6 +332,10 @@ def _build_slide_spec_payload(
         row["bullets"] = _clean_visual_schema_bullets(
             row["bullets"],
             title=row["title"],
+            has_chart=bool(row["chart"]),
+        )
+        row["bullets"] = _remove_absent_chart_references(
+            row["bullets"],
             has_chart=bool(row["chart"]),
         )
         if idx in unique_tables:
@@ -324,11 +360,20 @@ def _build_slide_spec_payload(
         layout, primary = _infer_slide_layout(row.get("chart"), row.get("image"), row.get("table"), slide_spec=slide)
         row["layout"] = layout
         row["primary_visual"] = primary
+        row["presentation_mode"] = str(
+            slide.get("presentation_mode")
+            or structured_content.get("presentation_mode")
+            or "presentation"
+        ).strip().lower()
         n_bullets = len(row["bullets"])
         row["likely_multi_pptx_slides"] = bool(n_bullets > _MAX_BULLETS_BEFORE_PPTX_SPLIT)
         out_slides.append(row)
 
     deck_title = str(structured_content.get("title") or "")
+    notices: List[Dict[str, str]] = []
+    slide_count_notice = structured_content.get("_slide_count_notice")
+    if slide_count_notice:
+        notices.append({"type": "slide_count_reduced", "message": str(slide_count_notice)})
     return {
         "task_id": task_id,
         "status": "completed",
@@ -341,6 +386,7 @@ def _build_slide_spec_payload(
             "subtitle": _TITLE_SLIDE_SUBTITLE,
         },
         "content_slide_footer": _CONTENT_SLIDE_FOOTER,
+        "notices": notices,
         "deck": {
             "title": deck_title,
             "presentation_mode": structured_content.get("presentation_mode") or "presentation",
@@ -352,6 +398,44 @@ def _build_slide_spec_payload(
             "slides": out_slides,
         },
     }
+
+
+def _apply_current_spec(source_result: Dict[str, Any], current_spec: Optional[str]) -> Dict[str, Any]:
+    """Use the deck as it stands in the editor as the revision's starting point.
+
+    The stored AI result is the deck as first generated. Revising from it would
+    resurrect deleted slides and drop every manual edit, so the caller sends the
+    live deck and only the slide fields the revision needs are taken from it.
+    """
+    if not current_spec or not str(current_spec).strip():
+        return source_result
+    try:
+        parsed = json.loads(current_spec)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="current_spec must be valid JSON")
+    if isinstance(parsed, dict):
+        parsed = parsed.get("slides")
+    if not isinstance(parsed, list) or not parsed:
+        return source_result
+
+    slides: List[Dict[str, Any]] = []
+    for idx, item in enumerate(parsed):
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        # The editor calls the cover "title"; the generator's layout name is "intro".
+        if str(row.get("layout") or "").strip().lower() == "title":
+            row["layout"] = "intro"
+        row.setdefault("slide_id", f"slide-{idx + 1:03d}")
+        slides.append(row)
+    if not slides:
+        return source_result
+
+    merged = dict(source_result)
+    deck = dict(merged.get("deck") or {})
+    deck["slides"] = slides
+    merged["deck"] = deck
+    return merged
 
 
 def _structured_content_from_spec_payload(spec_payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -376,6 +460,8 @@ def _structured_content_from_spec_payload(spec_payload: Dict[str, Any]) -> Dict[
         }
         if slide.get("pedagogical_role"):
             row["pedagogical_role"] = _plain_slide_text(slide.get("pedagogical_role"))
+        if slide.get("presentation_mode"):
+            row["presentation_mode"] = _plain_slide_text(slide.get("presentation_mode")).lower()
         if isinstance(slide.get("source_pages"), list):
             row["source_pages"] = [
                 int(page)
@@ -685,8 +771,42 @@ async def _build_revised_slide_spec_payload(
     should_stop,
     target_slide_indices: Optional[List[int]] = None,
     context_slide_number: Optional[int] = None,
+    content_extractor_instance: Optional[ContentExtractor] = None,
+    user_authored: bool = False,
 ) -> Dict[str, Any]:
+    from services.presentation_mode import lock_presentation_mode
+
+    # Keep the optional fallback for internal callers while request paths pass an
+    # isolated instance. The local binding prevents accidental use of shared state.
+    content_extractor = content_extractor_instance or globals()["content_extractor"]
+    if content_extractor is None:
+        content_extractor = _new_task_content_extractor(task_id)
+
+    existing_mode = str(
+        previous_structured_content.get("presentation_mode") or "presentation"
+    ).strip().lower()
+    if existing_mode not in {"lecture", "presentation"}:
+        existing_mode = "presentation"
+    existing_decision = previous_structured_content.get("mode_decision")
+    if not isinstance(existing_decision, dict):
+        existing_decision = {
+            "mode": existing_mode,
+            "confidence": 1.0,
+            "provider": "existing_deck",
+            "reason": "Preserved from the deck being revised.",
+        }
     old_slides = previous_structured_content.get("slides") or []
+    bind_legacy_extractor_state(
+        content_extractor,
+        GenerationContext(
+            task_id=task_id,
+            mode=GenerationMode.REVISION,
+            user_instruction=revision_prompt,
+            target_slides=max(2, len(old_slides)),
+            output_language=str(getattr(content_extractor, "_slide_lang_hint", "auto") or "auto"),
+            presentation_mode=existing_mode,
+        ).evolve(mode_decision=existing_decision),
+    )
     explicit_add_count = _revision_prompt_add_slide_count(revision_prompt)
     explicit_visual_targets = _explicit_visual_targets_from_prompt(
         revision_prompt,
@@ -711,6 +831,25 @@ async def _build_revised_slide_spec_payload(
         context_slide_number=context_slide_number,
     )
     planner_succeeded = bool(revision_plan.get("planner_succeeded"))
+    # What the planner read out of the request takes the place of the keyword rules wherever it
+    # found something; a field it left empty falls back to the rule.
+    from services.revision_intent import added_indices as _intent_added_indices, parse_intent as _parse_intent
+    intent = _parse_intent(revision_plan.get("intent_raw") if planner_succeeded else None, len(old_slides))
+    if intent.add_count:
+        explicit_add_count = intent.add_count
+    if intent.delete:
+        explicit_delete_targets = list(intent.delete)
+    if intent.titles:
+        explicit_title_overrides = dict(intent.titles)
+        explicit_preserve_targets.difference_update(explicit_title_overrides.keys())
+    if intent.visuals:
+        explicit_visual_targets = dict(intent.visuals)
+    content_extractor._revision_target_language = intent.language
+    if revision_plan.get("unclear") and not target_slide_indices:
+        # Rewriting the deck for a request nobody can read only damages it.
+        raise RuntimeError(
+            "Chưa hiểu yêu cầu chỉnh sửa. Hãy mô tả rõ hơn, ví dụ: \"Rút gọn slide 3\" hoặc \"Thêm 1 slide về ...\"."
+        )
     plan_targets = [
         int(n) - 1
         for n in (revision_plan.get("target_slide_numbers") or [])
@@ -724,6 +863,15 @@ async def _build_revised_slide_spec_payload(
     # The semantic revision plan owns the edit scope. Preserve hints are applied
     # later by restoring every slide outside plan_targets; a heuristic parser must
     # never erase a target that the planner identified explicitly.
+    # "This slide" plus an open slide in the editor is unambiguous; the planner
+    # LLM has picked the cover for it, so the explicit context wins.
+    if (
+        context_slide_number
+        and 1 <= context_slide_number <= len(old_slides)
+        and _refers_to_current_slide(revision_prompt)
+    ):
+        plan_targets = [context_slide_number - 1]
+        revision_plan = {**revision_plan, "target_slide_numbers": [context_slide_number]}
     if not plan_targets and target_slide_indices:
         plan_targets = list(target_slide_indices)
     if not plan_targets and not planner_succeeded:
@@ -753,7 +901,36 @@ async def _build_revised_slide_spec_payload(
     )
     changed_fields: List[str] = []
 
-    if wants_deck_restructure:
+    # A request that only asks for a translation is not handed to the deck rewriter (which
+    # reorders and reinvents slides while it "translates"): every string is translated in place.
+    from services.revision_rules import requested_translation_language as _pure_translation_language
+    pure_translation_target = intent.language or _pure_translation_language(revision_prompt)
+    translation_is_whole_request = bool(pure_translation_target) and not (
+        explicit_add_count or explicit_delete_targets or explicit_title_overrides
+        or intent.visuals or intent.bullet_count
+    ) and (
+        intent.translate_only if intent.translate_only is not None
+        else len(str(revision_prompt or "").split()) <= 14
+    )
+    translated_in_place = None
+    if translation_is_whole_request:
+        from services.visual_translate import translate_deck_text
+        # Only slides the user named or selected narrow a translation; the planner's own target
+        # list is a guess (it tends to leave the closing slide out of "the whole deck").
+        translation_targets = list(target_slide_indices or []) or _parse_revision_target_indices(
+            revision_prompt=revision_prompt,
+            slide_count=len(old_slides),
+        )
+        translated_in_place = await translate_deck_text(
+            content_extractor, previous_structured_content, pure_translation_target, translation_targets or None,
+        )
+
+    if translated_in_place is not None:
+        revised = translated_in_place
+        # Later steps put back every slide outside plan_targets: they must cover what was translated.
+        plan_targets = list(translation_targets) or list(range(len(old_slides)))
+        changed_fields.append("text" if plan_targets else "deck")
+    elif wants_deck_restructure:
         revised = await content_extractor.revise_slide_deck(
             previous_structured_content,
             revision_prompt,
@@ -777,6 +954,8 @@ async def _build_revised_slide_spec_payload(
             "title": previous_structured_content.get("title") or "Bài thuyết trình",
             "slides": [dict(s) for s in (previous_structured_content.get("slides") or []) if isinstance(s, dict)],
         }
+
+    revised = lock_presentation_mode(revised, existing_decision)
 
     if wants_deck_restructure and old_slides:
         revised_slides = [
@@ -804,7 +983,9 @@ async def _build_revised_slide_spec_payload(
                 ]
         revised["slides"] = revised_slides
 
-    added_slide_indices = _revision_added_slide_indices(
+    added_slide_indices = _intent_added_indices(
+        intent, len(old_slides), len(revised.get("slides") or []),
+    ) or _revision_added_slide_indices(
         revision_prompt,
         len(old_slides),
         len(revised.get("slides") or []),
@@ -822,6 +1003,14 @@ async def _build_revised_slide_spec_payload(
         # Existing slides are immutable during an add operation. Rebuild from
         # the saved originals and insert only the newly generated candidates.
         rebuilt = [dict(slide) for slide in old_slides if isinstance(slide, dict)]
+        # A deck that ends on a closing slide gets its new content in front of it, not after it.
+        last_old = old_slides[-1] if old_slides and isinstance(old_slides[-1], dict) else {}
+        if (
+            str(last_old.get("layout") or "").strip().lower() in {"thankyou", "thank_you", "closing"}
+            and min(added_slide_indices) >= len(rebuilt)
+            and len(rebuilt) >= 2
+        ):
+            added_slide_indices = [idx - 1 for idx in added_slide_indices]
         for offset, target_idx in enumerate(added_slide_indices):
             if offset >= len(additions):
                 break
@@ -851,6 +1040,65 @@ async def _build_revised_slide_spec_payload(
                 revised,
                 len(old_slides),
             )
+
+    # A translation must carry every point across. The model tends to summarise while it translates
+    # (on the one-call deck rewrite and on single slides alike), so a slide that came back with fewer
+    # bullets is translated again by itself, bullet by bullet.
+    from services.revision_rules import requested_translation_language as _translation_language_of
+    if (
+        (intent.language or _translation_language_of(revision_prompt))
+        and old_slides and not explicit_add_count and not explicit_delete_targets
+        and len(revised.get("slides") or []) == len(old_slides)
+    ):
+        def _count(slide: Any) -> int:
+            return len([b for b in ((slide or {}).get("bullets") or []) if str(b).strip()]) if isinstance(slide, dict) else 0
+        shortened = [
+            idx for idx, (new_slide, old_slide) in enumerate(zip(revised["slides"], old_slides))
+            if _count(new_slide) < _count(old_slide)
+        ]
+        if shortened:
+            print(f"[revise-spec] translation dropped bullets on slides {shortened}; translating them one by one")
+            try:
+                for idx in shortened:
+                    wanted = _count(old_slides[idx])
+                    retry_base = {**revised, "slides": [
+                        dict(old_slides[i]) if i == idx else slide
+                        for i, slide in enumerate(revised["slides"])
+                    ]}
+                    retried = await content_extractor.revise_selected_slides(
+                        retry_base,
+                        f"{revision_prompt} MANDATORY: translate this slide bullet by bullet. Return exactly "
+                        f"{wanted} bullets, in the same order, one for each original bullet; do not merge, drop or "
+                        "summarise any of them.",
+                        [idx],
+                    )
+                    retried_slides = retried.get("slides") or []
+                    if idx < len(retried_slides) and _count(retried_slides[idx]) > _count(revised["slides"][idx]):
+                        revised["slides"][idx] = retried_slides[idx]
+            except Exception as translation_retry_error:
+                print(f"[revise-spec] per-slide translation retry failed: {translation_retry_error!r}")
+
+    # A deck-wide rewrite (fix wording, translate, change tone) returns text only: each slide keeps
+    # the table, chart, picture and layout it had, and the cover stays a cover.
+    if (
+        wants_deck_restructure and old_slides and not explicit_add_count and not explicit_delete_targets
+        and len(revised.get("slides") or []) == len(old_slides)
+    ):
+        for idx, (new_slide, old_slide) in enumerate(zip(revised["slides"], old_slides)):
+            if not isinstance(new_slide, dict) or not isinstance(old_slide, dict) or idx in explicit_visual_targets:
+                continue
+            for key in ("table", "chart"):
+                if isinstance(old_slide.get(key), dict) and not isinstance(new_slide.get(key), dict):
+                    new_slide[key] = old_slide[key]
+            if old_slide.get("image_url") and not new_slide.get("image_url"):
+                new_slide["image_url"] = old_slide["image_url"]
+            if old_slide.get("layout"):
+                new_slide["layout"] = old_slide["layout"]
+            if old_slide.get("slide_id") and not new_slide.get("slide_id"):
+                new_slide["slide_id"] = old_slide["slide_id"]
+            old_bullets = [b for b in (old_slide.get("bullets") or []) if str(b).strip()]
+            if idx == 0 and str(old_slide.get("layout") or "").lower() in {"intro", "title"}:
+                new_slide["bullets"] = (new_slide.get("bullets") or [])[: max(1, len(old_bullets))]
 
     if plan_targets and old_slides and not wants_deck_restructure:
         revised_slides = [
@@ -908,13 +1156,17 @@ async def _build_revised_slide_spec_payload(
                 else:
                     slide.pop("image_url", None)
                 slide["layout"] = old_slide.get("layout") or slide.get("layout")
+                # A cover stays a cover: a rewrite must not turn its one-line subtitle into body bullets.
+                if idx == 0 and str(old_slide.get("layout") or "").lower() in {"intro", "title"}:
+                    kept = max(1, len([b for b in (old_slide.get("bullets") or []) if str(b).strip()]))
+                    slide["bullets"] = (slide.get("bullets") or [])[:kept]
             if idx not in plan_targets:
                 if "table" not in slide and isinstance(old_slide.get("table"), dict):
                     slide["table"] = old_slide.get("table")
                 if "chart" not in slide and isinstance(old_slide.get("chart"), dict):
                     slide["chart"] = old_slide.get("chart")
 
-    expected_bullet_count = _requested_exact_bullet_count(revision_prompt)
+    expected_bullet_count = intent.bullet_count or _requested_exact_bullet_count(revision_prompt)
     count_contract_targets = sorted(set(plan_targets) | set(added_slide_indices))
     if expected_bullet_count is not None and count_contract_targets and wants_text_revision:
         revised_slides = revised.get("slides") or []
@@ -1002,7 +1254,8 @@ async def _build_revised_slide_spec_payload(
         raise TaskCancelledError()
 
     from services.slide_text_quality import improve_slide_titles_quality, improve_speaker_notes_quality
-    if not wants_deck_restructure:
+    # (An in-place translation is already faithful: polishing its titles or notes would rewrite them.)
+    if not wants_deck_restructure and translated_in_place is None:
         revised = await improve_slide_titles_quality(
             content_extractor,
             revised,
@@ -1015,12 +1268,40 @@ async def _build_revised_slide_spec_payload(
         )
     if wants_text_revision and not wants_deck_restructure:
         from services.deck_coherence import improve_deck_coherence
-        revised = await improve_deck_coherence(
-            content_extractor,
-            revised,
-            task_id=task_id,
-            allowed_indices=plan_targets or None,
-        )
+        from services.technical_quality import validate_technical_content
+        revised, technical_issues = validate_technical_content(revised)
+        # The coherence pass re-narrates a slide to fit the deck's story. That is a fair polish for
+        # a deck the AI wrote, but on a deck the user brought (an opened PPTX) it turned a chapter
+        # list into a different slide altogether, after the rewrite that was actually asked for.
+        # ... and a translation is faithful by definition: the coherence pass would drop the bullets it
+        # judges redundant, which is an edit nobody asked for.
+        if not user_authored and not (intent.language or _translation_language_of(revision_prompt)):
+            revised = await improve_deck_coherence(
+                content_extractor,
+                revised,
+                task_id=task_id,
+                allowed_indices=plan_targets or None,
+                precomputed_issues=technical_issues,
+            )
+
+    # A translated deck gets its tables and charts translated too (they are carried over as they were).
+    from services.revision_rules import requested_translation_language as _requested_translation_language
+    translation_target = intent.language or _requested_translation_language(revision_prompt)
+    if translation_target:
+        from services.visual_translate import restore_dropped_bullets, translate_visual_text
+        await translate_visual_text(content_extractor, revised, translation_target)
+        # Whatever the passes above did, no slide leaves a translation with fewer points than it had.
+        if not explicit_add_count and not explicit_delete_targets:
+            await restore_dropped_bullets(content_extractor, revised, old_slides, translation_target)
+
+    # The title the user typed is final: the title-quality and coherence passes above may reword
+    # any title, and "Vận động đúng cách" is what they asked for, not a better one.
+    for idx, title in explicit_title_overrides.items():
+        slides = revised.get("slides") or []
+        if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
+            slides[idx]["title"] = title
+
+    revised = lock_presentation_mode(revised, existing_decision)
 
     from services.deck_contract import (
         assert_deck_structure_locked,
@@ -1035,13 +1316,29 @@ async def _build_revised_slide_spec_payload(
     revised["_structure_locked"] = True
     revised["_structure_signature"] = list(locked_signature)
 
-    visual_plan = await build_visual_plan(
-        content_extractor,
-        revised,
-        revision_prompt or "",
-        want_images=want_images,
-    )
-    explicit_visual_targets = _explicit_visual_targets_from_prompt(
+    if translated_in_place is not None:
+        # A translation changes no layout: each slide keeps the visual it had, and nobody
+        # re-plans (or re-composes into columns) a deck that was only translated.
+        visual_plan = {}
+        for idx, slide in enumerate(revised.get("slides") or []):
+            if not isinstance(slide, dict):
+                continue
+            if isinstance(slide.get("table"), dict):
+                visual_plan[idx] = "table"
+            elif isinstance(slide.get("chart"), dict):
+                visual_plan[idx] = "chart"
+            elif slide.get("image_url") or "image" in str(slide.get("layout") or "").lower():
+                visual_plan[idx] = "image"
+            else:
+                visual_plan[idx] = "none"
+    else:
+        visual_plan = await build_visual_plan(
+            content_extractor,
+            revised,
+            revision_prompt or "",
+            want_images=want_images,
+        )
+    explicit_visual_targets = dict(intent.visuals) if intent.visuals else _explicit_visual_targets_from_prompt(
         revision_prompt,
         len(revised.get("slides") or []),
     )
@@ -1184,14 +1481,39 @@ async def _build_revised_slide_spec_payload(
         raw_content=revision_prompt or "",
         visual_plan=visual_plan,
     )
+    default_chart_target = (
+        context_slide_number - 1
+        if context_slide_number
+        else target_slide_indices[0]
+        if target_slide_indices and len(target_slide_indices) == 1
+        else None
+    )
     explicit_chart_type_targets = _explicit_chart_type_targets_from_prompt(
         revision_prompt,
         len(revised.get("slides") or []),
+        default_slide_index=default_chart_target,
     )
+    explicit_chart_type_targets = {**explicit_chart_type_targets, **intent.chart_types}
     _apply_explicit_chart_type_targets(
         chart_specs,
         explicit_chart_type_targets,
     )
+
+    # "Add a table/chart to slide N": the slide keeps the text it had and gains the visual, instead
+    # of being rewritten into a slide about the visual.
+    for idx, keep in intent.keep_text.items():
+        slides_now = revised.get("slides") or []
+        if not keep or not (0 <= idx < len(old_slides)) or idx >= len(slides_now):
+            continue
+        if idx not in table_specs and idx not in (chart_specs or {}):
+            continue
+        old_slide = old_slides[idx] if isinstance(old_slides[idx], dict) else {}
+        if isinstance(old_slide.get("table"), dict) or isinstance(old_slide.get("chart"), dict):
+            continue  # it already had a visual: this request replaces it
+        kept_bullets = [b for b in (old_slide.get("bullets") or []) if str(b).strip()][:3]
+        if old_slide.get("title") and kept_bullets:
+            slides_now[idx]["title"] = old_slide["title"]
+            slides_now[idx]["bullets"] = kept_bullets
 
     note_slides = revised.get("slides") or []
     for idx, spec in table_specs.items():
@@ -1387,7 +1709,8 @@ async def extract_content(task_id: str = Form(...)):
             raise HTTPException(status_code=404, detail="File not found")
 
         content = await file_processor.process_file(file_path)
-        structured_content = await content_extractor.extract_and_structure(content)
+        task_extractor = _new_task_content_extractor(task_id)
+        structured_content = await task_extractor.extract_and_structure(content)
 
         return {
             "task_id": task_id,
@@ -1409,8 +1732,10 @@ async def generate_slide_spec(
     slide_count: Optional[int] = Form(None),
     image_limit: Optional[int] = Form(None),
     generate_images: str = Form("true"),
+    fast: str = Form("false"),
 ):
     """Generate AI slide output as JSON spec (no PPTX rendering)."""
+    fast_draft = str(fast or "").strip().lower() in {"1", "true", "yes", "on"}
     try:
         task_id = str(uuid.uuid4())
         plan_norm = (plan or "pro").strip().lower()
@@ -1455,6 +1780,18 @@ async def generate_slide_spec(
             raw_content=raw_content,
             count_detection_content=text_for_detection,
         )
+        slide_count_notice: Optional[str] = None
+        if file_content and target_slides_override:
+            # A sparse uploaded document can't fill many slides without
+            # duplicating or inventing content; shrink the count instead.
+            requested_slide_count = target_slides_override
+            target_slides_override = sparse_document_slide_cap(raw_content, target_slides_override)
+            resolved_slide_count = target_slides_override
+            if target_slides_override < requested_slide_count:
+                slide_count_notice = (
+                    f"Tài liệu nguồn không có đủ dữ kiện để tạo {requested_slide_count} slide như yêu cầu "
+                    f"mà không lặp lại hoặc bịa thêm nội dung, nên hệ thống đã tạo {target_slides_override} slide."
+                )
         force_exact_slide_count = target_slides_override is not None
 
         # Tự động phát hiện yêu cầu sinh ảnh từ prompt text nếu tham số generate_images là false
@@ -1476,6 +1813,10 @@ async def generate_slide_spec(
             source_file_path_bg: Optional[str],
         ):
             try:
+                # ContentExtractor keeps source/language/mode/progress state, so it
+                # must never be shared by concurrent background generations.
+                content_extractor = _new_task_content_extractor(task_id_bg)
+                content_extractor._fast_draft = fast_draft
                 await redis_queue.update_task_status(task_id_bg, "processing", progress=10)
 
                 async def should_stop() -> bool:
@@ -1485,7 +1826,8 @@ async def generate_slide_spec(
                     structured = structured_content_bg
                     if force_exact_slide_count and target_slides_override and isinstance(structured, dict):
                         structured = await content_extractor._force_slide_count_exact(structured, int(target_slides_override))
-                    if not structured.get("_explicit_slide_mode"):
+                    if (not structured.get("_explicit_slide_mode")
+                            and not structured.get("_outline_locked")):
                         structured = await improve_slide_text_quality(
                             content_extractor,
                             structured,
@@ -1520,12 +1862,14 @@ async def generate_slide_spec(
                         target_slides_override=target_slides_override,
                         force_exact_slide_count=force_exact_slide_count,
                         user_instruction=user_instruction,
+                        source_is_document=bool(file_content),
                     )
 
                     if await should_stop():
                         return
 
-                    if not structured.get("_explicit_slide_mode"):
+                    if (not structured.get("_explicit_slide_mode")
+                            and not structured.get("_outline_locked")):
                         structured = await improve_slide_text_quality(
                             content_extractor,
                             structured,
@@ -1542,18 +1886,7 @@ async def generate_slide_spec(
                                 structured, int(target_slides_override)
                             )
 
-                if not structured.get("_explicit_slide_mode"):
-                    structured = await improve_deck_source_grounding(
-                        content_extractor,
-                        structured,
-                        raw_content_bg or "",
-                        task_id=task_id_bg,
-                    )
-                from services.deck_contract import (
-                    assert_deck_structure_locked,
-                    finalize_deck_for_visuals,
-                )
-                structured = await finalize_deck_for_visuals(
+                structured, locked_signature = await ground_finalize_and_lock(
                     content_extractor,
                     structured,
                     raw_content=raw_content_bg or "",
@@ -1562,7 +1895,8 @@ async def generate_slide_spec(
                     plan=plan_norm,
                     target_slides=target_slides_override,
                 )
-                locked_signature = assert_deck_structure_locked(structured)
+                if slide_count_notice:
+                    structured["_slide_count_notice"] = slide_count_notice
                 await redis_queue.update_task_status(task_id_bg, "processing", progress=68)
                 visual_context_bg = "\n\n".join(
                     part
@@ -1714,6 +2048,9 @@ async def generate_slide_spec(
                 "generate_images": "true" if want_images_flag else "false",
                 "image_limit": resolved_image_limit,
                 "source_file_path": source_file_path,
+                "source_is_document": bool(file_content),
+                "slide_count_notice": slide_count_notice,
+                "fast": fast_draft,
             }
             await redis_queue.add_task(task_id, task_data)
             return {
@@ -1746,6 +2083,56 @@ async def generate_slide_spec(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/api/adopt-slide-spec")
+async def adopt_slide_spec(
+    spec: str = Form(...),
+    title: str = Form(""),
+    slide_theme: Optional[str] = Form(None),
+):
+    """Register an existing deck as a completed spec task, and return that task's id.
+
+    The revise endpoint starts from a completed json_spec task. A deck opened from a PPTX file
+    never had one, and a generated deck loses its own after the task TTL expires, so the AI
+    assistant refused to edit either. Adopting the deck as it stands gives both a source to
+    revise from; nothing is generated here, the slides are taken exactly as sent.
+    """
+    try:
+        adopted = _apply_current_spec({"deck": {"title": title, "slides": []}}, spec)
+        try:
+            structured = _structured_content_from_spec_payload(adopted)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+        if title.strip():
+            structured["title"] = title.strip()
+
+        rows = structured.get("slides") or []
+        chart_specs = {idx: row["chart"] for idx, row in enumerate(rows) if isinstance(row.get("chart"), dict)}
+        table_specs = {idx: row["table"] for idx, row in enumerate(rows) if isinstance(row.get("table"), dict)}
+
+        task_id = str(uuid.uuid4())
+        spec_payload = _build_slide_spec_payload(
+            task_id=task_id,
+            structured_content=structured,
+            chart_specs=chart_specs,
+            table_specs=table_specs,
+            # The slides carry their image URLs already (template assets, uploads); passing them
+            # as generated paths would rewrite those URLs into this task's output directory.
+            image_paths=None,
+            slide_theme=slide_theme,
+        )
+        spec_payload["adopted"] = True
+        await redis_queue.update_task_status(task_id, "completed", progress=100, result=spec_payload)
+        return {
+            "task_id": task_id,
+            "status": "completed",
+            "slide_count": len(spec_payload.get("deck", {}).get("slides") or []),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/api/revise-slide-spec")
 async def revise_slide_spec(
     background_tasks: BackgroundTasks,
@@ -1759,6 +2146,7 @@ async def revise_slide_spec(
     slide_index: Optional[int] = Form(None),
     slide_number: Optional[int] = Form(None),
     context_slide_number: Optional[int] = Form(None),
+    current_spec: Optional[str] = Form(None),
     target_slide_indices: Optional[str] = Form(None),
     target_slide_numbers: Optional[str] = Form(None),
 ):
@@ -1781,6 +2169,8 @@ async def revise_slide_spec(
                 detail="source_task_id does not contain a JSON slide spec result",
             )
 
+        source_result = _apply_current_spec(source_result, current_spec)
+        source_adopted = bool(source_result.get("adopted"))
         previous_structured = _structured_content_from_spec_payload(source_result)
         plan_norm = (plan or "pro").strip().lower()
         source_slide_count = len(previous_structured.get("slides") or [])
@@ -1808,6 +2198,15 @@ async def revise_slide_spec(
         if explicit_title_targets:
             target_indices = sorted(set(target_indices) | explicit_title_targets)
         scope_norm = (revision_scope or "auto").strip().lower()
+        # "this slide" with an active slide in the editor means exactly that slide,
+        # not whatever the planner guesses from the wording.
+        if (
+            scope_norm == "auto"
+            and not target_indices
+            and context_slide_number
+            and _refers_to_current_slide(prompt)
+        ):
+            target_indices = [context_slide_number - 1]
         if scope_norm in {"deck", "full", "all"}:
             target_indices = []
         elif scope_norm in {"slide", "partial"} and not target_indices:
@@ -1816,14 +2215,25 @@ async def revise_slide_spec(
                 detail="revision_scope=slide requires slide_number, slide_index, target_slide_numbers, or a prompt mentioning a slide.",
             )
 
-        requested_slide_count = slide_count if slide_count is not None else source_slide_count
+        # Only an explicit request (form field or "N slides" in the prompt) is
+        # checked against the plan. The deck's existing size must not block a
+        # revision: an 11-slide deck on FREE made every edit fail with "11 > 10".
+        requested_slide_count = slide_count
+        revision_extractor = _new_task_content_extractor(source_task_id)
         target_slides_override, _resolved_slide_count = _validate_plan_limits(
             plan_norm,
             requested_slide_count,
             raw_content=prompt,
         )
+        # "Thêm 2 slide ..." names how many to add, not how many the deck should have: reading it as a
+        # target count squeezed the deck down to 2 slides before the addition even started.
+        if target_slides_override and (
+            _revision_prompt_add_slide_count(prompt)
+            or _revision_prompt_delete_slide_indices(prompt, source_slide_count)
+        ):
+            target_slides_override = None
         if not target_indices and target_slides_override and target_slides_override != source_slide_count:
-            previous_structured = await content_extractor._force_slide_count_exact(
+            previous_structured = await revision_extractor._force_slide_count_exact(
                 previous_structured,
                 int(target_slides_override),
             )
@@ -1867,7 +2277,11 @@ async def revise_slide_spec(
                     should_stop=should_stop,
                     target_slide_indices=target_indices,
                     context_slide_number=context_slide_number,
+                    content_extractor_instance=_new_task_content_extractor(task_id_bg),
+                    user_authored=source_adopted,
                 )
+                if source_adopted:
+                    spec_payload["adopted"] = True  # later revisions of this deck stay user-authored
                 spec_payload["source_task_id"] = source_task_id
                 spec_payload["revision_prompt"] = revision_prompt_bg
 
@@ -1903,10 +2317,12 @@ async def revise_slide_spec(
                     "previous_content": previous_structured,
                     "revision_prompt": prompt,
                     "target_slide_indices": target_indices,
+                    "context_slide_number": context_slide_number,
                     "plan": plan_norm,
                     "slide_theme": slide_preset,
                     "generate_images": "true" if want_images_flag else "false",
                     "image_limit": resolved_image_limit,
+                    "adopted": source_adopted,
                 },
             )
             return {
@@ -1944,17 +2360,91 @@ async def revise_slide_spec(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/api/view-slide/{task_id}")
-async def view_slide(task_id: str):
-    slide_path = resolve_pptx_by_task_id(OUTPUT_DIR, task_id)
-    if not slide_path or not slide_path.is_file():
-        raise HTTPException(status_code=404, detail="Slide not found")
 
-    return FileResponse(
-        slide_path,
-        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        filename=slide_path.name,
+_BRIEF_TYPEFACES = {"friendly": 0, "elegant-serif": 1, "tech": 2, "classic-serif": 3, "modern-sans": 4, "bold-rounded": 5, "futuristic": 6, "sci-fi": 7}
+_BRIEF_DECOR = ["orbs", "frame", "waves", "dots", "rings", "stripe"]
+_BRIEF_COVERS = ["centered", "left", "split", "hero"]
+_BRIEF_ACCENTS = ["analogous", "analogous-alt", "contrast"]
+_BRIEF_SATURATION = ["soft", "medium", "vivid"]
+
+
+def _clean_theme_brief(raw: Any) -> Optional[Dict[str, Any]]:
+    """Validate an LLM design brief; anything outside the allowed vocabulary is clamped or dropped."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        hue = int(round(float(raw.get("hue")))) % 360
+    except (TypeError, ValueError):
+        return None
+
+    def pick(key: str, allowed: List[str], default: str) -> str:
+        value = str(raw.get(key) or "").strip().lower()
+        return value if value in allowed else default
+
+    mood = "dark" if str(raw.get("mood") or "").strip().lower() == "dark" else "light"
+    label = re.sub(r"\s+", " ", str(raw.get("label") or "")).strip()[:60]
+    return {
+        "hue": hue,
+        "mood": mood,
+        "saturation": pick("saturation", _BRIEF_SATURATION, "medium"),
+        "typeface": pick("typeface", list(_BRIEF_TYPEFACES), "modern-sans"),
+        "decor": pick("decor", _BRIEF_DECOR, "orbs"),
+        "cover": pick("cover", _BRIEF_COVERS, "left"),
+        "accent": pick("accent", _BRIEF_ACCENTS, "analogous"),
+        "label": label,
+    }
+
+
+@router.post("/api/theme-brief")
+async def theme_brief(subject: str = Form(...)):
+    """Art-direct a presentation template from its subject: colour, mood, type and ornament.
+
+    The result is a small validated vocabulary, never free-form CSS, so the caller can
+    always turn it into a readable template.
+    """
+    text = (subject or "").strip()[:1500]
+    if len(text) < 3:
+        raise HTTPException(status_code=400, detail="subject is required")
+
+    system = (
+        "You are an art director designing the visual identity of a slide template for one presentation. "
+        "Read the subject, decide what it feels like, and answer with ONE JSON object and nothing else.\n"
+        "Fields:\n"
+        '- "hue": integer 0-359 on the colour wheel (0 red, 25 orange, 45 gold, 75 lime, 140 green, 170 teal, '
+        "190 cyan, 215 blue, 250 indigo, 275 purple, 330 pink). Pick the colour people associate with the subject.\n"
+        '- "mood": "dark" (technology, space, luxury, finance, night, cinema) or "light" (education, health, food, kids, nature, daily life).\n'
+        '- "saturation": one of ' + ", ".join(_BRIEF_SATURATION) + ".\n"
+        '- "typeface": one of ' + ", ".join(_BRIEF_TYPEFACES) + " (serif for history, law, luxury; tech/futuristic for technology; friendly/bold-rounded for kids, food).\n"
+        '- "decor": one of ' + ", ".join(_BRIEF_DECOR) + ".\n"
+        '- "cover": one of ' + ", ".join(_BRIEF_COVERS) + ".\n"
+        '- "accent": one of ' + ", ".join(_BRIEF_ACCENTS) + " (contrast = a second colour opposite the main one).\n"
+        '- "label": at most 8 Vietnamese words describing the look, for example "Ấm áp như hạt cà phê rang".\n'
+        "No markdown, no explanation."
     )
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": "Subject: " + text},
+    ]
+    extractor = _new_task_content_extractor("theme-brief")
+    try:
+        raw_brief = await asyncio.wait_for(
+            extractor._request_json_dict(
+                messages,
+                target_slides=1,
+                fast_mode=True,
+                compose_mode=False,
+                structured_output=None,
+                call_purpose="theme_brief",
+            ),
+            timeout=30,
+        )
+    except Exception as exc:
+        print(f"[theme_brief] failed: {exc}")
+        return {"ok": False}
+    brief = _clean_theme_brief(raw_brief)
+    if not brief:
+        return {"ok": False}
+    return {"ok": True, "brief": brief}
 
 
 @router.get("/api/status/{task_id}")
