@@ -167,16 +167,39 @@ function planBody(html, width, maxHeight, { min = 13, max = 24, ...options } = {
 }
 
 // `extra` is padding a title treatment adds (the underline reserves space below).
+// Lines a title takes when it wraps at word boundaries, as the canvas does: counting characters
+// alone said "Executive Overview: 2025 Performance Review" took two lines where it takes three,
+// and the subtitle placed under two lines was then covered by the third.
+function wrappedLines(text, cpl) {
+  const words = String(text || '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return 1;
+  let lines = 1;
+  let used = 0;
+  words.forEach((word) => {
+    if (word.length > cpl) {
+      lines += (used ? 1 : 0) + Math.ceil(word.length / cpl) - 1;
+      used = word.length % cpl;
+      return;
+    }
+    if (used && used + 1 + word.length > cpl) {
+      lines += 1;
+      used = word.length;
+    } else {
+      used += (used ? 1 : 0) + word.length;
+    }
+  });
+  return lines;
+}
+
 function fitTitle(text, width, { max, min = 22, maxLines = 2, weight = 700, extra = 0 }) {
-  const len = Math.max(1, textLength(text));
-  const glyph = weight >= 700 ? 0.54 : 0.5;
+  // Average advance of a bold display face (Nunito, Plus Jakarta, Playfair ...) is close to 0.58em.
+  const glyph = weight >= 700 ? 0.58 : 0.52;
+  const linesAt = (size) => wrappedLines(text, Math.max(6, Math.floor((width - 16) / (size * glyph))));
   let size = max;
   for (; size > min; size -= 1) {
-    const cpl = Math.max(6, Math.floor((width - 16) / (size * glyph)));
-    if (Math.ceil(len / cpl) <= maxLines) break;
+    if (linesAt(size) <= maxLines) break;
   }
-  const cpl = Math.max(6, Math.floor((width - 16) / (size * glyph)));
-  const lines = Math.max(1, Math.min(maxLines + 1, Math.ceil(len / cpl)));
+  const lines = Math.max(1, Math.min(maxLines + 1, linesAt(size)));
   return { size, lines, height: Math.ceil(lines * size * 1.18 + 8 + extra) };
 }
 
