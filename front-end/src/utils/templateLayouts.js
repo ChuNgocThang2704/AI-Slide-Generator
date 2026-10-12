@@ -142,8 +142,15 @@ function measureBody(html, width, size, { lineHeight = 1.5, cols = 1, mode = 'li
   }
   const indent = mode === 'plain' ? 0 : LIST_INDENT_EM;
   const colW = cols > 1 ? (width - 40 * (cols - 1)) / cols : width;
-  const heights = itemHeights(items, colW, size, lineHeight, indent);
   const trailing = mode === 'plain' && items.length > 1 ? size * 0.6 : 0;
+  // A two-column slide breaks at its second heading, not where the columns would balance:
+  // the box is as tall as the longer of its two groups.
+  const breakAt = cols === 2 ? String(html || '').search(/<li\b[^>]*slide-column-start/i) : -1;
+  if (breakAt > 0) {
+    const groupHeight = (part) => packColumns(itemHeights(splitItems(part), colW, size, lineHeight, indent), gap, 1);
+    return Math.ceil(Math.max(groupHeight(html.slice(0, breakAt)), groupHeight(html.slice(breakAt))) + 10 + trailing);
+  }
+  const heights = itemHeights(items, colW, size, lineHeight, indent);
   return Math.ceil(packColumns(heights, gap, cols) + 10 + trailing);
 }
 
@@ -314,6 +321,7 @@ export function suggestVariant(slide, index, theme) {
   if (kind === 'image') return ['image-right', 'image-left', 'image-focus', 'image-top'][index % 4];
   if (kind === 'data') return index % 2 ? 'data-side' : 'data-full';
   if (kind !== 'text') return null;
+  if (slide?.type === 'twoColumn') return 'columns';
   const body = elements.find((el) => el.type === 'text' && el.role === 'body');
   const html = body?.content || (Array.isArray(slide?.bullets) ? slide.bullets.map((b) => `<li>${b}</li>`).join('') : '');
   const items = itemCount(html);
@@ -353,7 +361,9 @@ export function layoutTemplateElements(slide, source, theme, colors) {
 
   // Compositions centred on the whole canvas would run into art on one side, so a
   // slide with a reserved area uses their left-aligned counterparts.
-  const chosenVariant = resolveVariant(kind, slide?.richText?._layoutVariant, theme, { bullets, chars });
+  // A two-column slide is laid out in columns unless the user picked another composition.
+  const requestedVariant = slide?.richText?._layoutVariant || (slide?.type === 'twoColumn' ? 'columns' : undefined);
+  const chosenVariant = resolveVariant(kind, requestedVariant, theme, { bullets, chars });
   const variant = slide?.richText?._safe
     ? ({ centered: 'classic', 'cover-center': 'cover-left', 'closing-center': 'closing-list' }[chosenVariant] || chosenVariant)
     : chosenVariant;

@@ -66,6 +66,22 @@ const contentPartsFromBullets = (bullets) => {
   return { body: list, code: code.join('\n'), normal, codeLines: code };
 };
 
+// A two-column slide whose bullets name their column ("Heading — point"): each heading is shown once
+// above its points, and the second group opens the right-hand column (see .slide-column-start).
+const columnGroups = (slide) => {
+  if (slide?.type !== 'twoColumn') return null;
+  const groups = [slide.left, slide.right].filter((column) => column?.heading && column.points?.length);
+  return groups.length === 2 ? groups : null;
+};
+const columnParts = (groups) => ({
+  body: `<ul class="slide-content-flow">${groups.map((group, index) => (
+    `<li class="slide-section-label${index ? ' slide-column-start' : ''}">${escapeHtml(group.heading)}</li>`
+    + group.points.map(richBulletHtml).join('')
+  )).join('')}</ul>`,
+  code: '',
+  normal: groups.flatMap((group) => [group.heading, ...group.points]),
+});
+
 const isVietnameseSlide = (slide) => {
   const language = String(slide?.language || slide?.lang || '').toLowerCase();
   if (language.startsWith('vi')) return true;
@@ -209,9 +225,12 @@ function createBaseElements(slide, theme = 'clean-white') {
 
   const sourceBullets = Array.isArray(slide?.bullets) ? slide.bullets.filter(Boolean) : [];
   const sourceTextLength = sourceBullets.join(' ').length;
-  const contentParts = sourceBullets.length
-    ? contentPartsFromBullets(sourceBullets)
-    : { body: slide?.text || slide?.subtitle || slide?.richText?.bullets || slide?.richText?.text || '', code: '', normal: [] };
+  const columns = columnGroups(slide);
+  const contentParts = columns
+    ? columnParts(columns)
+    : sourceBullets.length
+      ? contentPartsFromBullets(sourceBullets)
+      : { body: slide?.text || slide?.subtitle || slide?.richText?.bullets || slide?.richText?.text || '', code: '', normal: [] };
   const body = contentParts.body;
   const hasCode = Boolean(contentParts.code);
   // Dense teaching slides are clearer as full-width text. A decorative image
