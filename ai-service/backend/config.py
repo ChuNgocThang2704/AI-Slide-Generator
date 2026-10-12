@@ -152,13 +152,8 @@ IMAGE_GEN_API_BASE_URL = os.getenv(
 IMAGE_GEN_API_KEY = os.getenv("IMAGE_GEN_API_KEY", "").strip()
 IMAGE_GEN_TIMEOUT_SEC = float(os.getenv("IMAGE_GEN_TIMEOUT_SEC", "600"))
 
-# Secondary AI image fallback — now uses Gemini Imagen (Together/FLUX had persistent rate limits).
+# Secondary AI image fallback — the gateway's image model first, then Gemini Imagen.
 # IMAGE_FALLBACK_MODEL: set to "imagen-4.0-generate-001" (default) or "imagen-4.0-fast-generate-001".
-# IMAGE_FALLBACK_API_BASE_URL and IMAGE_FALLBACK_API_KEY are no longer used but kept for compatibility.
-IMAGE_FALLBACK_API_BASE_URL = os.getenv(
-    "IMAGE_FALLBACK_API_BASE_URL", ""
-).strip().rstrip("/")
-IMAGE_FALLBACK_API_KEY = os.getenv("IMAGE_FALLBACK_API_KEY", "").strip()
 IMAGE_FALLBACK_TIMEOUT_SEC = float(os.getenv("IMAGE_FALLBACK_TIMEOUT_SEC", "60"))
 IMAGE_FALLBACK_MODEL = os.getenv(
     "IMAGE_FALLBACK_MODEL", "imagen-4.0-generate-001"
