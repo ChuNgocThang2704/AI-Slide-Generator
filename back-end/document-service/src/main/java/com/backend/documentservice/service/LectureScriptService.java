@@ -109,6 +109,41 @@ public class LectureScriptService {
         }
     }
 
+    /** The deck the script was made from, with each slide's lines written into its speaker notes. */
+    public byte[] exportPptx(MultipartFile file, String rows, String language, boolean subtitles) {
+        if (file == null || file.isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_KEY, "Hãy chọn file .pptx đã dùng để tạo kịch bản");
+        }
+        final String filename = file.getOriginalFilename() == null ? "slides.pptx" : file.getOriginalFilename();
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException exception) {
+            throw new AppException(ErrorCode.INVALID_KEY, "Không đọc được file tải lên");
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("file", new ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        });
+        body.add("rows", rows == null ? "[]" : rows);
+        body.add("language", "en".equals(language) ? "en" : "vi");
+        body.add("subtitles", subtitles ? "true" : "false");
+        try {
+            return restTemplate.postForObject(
+                    url("/api/lecture-script/export-pptx"), new HttpEntity<>(body, headers), byte[].class);
+        } catch (HttpStatusCodeException exception) {
+            throw failure(exception);
+        } catch (Exception exception) {
+            log.warn("[document-service] Lecture script PPTX export failed: {}", exception.getMessage());
+            throw new AppException(ErrorCode.UNCATEGORIZED_EXCEPTION, "Không xuất được file PPTX");
+        }
+    }
+
     private JsonNode call(String path, HttpEntity<?> entity) {
         try {
             return objectMapper.readTree(restTemplate.postForObject(url(path), entity, String.class));
