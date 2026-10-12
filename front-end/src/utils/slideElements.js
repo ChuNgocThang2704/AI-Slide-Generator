@@ -82,6 +82,21 @@ const columnParts = (groups) => ({
   normal: groups.flatMap((group) => [group.heading, ...group.points]),
 });
 
+// The points a table already holds are not repeated beside it (the AI service applies the same
+// rule when it builds the table): a point goes when three quarters of its words are in the table.
+const foldWords = (text) => (String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/đ/gi, 'd').toLowerCase().match(/[a-z0-9]+/g) || []);
+export function bulletsBesideTable(bullets, table) {
+  const list = Array.isArray(bullets) ? bullets : [];
+  if (!table) return list;
+  const words = new Set(foldWords([...(table.headers || []), ...(table.rows || []).flat()].join(' ')));
+  if (!words.size) return list;
+  return list.filter((bullet) => {
+    const own = foldWords(bullet).filter((word) => word.length > 1);
+    return own.filter((word) => words.has(word)).length / Math.max(1, own.length) < 0.75;
+  });
+}
+
 const isVietnameseSlide = (slide) => {
   const language = String(slide?.language || slide?.lang || '').toLowerCase();
   if (language.startsWith('vi')) return true;
@@ -223,14 +238,19 @@ function createBaseElements(slide, theme = 'clean-white') {
     return elements;
   }
 
-  const sourceBullets = Array.isArray(slide?.bullets) ? slide.bullets.filter(Boolean) : [];
+  const allBullets = Array.isArray(slide?.bullets) ? slide.bullets.filter(Boolean) : [];
+  const sourceBullets = bulletsBesideTable(allBullets, slide?.table);
   const sourceTextLength = sourceBullets.join(' ').length;
   const columns = columnGroups(slide);
+  // Every point already in the table: the slide is its title and table, with no other text.
+  const allTabled = Boolean(slide?.table) && allBullets.length > 0 && !sourceBullets.length;
   const contentParts = columns
     ? columnParts(columns)
     : sourceBullets.length
       ? contentPartsFromBullets(sourceBullets)
-      : { body: slide?.text || slide?.subtitle || slide?.richText?.bullets || slide?.richText?.text || '', code: '', normal: [] };
+      : allTabled
+        ? { body: '', code: '', normal: [] }
+        : { body: slide?.text || slide?.subtitle || slide?.richText?.bullets || slide?.richText?.text || '', code: '', normal: [] };
   const body = contentParts.body;
   const hasCode = Boolean(contentParts.code);
   // Dense teaching slides are clearer as full-width text. A decorative image
@@ -265,7 +285,9 @@ function createBaseElements(slide, theme = 'clean-white') {
     { ...slide, imageUrl: showImage ? slide?.imageUrl : '', bullets: contentParts.normal },
     { height: bodyHeight },
   );
-  if (body && !slide?.table) {
+  // A table slide keeps the points its table does not hold (a definition, a question); they are
+  // set beside or above the table by the layout.
+  if (body) {
     elements.push(textElement(
       'body',
       body,

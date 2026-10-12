@@ -1,5 +1,5 @@
 import { inferImageFit } from './imageFit.js';
-import { reflowSlideTemplate } from './slideElements.js';
+import { bulletsBesideTable, reflowSlideTemplate } from './slideElements.js';
 import { ADAPTIVE_TEMPLATES, normalizeBoundaryElements, normalizeTableElements, orderedBodyElements } from './templateLayouts.js';
 
 // Compositions the first template generator produced (rails, split columns,
@@ -375,9 +375,16 @@ export function toSlidePageUpdate(slide) {
   const columnBullets = slide.type === 'twoColumn' && bodyElements.length
     ? columnBulletsFromHtml(bodyElements.map((element) => element.content).join(''))
     : null;
-  const semanticBullets = columnBullets || (bodyElements.length
+  let semanticBullets = columnBullets || (bodyElements.length
     ? bodyElements.flatMap((element) => slideTextLines(element.content))
     : serializeBullets(slide));
+  // Points a table already holds are not shown beside it, but they stay in the slide's data.
+  if (!columnBullets && bodyElements.length && slide.table && Array.isArray(slide.bullets) && slide.bullets.length) {
+    const shown = bulletsBesideTable(slide.bullets, slide.table);
+    const kept = slide.bullets.filter((bullet) => !shown.includes(bullet));
+    const unchanged = shown.length === semanticBullets.length && shown.every((bullet, i) => slideTextLines(bullet).join(' ') === semanticBullets[i]);
+    if (kept.length) semanticBullets = unchanged ? slide.bullets : [...semanticBullets, ...kept];
+  }
   const richText = {
     ...(slide.richText || {}),
     ...(slide.imageFit ? { _imageFit: slide.imageFit } : {}),
