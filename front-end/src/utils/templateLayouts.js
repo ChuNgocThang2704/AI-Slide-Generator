@@ -340,10 +340,8 @@ export function layoutTemplateElements(slide, source, theme, colors) {
   // An uploaded template's art can reserve part of the slide (see templateArt.js).
   const D = { ...designOf(theme), ...(slide?.richText?._safe || {}) };
   const fitT = (text, width, options) => fitTitle(text, width, { ...options, extra: D.decor ? 12 : 0 });
-  const withoutBodies = source.some((el) => el.type === 'table')
-    ? source.filter((el) => !(el.type === 'text' && el.role === 'body')) : source;
   const elements = normalizeBoundaryElements(
-    mergeColumnPairs(mergeLayoutBodies(withoutBodies)), slide.type, theme,
+    mergeColumnPairs(mergeLayoutBodies(source)), slide.type, theme,
   ).map((el) => ({ ...el, style: el.style ? { ...el.style } : undefined }));
 
   const kind = layoutKindOf(slide, elements);
@@ -570,7 +568,7 @@ export function layoutTemplateElements(slide, source, theme, colors) {
     // width even where a theme keeps text clear of a decoration.
     const RW = 896;
     const WW = RW - P;
-    const describes = bodies.length && bodyHtml && !visuals.some((el) => el.type === 'table');
+    const describes = bodies.length && bodyHtml;
     // The strip above a chart holds a caption of a line or two. Text that only fits there by
     // shrinking below a readable size (several bullets) goes into a rail beside the chart instead
     // of running under it.
