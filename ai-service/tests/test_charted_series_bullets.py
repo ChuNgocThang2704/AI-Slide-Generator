@@ -1,7 +1,7 @@
 import unittest
 
 from services.slide_charts import (
-    _inline_series_candidates, _retyped, drop_charted_series_bullets, named_chart_type, normalize_chart_spec,
+    _inline_series_candidates, _pair_chart_from_lines, labelled_value_series, _retyped, drop_charted_series_bullets, named_chart_type, normalize_chart_spec,
     suggest_chart_type,
 )
 from services.slide_quality import _CHART_REQUEST
@@ -85,5 +85,39 @@ class ChartTypeTests(unittest.TestCase):
         self.assertEqual(years[0]["spec"]["chart_type"], "line")
 
 
+
+class AggregatePointTests(unittest.TestCase):
+    def test_a_total_is_not_charted_beside_its_own_parts(self):
+        lines = ["Q1: $1.2M", "Q2: $1.8M", "Q3: $2.5M", "Q4: $3.1M", "Annual total: Achieved $8.6M cumulative revenue"]
+        spec = _pair_chart_from_lines("Revenue 2025", lines, "bar")
+        self.assertEqual(len(spec["labels"]), 4)
+        self.assertNotIn("Annual total", spec["labels"])
+        series = labelled_value_series(["Quý 1: 12 tỷ", "Quý 2: 15 tỷ", "Quý 3: 18 tỷ", "Tổng cả năm: 45 tỷ"])
+        self.assertEqual([value for _, value, _ in series], [12.0, 15.0, 18.0])
+
+    def test_a_series_that_adds_up_by_coincidence_is_kept(self):
+        spec = _pair_chart_from_lines("Users", ["2021: 10", "2022: 20", "2023: 30", "2024: 60"], "line")
+        self.assertEqual(len(spec["labels"]), 4)
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class RangeSeriesTests(unittest.TestCase):
+    def test_values_over_a_quarter_or_year_range_become_a_chart(self):
+        from services.slide_charts import _range_series_candidates
+        board = _range_series_candidates(
+            "Revenue in 2025 was 1.2, 1.8, 2.5 and 3.1 million USD in Q1 to Q4; churn fell from 8% to 4.5%.")
+        self.assertEqual(board[0]["spec"]["labels"], ["Q1", "Q2", "Q3", "Q4"])
+        self.assertEqual(board[0]["spec"]["series"][0]["values"], [1.2, 1.8, 2.5, 3.1])
+        self.assertIn("million USD", board[0]["spec"]["title"])
+        years = _range_series_candidates("Doanh thu từ 2021 đến 2024 lần lượt là 12; 15; 18 và 22 tỷ đồng.")
+        self.assertEqual(years[0]["spec"]["labels"], ["2021", "2022", "2023", "2024"])
+        quarters = _range_series_candidates("Số sinh viên quý 1 đến quý 3 là 120, 150 và 170 người")
+        self.assertEqual(quarters[0]["spec"]["labels"], ["Quý 1", "Quý 2", "Quý 3"])
+
+    def test_a_list_that_does_not_fit_the_range_is_not_charted(self):
+        from services.slide_charts import _range_series_candidates
+        self.assertEqual(_range_series_candidates("Revenue was 1.2, 1.8 and 2.5 in Q1 to Q4"), [])
+        self.assertEqual(_range_series_candidates("Chương 1 đến chương 4 gồm 3, 5, 7 và 9 bài"), [])
+        self.assertEqual(_range_series_candidates("Bài giảng 10 slide, 2 ví dụ, 3 bài tập năm 2024"), [])
