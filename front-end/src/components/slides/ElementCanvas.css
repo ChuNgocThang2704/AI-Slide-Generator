@@ -222,6 +222,8 @@
   list-style:none;
 }
 .canvas-text .slide-section-label::marker { content:''; }
+/* The second heading of a two-column slide opens the right-hand column. */
+.canvas-text .slide-column-start { break-before:column; }
 .canvas-text .slide-lead {
   margin:0 0 .45em;
   font-weight:600;

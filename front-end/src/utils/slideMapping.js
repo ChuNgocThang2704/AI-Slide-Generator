@@ -147,11 +147,16 @@ function currentElements(page, bullets) {
   if (legacyDefaultLayout) return [];
   const expectedTitle = normalizeElementText(page?.title);
   const expectedBody = normalizeElementText(bullets.join(' '));
+  // On the canvas a two-column slide shows each column heading once, above its points.
+  const groupedBody = frontendType === 'twoColumn'
+    ? normalizeElementText(parseTwoColumns(bullets).flatMap((column) => [column.heading, ...column.points]).join(' '))
+    : '';
 
   // AI revision updates semantic fields first. Do not let persisted editor
   // elements from the previous revision hide that newer content.
   if (titleElement && expectedTitle && normalizeElementText(titleElement.content) !== expectedTitle) return [];
-  if (bodyElement && expectedBody && normalizeElementText(bodyContent) !== expectedBody) return [];
+  const shownBody = normalizeElementText(bodyContent);
+  if (bodyElement && expectedBody && shownBody !== expectedBody && shownBody !== groupedBody) return [];
   return elements;
 }
 
@@ -188,6 +193,23 @@ export function parseTwoColumns(bullets) {
     { heading: '', points: bullets.slice(0, half) },
     { heading: '', points: bullets.slice(half) },
   ];
+}
+
+// On the canvas a two-column slide's headings are their own lines (li.slide-section-label). Stored,
+// each point carries its heading again ("Heading — point") so the slide still reads as two columns
+// for the AI service and the next load. Null when the body has no headings to restore.
+export function columnBulletsFromHtml(html) {
+  const items = [...String(html || '').matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi)];
+  if (!items.some(([, attributes]) => /slide-section-label/.test(attributes))) return null;
+  let heading = '';
+  const bullets = [];
+  items.forEach(([, attributes, inner]) => {
+    const text = slideTextLines(inner).join(' ');
+    if (!text) return;
+    if (/slide-section-label/.test(attributes)) heading = text;
+    else bullets.push(heading ? `${heading} — ${text}` : text);
+  });
+  return bullets;
 }
 
 function serializeBullets(slide) {
@@ -348,9 +370,12 @@ export function toSlidePageUpdate(slide) {
   const bodyElements = orderedBodyElements(slide.elements);
   const plainText = (html) => slideTextLines(html).join(' ');
   const semanticTitle = elementTitle ? plainText(elementTitle.content) : slide.title;
-  const semanticBullets = bodyElements.length
+  const columnBullets = slide.type === 'twoColumn' && bodyElements.length
+    ? columnBulletsFromHtml(bodyElements.map((element) => element.content).join(''))
+    : null;
+  const semanticBullets = columnBullets || (bodyElements.length
     ? bodyElements.flatMap((element) => slideTextLines(element.content))
-    : serializeBullets(slide);
+    : serializeBullets(slide));
   const richText = {
     ...(slide.richText || {}),
     ...(slide.imageFit ? { _imageFit: slide.imageFit } : {}),
