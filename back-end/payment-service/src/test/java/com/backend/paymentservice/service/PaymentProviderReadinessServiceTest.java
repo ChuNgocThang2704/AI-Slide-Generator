@@ -22,20 +22,18 @@ class PaymentProviderReadinessServiceTest {
     private static final Instant CHECKED_AT = Instant.parse("2026-10-12T12:00:00Z");
 
     @Test
-    void marksMomoReadyOnlyWhenAllRequiredConfigurationExists() {
+    void marksPayosReadyOnlyWhenAllRequiredConfigurationExists() {
         MockEnvironment environment = new MockEnvironment()
-                .withProperty("momo.endpoint", "https://test-payment.momo.vn")
-                .withProperty("momo.partner-code", "PARTNER")
-                .withProperty("momo.access-key", "ACCESS")
-                .withProperty("momo.secret-key", "SECRET")
-                .withProperty("momo.ipn-url", "https://merchant.test/api/payment/v2/webhooks/momo");
-        PaymentProviderReadinessService service = service(environment, List.of(strategy("MOMO")));
+                .withProperty("payos.client-id", "CLIENT")
+                .withProperty("payos.api-key", "API_KEY")
+                .withProperty("payos.checksum-key", "CHECKSUM");
+        PaymentProviderReadinessService service = service(environment, List.of(strategy("PAYOS")));
 
-        PaymentProviderReadinessResponse result = service.getOne("momo");
+        PaymentProviderReadinessResponse result = service.getOne("payos");
 
         assertTrue(result.isRegistered());
         assertTrue(result.isConfigured());
-        assertEquals("SANDBOX", result.getEnvironment());
+        assertEquals("PRODUCTION", result.getEnvironment());
         assertEquals(List.of(), result.getMissingConfiguration());
         assertEquals(CHECKED_AT, result.getCheckedAt());
     }
@@ -57,10 +55,10 @@ class PaymentProviderReadinessServiceTest {
     @Test
     void returnsKnownProvidersInStableAlphabeticalOrder() {
         PaymentProviderReadinessService service = service(
-                new MockEnvironment(), List.of(strategy("MOMO")));
+                new MockEnvironment(), List.of(strategy("PAYOS")));
 
         assertEquals(
-                List.of("MOMO", "PAYOS", "STRIPE"),
+                List.of("PAYOS", "STRIPE"),
                 service.getAll().stream().map(PaymentProviderReadinessResponse::getProvider).toList()
         );
     }

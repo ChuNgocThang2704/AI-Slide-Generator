@@ -17,13 +17,13 @@ class PaymentProviderControllerTest {
 
     @Test
     void listsProvidersWithStableCapabilities() {
-        PaymentStrategy momo = strategy("MOMO");
+        PaymentStrategy stripe = strategy("STRIPE");
         PaymentStrategy payos = strategy("PAYOS");
-        PaymentProviderController controller = controller(List.of(payos, momo));
+        PaymentProviderController controller = controller(List.of(stripe, payos));
 
         List<PaymentProviderResponse> providers = controller.getProviders().getData();
 
-        assertEquals(List.of("MOMO", "PAYOS"), providers.stream().map(PaymentProviderResponse::getCode).toList());
+        assertEquals(List.of("PAYOS", "STRIPE"), providers.stream().map(PaymentProviderResponse::getCode).toList());
         assertTrue(providers.get(0).isCreateSupported());
         assertEquals("POST", providers.get(0).getWebhookMethod());
         assertEquals("POST", providers.get(1).getWebhookMethod());
@@ -31,8 +31,8 @@ class PaymentProviderControllerTest {
 
     @Test
     void routesCreateQueryCancelAndWebhookToRequestedProvider() {
-        RecordingStrategy momo = new RecordingStrategy("MOMO");
-        PaymentProviderController controller = controller(List.of(momo));
+        RecordingStrategy payos = new RecordingStrategy("PAYOS");
+        PaymentProviderController controller = controller(List.of(payos));
 
         PaymentRequest request = PaymentRequest.builder()
                 .paymentCode(42L)
@@ -42,10 +42,10 @@ class PaymentProviderControllerTest {
                 .cancelUrl("https://example.test/cancel")
                 .build();
 
-        assertEquals(42L, controller.createPayment("momo", request).getData().getPaymentCode());
-        assertEquals("QUERY", controller.getPayment("MOMO", 42L).getData().get("operation"));
-        assertEquals("CANCEL", controller.cancelPayment("momo", 42L, "test").getData().get("operation"));
-        assertEquals("WEBHOOK", controller.receiveWebhook("momo", "{}", Map.of()).getBody().get("operation"));
+        assertEquals(42L, controller.createPayment("payos", request).getData().getPaymentCode());
+        assertEquals("QUERY", controller.getPayment("PAYOS", 42L).getData().get("operation"));
+        assertEquals("CANCEL", controller.cancelPayment("payos", 42L, "test").getData().get("operation"));
+        assertEquals("WEBHOOK", controller.receiveWebhook("payos", "{}", Map.of()).getBody().get("operation"));
     }
 
     private PaymentProviderController controller(List<PaymentStrategy> strategies) {

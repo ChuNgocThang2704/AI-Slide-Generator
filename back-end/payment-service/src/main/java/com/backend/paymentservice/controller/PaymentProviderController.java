@@ -80,7 +80,6 @@ public class PaymentProviderController {
     private PaymentProviderResponse describe(PaymentStrategy strategy) {
         String code = strategy.getProviderName().toUpperCase(Locale.ROOT);
         return switch (code) {
-            case "MOMO" -> descriptor(code, "MoMo", "VND", true, true, false, "POST");
             case "PAYOS" -> descriptor(code, "PayOS", "VND", true, true, true, "POST");
             case "STRIPE" -> descriptor(code, "Stripe", "USD/VND", true, true, true, "POST");
             default -> descriptor(code, code, "UNKNOWN", true, true, false, "POST");
@@ -113,7 +112,6 @@ public class PaymentProviderController {
         return switch (provider.toUpperCase(Locale.ROOT)) {
             case "STRIPE" -> normalized.get("stripe-signature");
             case "PAYOS" -> normalized.get("x-payos-signature");
-            case "MOMO" -> normalized.get("x-momo-signature");
             default -> normalized.get("x-payment-signature");
         };
     }

@@ -63,13 +63,6 @@ public class PaymentProviderReadinessService {
         List<String> warnings = new ArrayList<>();
         if (!registered) warnings.add("Provider strategy chưa được đăng ký trong Spring context");
         if (requirements.isEmpty()) warnings.add("Chưa có policy kiểm tra cấu hình cho provider này");
-        if ("MOMO".equals(code) && hasMeaningfulValue(requirement("momo.ipn-url", "MOMO_IPN_URL", "MOMO_IPN_URL"))) {
-            String ipnUrl = firstValue("momo.ipn-url", "MOMO_IPN_URL");
-            if (ipnUrl != null && !ipnUrl.toLowerCase(Locale.ROOT).startsWith("https://")) {
-                warnings.add("MOMO_IPN_URL nên sử dụng HTTPS");
-            }
-        }
-
         return PaymentProviderReadinessResponse.builder()
                 .provider(code)
                 .registered(registered)
@@ -83,7 +76,6 @@ public class PaymentProviderReadinessService {
 
     private String detectEnvironment(String provider) {
         String endpoint = switch (provider) {
-            case "MOMO" -> firstValue("momo.endpoint", "MOMO_ENDPOINT");
             case "STRIPE" -> firstValue("stripe.secret-key", "STRIPE_SECRET_KEY");
             case "PAYOS" -> firstValue("payos.client-id", "PAYOS_CLIENT_ID");
             default -> null;
@@ -126,12 +118,6 @@ public class PaymentProviderReadinessService {
                 requirement("payos.client-id", "PAYOS_CLIENT_ID", "PAYOS_CLIENT_ID"),
                 requirement("payos.api-key", "PAYOS_API_KEY", "PAYOS_API_KEY"),
                 requirement("payos.checksum-key", "PAYOS_CHECKSUM_KEY", "PAYOS_CHECKSUM_KEY")
-        ));
-        result.put("MOMO", List.of(
-                requirement("momo.partner-code", "MOMO_PARTNER_CODE", "MOMO_PARTNER_CODE"),
-                requirement("momo.access-key", "MOMO_ACCESS_KEY", "MOMO_ACCESS_KEY"),
-                requirement("momo.secret-key", "MOMO_SECRET_KEY", "MOMO_SECRET_KEY"),
-                requirement("momo.ipn-url", "MOMO_IPN_URL", "MOMO_IPN_URL")
         ));
         return Map.copyOf(result);
     }

@@ -2,7 +2,7 @@
 
 ## Mục tiêu
 
-API v2 cung cấp một hợp đồng thống nhất cho Stripe, PayOS và MoMo. Client chọn cổng thanh toán bằng path parameter thay vì phụ thuộc vào các endpoint riêng rẽ. Phiên bản API cũ vẫn được giữ nguyên để không làm gián đoạn frontend hiện tại.
+API v2 cung cấp một hợp đồng thống nhất cho Stripe và PayOS. Client chọn cổng thanh toán bằng path parameter thay vì phụ thuộc vào các endpoint riêng rẽ. Phiên bản API cũ vẫn được giữ nguyên để không làm gián đoạn frontend hiện tại.
 
 Base URL local:
 
@@ -22,9 +22,6 @@ https://<gateway-host>/api/payment/v2
 |---|---:|---:|---:|---|
 | `STRIPE` | Có | Có | Có | POST |
 | `PAYOS` | Có | Có | Có | POST |
-| `MOMO` | Có | Có | Không | POST |
-
-MoMo không hỗ trợ việc hủy một payment URL đã tạo theo cùng cơ chế của Stripe/PayOS. Endpoint cancel vẫn trả về một trạng thái có cấu trúc để client không phải xử lý lỗi giao thức.
 
 ## Biến môi trường
 
@@ -33,16 +30,6 @@ MoMo không hỗ trợ việc hủy một payment URL đã tạo theo cùng cơ 
 ```dotenv
 JWT_SIGNER_KEY=<shared-jwt-signing-key>
 APP_SUBSCRIPTION_SERVICE_URL=http://localhost:8084/api/subscription
-```
-
-### MoMo sandbox
-
-```dotenv
-MOMO_ENDPOINT=https://test-payment.momo.vn
-MOMO_PARTNER_CODE=<sandbox-partner-code>
-MOMO_ACCESS_KEY=<sandbox-access-key>
-MOMO_SECRET_KEY=<sandbox-secret-key>
-MOMO_IPN_URL=https://<public-host>/api/payment/v2/webhooks/momo
 ```
 
 Không dùng production secret trên máy phát triển hoặc trong source control.
@@ -61,14 +48,14 @@ Ví dụ phản hồi:
   "code": 200,
   "data": [
     {
-      "code": "MOMO",
-      "displayName": "MoMo",
+      "code": "PAYOS",
+      "displayName": "PayOS",
       "currency": "VND",
       "createSupported": true,
       "querySupported": true,
-      "cancelSupported": false,
+      "cancelSupported": true,
       "webhookMethod": "POST",
-      "webhookPath": "/api/payment/v2/webhooks/momo"
+      "webhookPath": "/api/payment/v2/webhooks/payos"
     }
   ]
 }
@@ -96,7 +83,7 @@ Request:
 }
 ```
 
-`provider` nhận một trong `stripe`, `payos`, `momo` và không phân biệt chữ hoa/thường.
+`provider` nhận `stripe` hoặc `payos` và không phân biệt chữ hoa/thường.
 
 Response:
 
@@ -116,7 +103,7 @@ Response:
 ### Quy tắc amount
 
 - API nhận số tiền theo đơn vị cơ sở của hợp đồng hiện tại.
-- MoMo và PayOS nhận VND không có phần thập phân.
+- PayOS nhận VND không có phần thập phân.
 - Stripe xử lý đơn vị nhỏ nhất theo currency đã cấu hình.
 - Client không được tự nhân 100 trước khi gọi API.
 
@@ -134,14 +121,14 @@ Authorization: Bearer <access-token>
 Ví dụ:
 
 ```http
-GET /api/payment/v2/providers/momo/payments/202610120001
+GET /api/payment/v2/providers/payos/payments/202610120001
 ```
 
 Phản hồi giữ nguyên phần dữ liệu nghiệp vụ từ provider và bổ sung:
 
 ```json
 {
-  "provider": "MOMO",
+  "provider": "PAYOS",
   "paymentCode": 202610120001
 }
 ```
@@ -153,15 +140,15 @@ POST /api/payment/v2/providers/{provider}/payments/{paymentCode}/cancel?reason=U
 Authorization: Bearer <access-token>
 ```
 
-Stripe và PayOS thực hiện hủy theo SDK tương ứng. MoMo trả:
+Stripe và PayOS thực hiện hủy theo SDK tương ứng:
 
 ```json
 {
   "code": 200,
   "data": {
-    "provider": "MOMO",
+    "provider": "PAYOS",
     "paymentCode": 202610120001,
-    "status": "CANCEL_NOT_SUPPORTED",
+    "status": "CANCELLED",
     "reason": "User cancelled"
   }
 }
@@ -169,26 +156,9 @@ Stripe và PayOS thực hiện hủy theo SDK tương ứng. MoMo trả:
 
 Frontend phải kiểm tra `cancelSupported` từ danh sách provider trước khi hiển thị nút hủy.
 
-## 5. MoMo webhook
+## 5. Webhook POST thống nhất
 
-```http
-POST /api/payment/v2/webhooks/momo
-Content-Type: application/json
-```
-
-Endpoint public nhưng payload chỉ được chấp nhận khi chữ ký HMAC-SHA256 hợp lệ. Chữ ký được tính từ các trường theo hợp đồng MoMo và `MOMO_SECRET_KEY`.
-
-Khi `resultCode` bằng `0`, payment-service gọi:
-
-```text
-POST <subscription-service>/internal/payment-callback?orderCode=<paymentCode>
-```
-
-Nếu subscription-service tạm thời không phản hồi, webhook vẫn được xác nhận sau khi chữ ký hợp lệ. Cần có cơ chế retry/outbox ở phiên bản tiếp theo để đảm bảo đồng bộ cuối cùng.
-
-## 6. Webhook POST thống nhất
-
-Endpoint sau hỗ trợ Stripe, PayOS, MoMo và các provider POST khác:
+Endpoint sau hỗ trợ Stripe, PayOS và các provider POST khác:
 
 ```http
 POST /api/payment/v2/webhooks/{provider}
@@ -200,20 +170,18 @@ Header chữ ký:
 |---|---|
 | Stripe | `Stripe-Signature` |
 | PayOS | `x-payos-signature` |
-| MoMo | `x-momo-signature` hoặc chữ ký trong body |
 | Provider mở rộng | `x-payment-signature` |
 
-## 7. Bảo mật
+## 6. Bảo mật
 
 - Các endpoint webhook được permit public bằng một `SecurityFilterChain` có phạm vi riêng.
 - Tất cả endpoint quản trị giao dịch và danh sách provider tiếp tục yêu cầu JWT.
 - Không log secret, access key, full webhook payload hoặc thông tin thẻ.
-- So sánh chữ ký dùng constant-time comparison.
 - Request có chữ ký sai không được gọi subscription-service.
 - Chỉ dùng endpoint sandbox khi phát triển và kiểm thử.
 - Production secrets phải được cấp qua secret manager hoặc biến môi trường.
 
-## 8. Idempotency
+## 7. Idempotency
 
 Provider có thể gửi cùng một webhook nhiều lần. `subscription-service` phải xử lý `orderCode` theo hướng idempotent:
 
@@ -224,11 +192,11 @@ Provider có thể gửi cùng một webhook nhiều lần. `subscription-servic
 
 Payment-service hiện stateless và không thể tự đảm bảo idempotency xuyên lần gọi.
 
-## 9. Chạy unit test
+## 8. Chạy unit test
 
 ```powershell
 cd D:\Code\AI-Slide-Generator\back-end\payment-service
-mvn "-Dtest=PaymentProviderControllerTest,PaymentSignatureUtilsTest,MomoPaymentStrategyTest" test
+mvn "-Dtest=PaymentProviderControllerTest,PaymentProviderReadinessServiceTest" test
 ```
 
 Test pass khi Maven kết thúc với:
@@ -239,19 +207,7 @@ Failures: 0
 Errors: 0
 ```
 
-## 10. Kiểm thử sandbox khuyến nghị
-
-### MoMo
-
-1. Cấu hình bộ credentials sandbox.
-2. Public hóa IPN URL bằng môi trường test có HTTPS.
-3. Tạo order duy nhất.
-4. Thanh toán bằng ứng dụng/test flow MoMo.
-5. Kiểm tra chữ ký webhook.
-6. Kiểm tra subscription chỉ được kích hoạt một lần.
-7. Gửi lại webhook để xác nhận idempotency.
-
-## 11. Tương thích ngược
+## 9. Tương thích ngược
 
 Các endpoint cũ vẫn hoạt động:
 
@@ -265,16 +221,15 @@ POST /api/payment/webhook/payos
 
 Frontend có thể chuyển từng luồng sang `/v2` mà không cần migration đồng loạt.
 
-## 12. Hạn chế đã biết
+## 10. Hạn chế đã biết
 
 - Chưa có persistent payment ledger trong payment-service.
 - Chưa có outbox/retry khi subscription-service tạm thời lỗi.
-- MoMo không hỗ trợ cancel link qua interface hiện tại.
 - Chưa có contract test trực tiếp với sandbox provider trong CI.
 
 Các hạn chế này cần được xử lý theo từng commit riêng để giữ phạm vi review rõ ràng.
 
-## 13. Provider readiness API
+## 11. Provider readiness API
 
 Commit 3 bổ sung API chẩn đoán cấu hình mà không trả secret hoặc giá trị cấu hình thực tế.
 
@@ -292,12 +247,12 @@ Ví dụ phản hồi:
   "code": 200,
   "data": [
     {
-      "provider": "MOMO",
+      "provider": "PAYOS",
       "registered": true,
       "configured": false,
-      "environment": "SANDBOX",
+      "environment": "PRODUCTION",
       "missingConfiguration": [
-        "MOMO_IPN_URL"
+        "PAYOS_CHECKSUM_KEY"
       ],
       "warnings": [],
       "checkedAt": "2026-10-12T12:00:00Z"
@@ -316,7 +271,7 @@ Authorization: Bearer <access-token>
 Ví dụ:
 
 ```http
-GET /api/payment/v2/readiness/momo
+GET /api/payment/v2/readiness/payos
 ```
 
 ### Ý nghĩa các trường
@@ -348,15 +303,6 @@ PAYOS_API_KEY
 PAYOS_CHECKSUM_KEY
 ```
 
-MoMo cần:
-
-```text
-MOMO_PARTNER_CODE
-MOMO_ACCESS_KEY
-MOMO_SECRET_KEY
-MOMO_IPN_URL
-```
-
 Các giá trị rỗng, bắt đầu bằng `mock_`, chứa `placeholder`, bằng `changeme` hoặc dạng `<value>` được xem là chưa cấu hình.
 
 ### Nhận diện môi trường
@@ -385,7 +331,7 @@ mvn "-Dtest=PaymentProviderReadinessServiceTest" test
 
 Các trường hợp được kiểm tra:
 
-1. MoMo đủ cấu hình sandbox trả `configured=true`.
+1. PayOS đủ cấu hình trả `configured=true`.
 2. Provider có policy nhưng chưa đăng ký trả `registered=false`.
 3. Provider không xác định có cảnh báo chưa có policy.
 4. Danh sách provider luôn có thứ tự ổn định để monitoring dễ so sánh.
