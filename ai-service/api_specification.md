@@ -48,6 +48,7 @@ Luon truyen `text`; `file` la tai lieu nguon tuy chon.
 | `slide_count` | integer | No | So slide mong muon. Neu khong truyen, AI Service tu uoc luong theo noi dung/prompt. |
 | `generate_images` | string | No | Mac dinh la bat neu co image provider. Chi gui `"false"` khi chu dong tat anh. |
 | `image_limit` | integer | No | So anh toi da muon sinh. Neu khong truyen, service tu tinh theo plan/so slide. |
+| `fast` | string | No | `"true"` = ban nhap nhanh: bo buoc viet truoc tai lieu chi tiet tu prompt va buoc duyet ghi chu thuyet trinh. Mac dinh `"false"`. |
 
 Yeu cau file chung chung nhu `Tao slide tu file` hoac prompt qua ngan se bi tu choi bang HTTP 400 truoc khi tao task.
 
@@ -508,12 +509,80 @@ for (const slide of deck.slides) {
 }
 ```
 
-## 11. API Summary
+## 11. Adopt Slide Spec
+
+Dang ky mot deck co san (mo tu file PPTX, hoac deck da sinh nhung task goc da het han trong Redis) thanh mot task `completed`, de co the goi revise tren deck do. Khong goi AI, slide duoc giu nguyen nhu gui len.
+
+```txt
+POST /api/adopt-slide-spec
+Content-Type: multipart/form-data
+```
+
+| Field | Type | Required | Description |
+|---|---:|---:|---|
+| `spec` | string (JSON) | Yes | Deck hien tai, cung dang `result.deck`. |
+| `title` | string | No | Tieu de deck. |
+| `slide_theme` | string | No | Theme cua deck. |
+
+Response:
+
+```json
+{ "task_id": "uuid", "status": "completed", "slide_count": 12 }
+```
+
+Dung `task_id` nay lam task nguon khi goi `POST /api/revise-slide-spec`.
+
+## 12. Theme Brief
+
+Cho AI de xuat phong cach template tu chu de bai trinh chieu. Ket qua la mot bo gia tri gioi han (khong phai CSS tu do) de phia goi dung thanh template. Goi dong bo, toi da khoang 30 giay.
+
+```txt
+POST /api/theme-brief
+Content-Type: multipart/form-data
+```
+
+| Field | Type | Required | Description |
+|---|---:|---:|---|
+| `subject` | string | Yes | Chu de bai trinh chieu (it nhat 3 ky tu, toi da 1500). |
+
+Response thanh cong:
+
+```json
+{
+  "ok": true,
+  "brief": { "hue": 215, "mood": "light", "saturation": "...", "typeface": "...", "decor": "...", "cover": "...", "accent": "...", "label": "..." }
+}
+```
+
+Khi AI khong tra loi duoc: `{ "ok": false }` (phia goi dung template mac dinh).
+
+## 13. Lecture Script
+
+Kich ban bai giang cho mot bo slide co san (khong lien quan sinh slide). Cac buoc cham (generate, revise, translate) tra `task_id` va poll qua `GET /api/status/{task_id}` nhu tren.
+
+| Method | Path | Body | Ket qua khi `completed` |
+|---|---|---|---|
+| `POST` | `/api/lecture-script/generate` | multipart: `file` (.pptx/.pdf, toi da 80MB), `prompt`, `first_video` (`"true"` neu la video mo dau hoc phan), `figures` (`"false"` de khong doc hinh) | `{ "script": {title, language, slide_count, duration_minutes, word_count, rows, missing}, "slides": [...] }` |
+| `POST` | `/api/lecture-script/revise` | JSON: `{ "slides": [...], "rows": [...], "prompt": "...", "filename": "..." }` | Giong `generate` |
+| `POST` | `/api/lecture-script/translate` | JSON: `{ "scripts": ["..."], "target": "en" hoac "vi", "title": "...", "note": "..." }` | `{ "items": [{ "i": so thu tu, "text": "..." }], "failed": [...], "target": "en" }` |
+| `POST` | `/api/lecture-script/export` | JSON: `{ "sheets": [{ "title", "sheet", "language", "duration_minutes", "rows" }] }` | Tra thang file `.xlsx` (khong qua task) |
+
+Moi `row`: `{ "scene": "Slide 3", "slide": 3, "script": "loi thoai", "note": "luu y dung", "alt": "loi thoai ngon ngu con lai (phu de)" }`.
+
+## 14. API Summary
 
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api/generate-slide-spec` | Tao deck JSON moi. |
 | `POST` | `/api/revise-slide-spec` | Sua deck JSON da sinh. |
+| `POST` | `/api/adopt-slide-spec` | Dang ky deck co san de sua bang AI. |
+| `POST` | `/api/theme-brief` | De xuat phong cach template tu chu de. |
 | `GET` | `/api/status/{task_id}` | Poll tien do va lay result. |
 | `POST` | `/api/cancel/{task_id}` | Huy task dang chay. |
+| `POST` | `/api/lecture-script/generate` | Viet kich ban bai giang cho bo slide. |
+| `POST` | `/api/lecture-script/revise` | Viet lai kich ban theo yeu cau. |
+| `POST` | `/api/lecture-script/translate` | Dich loi thoai sang ngon ngu con lai. |
+| `POST` | `/api/lecture-script/export` | Xuat kich ban ra Excel. |
 | `GET` | `/outputs/images/...` | Lay file anh da sinh. |
+
+Cac endpoint `/api/upload-text`, `/api/upload-file`, `/api/extract-content`, `/api/vllm-status` van ton tai cho cong cu noi bo va kiem thu, Java Document Service khong goi.

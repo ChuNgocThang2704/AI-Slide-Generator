@@ -52,7 +52,8 @@ def _load_env_file(path: Path) -> None:
             if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
                 value = value[1:-1]
             os.environ[key] = value  # Ghi đè hẳn để đảm bảo cập nhật
-            print(f"[env_loader] Loaded: {key} = {value}")
+            # Only the name: values such as HF_TOKEN are secrets and the log is kept by supervisor.
+            print(f"[env_loader] Loaded: {key}")
     except Exception as e:
         print(f"[env_loader] Error loading {path}: {e}")
 
