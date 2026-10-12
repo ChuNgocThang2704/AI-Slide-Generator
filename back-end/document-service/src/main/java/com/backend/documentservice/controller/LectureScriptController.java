@@ -29,6 +29,7 @@ import java.util.UUID;
 public class LectureScriptController {
 
     private static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final String PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
     private final LectureScriptService lectureScriptService;
     private final ScriptSetService scriptSetService;
@@ -67,6 +68,18 @@ public class LectureScriptController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"kich-ban-dung.xlsx\"")
                 .contentType(MediaType.parseMediaType(XLSX))
                 .body(lectureScriptService.export(request));
+    }
+
+    @PostMapping(value = "/export-pptx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<byte[]> exportPptx(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("rows") String rows,
+            @RequestParam(value = "language", required = false, defaultValue = "vi") String language,
+            @RequestParam(value = "subtitles", required = false, defaultValue = "false") boolean subtitles) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"slides-loi-thoai.pptx\"")
+                .contentType(MediaType.parseMediaType(PPTX))
+                .body(lectureScriptService.exportPptx(file, rows, language, subtitles));
     }
 
     @GetMapping("/sets")
