@@ -19,7 +19,6 @@ public class ReliablePaymentWebhookService {
 
     private static final String SUCCESS = "SUCCESS";
     private static final String FAILED = "FAILED";
-    private static final String PENDING = "PENDING";
 
     private final ObjectMapper objectMapper;
     private final SubscriptionClient subscriptionClient;
@@ -31,9 +30,6 @@ public class ReliablePaymentWebhookService {
 
     @Value("${momo.secret-key:${MOMO_SECRET_KEY:}}")
     private String momoSecretKey;
-
-    @Value("${vnpay.hash-secret:${VNPAY_HASH_SECRET:}}")
-    private String vnPayHashSecret;
 
     public ReliablePaymentWebhookService(
             ObjectMapper objectMapper,
@@ -86,32 +82,6 @@ public class ReliablePaymentWebhookService {
         }
     }
 
-    public PaymentWebhookResult processVnPay(Map<String, String> parameters) {
-        requireSecret(vnPayHashSecret, "VNPay hash secret");
-        if (parameters == null || parameters.isEmpty()) {
-            throw invalid("Webhook VNPay không có dữ liệu");
-        }
-        Map<String, Object> signedValues = new LinkedHashMap<>(parameters);
-        String suppliedHash = text(signedValues.remove("vnp_SecureHash"));
-        signedValues.remove("vnp_SecureHashType");
-        String expected = PaymentSignatureUtils.hmacSha512(
-                vnPayHashSecret,
-                PaymentSignatureUtils.canonicalQuery(signedValues, true)
-        );
-        verifySignature(expected, suppliedHash, "VNPay");
-
-        Long paymentCode = positiveLong(parameters.get("vnp_TxnRef"), "vnp_TxnRef");
-        String eventId = firstNonBlank(
-                parameters.get("vnp_TransactionNo"),
-                parameters.get("vnp_BankTranNo")
-        );
-        if (eventId == null || eventId.isBlank()) {
-            throw invalid("Webhook VNPay thiếu mã giao dịch");
-        }
-        String status = vnPayStatus(parameters);
-        return processVerified("VNPAY", eventId, paymentCode, status);
-    }
-
     private PaymentWebhookResult processVerified(
             String provider,
             String eventId,
@@ -133,19 +103,6 @@ public class ReliablePaymentWebhookService {
                     clock.instant()
             );
         });
-    }
-
-    private String vnPayStatus(Map<String, String> parameters) {
-        String responseCode = parameters.get("vnp_ResponseCode");
-        String transactionStatus = parameters.get("vnp_TransactionStatus");
-        if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
-            return SUCCESS;
-        }
-        if (transactionStatus == null || transactionStatus.isBlank()
-                || "01".equals(transactionStatus) || "02".equals(transactionStatus)) {
-            return PENDING;
-        }
-        return FAILED;
     }
 
     private void verifySignature(String expected, String actual, String provider) {

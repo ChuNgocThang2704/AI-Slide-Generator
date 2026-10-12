@@ -84,7 +84,6 @@ public class PaymentProviderReadinessService {
     private String detectEnvironment(String provider) {
         String endpoint = switch (provider) {
             case "MOMO" -> firstValue("momo.endpoint", "MOMO_ENDPOINT");
-            case "VNPAY" -> firstValue("vnpay.payment-url", "VNPAY_PAYMENT_URL");
             case "STRIPE" -> firstValue("stripe.secret-key", "STRIPE_SECRET_KEY");
             case "PAYOS" -> firstValue("payos.client-id", "PAYOS_CLIENT_ID");
             default -> null;
@@ -133,10 +132,6 @@ public class PaymentProviderReadinessService {
                 requirement("momo.access-key", "MOMO_ACCESS_KEY", "MOMO_ACCESS_KEY"),
                 requirement("momo.secret-key", "MOMO_SECRET_KEY", "MOMO_SECRET_KEY"),
                 requirement("momo.ipn-url", "MOMO_IPN_URL", "MOMO_IPN_URL")
-        ));
-        result.put("VNPAY", List.of(
-                requirement("vnpay.tmn-code", "VNPAY_TMN_CODE", "VNPAY_TMN_CODE"),
-                requirement("vnpay.hash-secret", "VNPAY_HASH_SECRET", "VNPAY_HASH_SECRET")
         ));
         return Map.copyOf(result);
     }

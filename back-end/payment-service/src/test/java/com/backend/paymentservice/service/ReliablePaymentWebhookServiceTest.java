@@ -29,7 +29,6 @@ class ReliablePaymentWebhookServiceTest {
 
     private static final String MOMO_ACCESS_KEY = "momo-access";
     private static final String MOMO_SECRET = "momo-secret";
-    private static final String VNPAY_SECRET = "vnpay-secret";
     private static final Instant NOW = Instant.parse("2026-10-12T10:15:30Z");
 
     private SubscriptionClient subscriptionClient;
@@ -52,7 +51,6 @@ class ReliablePaymentWebhookServiceTest {
         );
         ReflectionTestUtils.setField(service, "momoAccessKey", MOMO_ACCESS_KEY);
         ReflectionTestUtils.setField(service, "momoSecretKey", MOMO_SECRET);
-        ReflectionTestUtils.setField(service, "vnPayHashSecret", VNPAY_SECRET);
     }
 
     @Test
@@ -92,41 +90,6 @@ class ReliablePaymentWebhookServiceTest {
         verify(subscriptionClient, never()).notifyPaymentSuccess(202610120001L);
     }
 
-    @Test
-    void processesSuccessfulVnPayEventOnlyOnce() {
-        Map<String, String> callback = vnPayCallback("00", "00", "vnp-transaction-1");
-        signVnPay(callback);
-
-        PaymentWebhookResult first = service.processVnPay(callback);
-        PaymentWebhookResult repeated = service.processVnPay(callback);
-
-        assertEquals("SUCCESS", first.status());
-        assertTrue(repeated.duplicate());
-        verify(subscriptionClient, times(1)).notifyPaymentSuccess(202610120001L);
-    }
-
-    @Test
-    void mapsUnfinishedVnPayTransactionToPending() {
-        Map<String, String> callback = vnPayCallback("00", "01", "vnp-transaction-2");
-        signVnPay(callback);
-
-        PaymentWebhookResult result = service.processVnPay(callback);
-
-        assertEquals("PENDING", result.status());
-        assertFalse(result.subscriptionNotified());
-        verify(subscriptionClient, never()).notifyPaymentSuccess(202610120001L);
-    }
-
-    @Test
-    void rejectsVnPayEventWithInvalidSignature() {
-        Map<String, String> callback = vnPayCallback("00", "00", "vnp-transaction-3");
-        callback.put("vnp_SecureHash", "invalid");
-
-        assertThrows(AppException.class, () -> service.processVnPay(callback));
-
-        verify(subscriptionClient, never()).notifyPaymentSuccess(202610120001L);
-    }
-
     private Map<String, Object> momoCallback(int resultCode, String transactionId) {
         Map<String, Object> callback = new LinkedHashMap<>();
         callback.put("amount", "99000");
@@ -156,26 +119,5 @@ class ReliablePaymentWebhookServiceTest {
                 MOMO_SECRET,
                 PaymentSignatureUtils.canonicalQuery(signed, false)
         );
-    }
-
-    private Map<String, String> vnPayCallback(
-            String responseCode,
-            String transactionStatus,
-            String transactionNumber) {
-        Map<String, String> callback = new LinkedHashMap<>();
-        callback.put("vnp_Amount", "9900000");
-        callback.put("vnp_BankCode", "NCB");
-        callback.put("vnp_ResponseCode", responseCode);
-        callback.put("vnp_TransactionNo", transactionNumber);
-        callback.put("vnp_TransactionStatus", transactionStatus);
-        callback.put("vnp_TxnRef", "202610120001");
-        return callback;
-    }
-
-    private void signVnPay(Map<String, String> callback) {
-        callback.put("vnp_SecureHash", PaymentSignatureUtils.hmacSha512(
-                VNPAY_SECRET,
-                PaymentSignatureUtils.canonicalQuery(new LinkedHashMap<>(callback), true)
-        ));
     }
 }

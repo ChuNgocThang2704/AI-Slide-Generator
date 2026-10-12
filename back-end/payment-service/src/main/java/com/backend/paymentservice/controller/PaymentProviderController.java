@@ -4,10 +4,8 @@ import com.backend.paymentservice.dto.request.PaymentRequest;
 import com.backend.paymentservice.dto.response.ApiResponse;
 import com.backend.paymentservice.dto.response.PaymentProviderResponse;
 import com.backend.paymentservice.dto.response.PaymentResponse;
-import com.backend.paymentservice.exception.AppException;
 import com.backend.paymentservice.strategy.PaymentStrategy;
 import com.backend.paymentservice.strategy.PaymentStrategyFactory;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -33,7 +31,6 @@ public class PaymentProviderController {
 
     private final PaymentStrategyFactory strategyFactory;
     private final List<PaymentStrategy> strategies;
-    private final ObjectMapper objectMapper;
 
     @GetMapping("/providers")
     public ApiResponse<List<PaymentProviderResponse>> getProviders() {
@@ -80,25 +77,10 @@ public class PaymentProviderController {
         return ResponseEntity.ok(strategyFactory.getStrategy(provider).verifyWebhook(payload, signature));
     }
 
-    @GetMapping("/webhooks/vnpay")
-    public ResponseEntity<Map<String, String>> receiveVnPayIpn(
-            @RequestParam Map<String, String> parameters) {
-        try {
-            String payload = objectMapper.writeValueAsString(parameters);
-            strategyFactory.getStrategy("VNPAY").verifyWebhook(payload, parameters.get("vnp_SecureHash"));
-            return ResponseEntity.ok(Map.of("RspCode", "00", "Message", "Confirm Success"));
-        } catch (AppException exception) {
-            return ResponseEntity.ok(Map.of("RspCode", "97", "Message", "Invalid Signature"));
-        } catch (Exception exception) {
-            return ResponseEntity.ok(Map.of("RspCode", "99", "Message", "Unknown Error"));
-        }
-    }
-
     private PaymentProviderResponse describe(PaymentStrategy strategy) {
         String code = strategy.getProviderName().toUpperCase(Locale.ROOT);
         return switch (code) {
             case "MOMO" -> descriptor(code, "MoMo", "VND", true, true, false, "POST");
-            case "VNPAY" -> descriptor(code, "VNPay", "VND", true, true, false, "GET");
             case "PAYOS" -> descriptor(code, "PayOS", "VND", true, true, true, "POST");
             case "STRIPE" -> descriptor(code, "Stripe", "USD/VND", true, true, true, "POST");
             default -> descriptor(code, code, "UNKNOWN", true, true, false, "POST");
@@ -132,7 +114,6 @@ public class PaymentProviderController {
             case "STRIPE" -> normalized.get("stripe-signature");
             case "PAYOS" -> normalized.get("x-payos-signature");
             case "MOMO" -> normalized.get("x-momo-signature");
-            case "VNPAY" -> normalized.get("x-vnpay-signature");
             default -> normalized.get("x-payment-signature");
         };
     }

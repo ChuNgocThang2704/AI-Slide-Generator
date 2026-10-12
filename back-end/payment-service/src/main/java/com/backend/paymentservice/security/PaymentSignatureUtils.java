@@ -19,10 +19,6 @@ public final class PaymentSignatureUtils {
         return hmac("HmacSHA256", secret, data);
     }
 
-    public static String hmacSha512(String secret, String data) {
-        return hmac("HmacSHA512", secret, data);
-    }
-
     public static String canonicalQuery(Map<String, ?> values, boolean urlEncode) {
         return values.entrySet().stream()
                 .filter(entry -> entry.getKey() != null && entry.getValue() != null)

@@ -41,22 +41,6 @@ class PaymentProviderReadinessServiceTest {
     }
 
     @Test
-    void reportsMissingVariablesWithoutReturningConfiguredValues() {
-        MockEnvironment environment = new MockEnvironment()
-                .withProperty("vnpay.payment-url", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
-                .withProperty("vnpay.tmn-code", "TMNCODE")
-                .withProperty("vnpay.hash-secret", "<placeholder>");
-        PaymentProviderReadinessService service = service(environment, List.of(strategy("VNPAY")));
-
-        PaymentProviderReadinessResponse result = service.getOne("VNPAY");
-
-        assertFalse(result.isConfigured());
-        assertEquals(List.of("VNPAY_HASH_SECRET"), result.getMissingConfiguration());
-        assertFalse(result.toString().contains("TMNCODE"));
-        assertFalse(result.toString().contains("placeholder"));
-    }
-
-    @Test
     void distinguishesUnregisteredAndUnknownProviders() {
         PaymentProviderReadinessService service = service(new MockEnvironment(), List.of(strategy("STRIPE")));
 
@@ -73,10 +57,10 @@ class PaymentProviderReadinessServiceTest {
     @Test
     void returnsKnownProvidersInStableAlphabeticalOrder() {
         PaymentProviderReadinessService service = service(
-                new MockEnvironment(), List.of(strategy("VNPAY"), strategy("MOMO")));
+                new MockEnvironment(), List.of(strategy("MOMO")));
 
         assertEquals(
-                List.of("MOMO", "PAYOS", "STRIPE", "VNPAY"),
+                List.of("MOMO", "PAYOS", "STRIPE"),
                 service.getAll().stream().map(PaymentProviderReadinessResponse::getProvider).toList()
         );
     }

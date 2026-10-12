@@ -5,7 +5,6 @@ import com.backend.paymentservice.dto.response.PaymentProviderResponse;
 import com.backend.paymentservice.dto.response.PaymentResponse;
 import com.backend.paymentservice.strategy.PaymentStrategy;
 import com.backend.paymentservice.strategy.PaymentStrategyFactory;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -19,15 +18,15 @@ class PaymentProviderControllerTest {
     @Test
     void listsProvidersWithStableCapabilities() {
         PaymentStrategy momo = strategy("MOMO");
-        PaymentStrategy vnpay = strategy("VNPAY");
-        PaymentProviderController controller = controller(List.of(vnpay, momo));
+        PaymentStrategy payos = strategy("PAYOS");
+        PaymentProviderController controller = controller(List.of(payos, momo));
 
         List<PaymentProviderResponse> providers = controller.getProviders().getData();
 
-        assertEquals(List.of("MOMO", "VNPAY"), providers.stream().map(PaymentProviderResponse::getCode).toList());
+        assertEquals(List.of("MOMO", "PAYOS"), providers.stream().map(PaymentProviderResponse::getCode).toList());
         assertTrue(providers.get(0).isCreateSupported());
         assertEquals("POST", providers.get(0).getWebhookMethod());
-        assertEquals("GET", providers.get(1).getWebhookMethod());
+        assertEquals("POST", providers.get(1).getWebhookMethod());
     }
 
     @Test
@@ -50,7 +49,7 @@ class PaymentProviderControllerTest {
     }
 
     private PaymentProviderController controller(List<PaymentStrategy> strategies) {
-        return new PaymentProviderController(new PaymentStrategyFactory(strategies), strategies, new ObjectMapper());
+        return new PaymentProviderController(new PaymentStrategyFactory(strategies), strategies);
     }
 
     private PaymentStrategy strategy(String provider) {

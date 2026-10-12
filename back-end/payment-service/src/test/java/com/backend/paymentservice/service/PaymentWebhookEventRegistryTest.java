@@ -43,12 +43,12 @@ class PaymentWebhookEventRegistryTest {
         PaymentWebhookEventRegistry registry = registry();
         AtomicInteger calls = new AtomicInteger();
 
-        assertThrows(IllegalStateException.class, () -> registry.processOnce("VNPAY:TX-2", () -> {
+        assertThrows(IllegalStateException.class, () -> registry.processOnce("TEST:TX-2", () -> {
             calls.incrementAndGet();
             throw new IllegalStateException("subscription service unavailable");
         }));
 
-        PaymentWebhookResult retried = registry.processOnce("VNPAY:TX-2", () -> {
+        PaymentWebhookResult retried = registry.processOnce("TEST:TX-2", () -> {
             calls.incrementAndGet();
             return result("TX-2");
         });

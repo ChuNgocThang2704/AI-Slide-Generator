@@ -2,7 +2,7 @@
 
 ## Mục tiêu
 
-API v2 cung cấp một hợp đồng thống nhất cho Stripe, PayOS, MoMo và VNPay. Client chọn cổng thanh toán bằng path parameter thay vì phụ thuộc vào các endpoint riêng rẽ. Phiên bản API cũ vẫn được giữ nguyên để không làm gián đoạn frontend hiện tại.
+API v2 cung cấp một hợp đồng thống nhất cho Stripe, PayOS và MoMo. Client chọn cổng thanh toán bằng path parameter thay vì phụ thuộc vào các endpoint riêng rẽ. Phiên bản API cũ vẫn được giữ nguyên để không làm gián đoạn frontend hiện tại.
 
 Base URL local:
 
@@ -23,9 +23,8 @@ https://<gateway-host>/api/payment/v2
 | `STRIPE` | Có | Có | Có | POST |
 | `PAYOS` | Có | Có | Có | POST |
 | `MOMO` | Có | Có | Không | POST |
-| `VNPAY` | Có | Có giới hạn | Không | GET IPN |
 
-MoMo và VNPay không hỗ trợ việc hủy một payment URL đã tạo theo cùng cơ chế của Stripe/PayOS. Endpoint cancel vẫn trả về một trạng thái có cấu trúc để client không phải xử lý lỗi giao thức.
+MoMo không hỗ trợ việc hủy một payment URL đã tạo theo cùng cơ chế của Stripe/PayOS. Endpoint cancel vẫn trả về một trạng thái có cấu trúc để client không phải xử lý lỗi giao thức.
 
 ## Biến môi trường
 
@@ -47,21 +46,6 @@ MOMO_IPN_URL=https://<public-host>/api/payment/v2/webhooks/momo
 ```
 
 Không dùng production secret trên máy phát triển hoặc trong source control.
-
-### VNPay sandbox
-
-```dotenv
-VNPAY_PAYMENT_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-VNPAY_QUERY_URL=https://sandbox.vnpayment.vn/merchant_webapi/api/transaction
-VNPAY_TMN_CODE=<sandbox-terminal-code>
-VNPAY_HASH_SECRET=<sandbox-hash-secret>
-```
-
-IPN URL khai báo trong VNPay merchant portal:
-
-```text
-https://<public-host>/api/payment/v2/webhooks/vnpay
-```
 
 ## 1. Danh sách provider
 
@@ -85,16 +69,6 @@ Ví dụ phản hồi:
       "cancelSupported": false,
       "webhookMethod": "POST",
       "webhookPath": "/api/payment/v2/webhooks/momo"
-    },
-    {
-      "code": "VNPAY",
-      "displayName": "VNPay",
-      "currency": "VND",
-      "createSupported": true,
-      "querySupported": true,
-      "cancelSupported": false,
-      "webhookMethod": "GET",
-      "webhookPath": "/api/payment/v2/webhooks/vnpay"
     }
   ]
 }
@@ -122,7 +96,7 @@ Request:
 }
 ```
 
-`provider` nhận một trong `stripe`, `payos`, `momo`, `vnpay` và không phân biệt chữ hoa/thường.
+`provider` nhận một trong `stripe`, `payos`, `momo` và không phân biệt chữ hoa/thường.
 
 Response:
 
@@ -142,8 +116,7 @@ Response:
 ### Quy tắc amount
 
 - API nhận số tiền theo đơn vị cơ sở của hợp đồng hiện tại.
-- MoMo, PayOS và VNPay nhận VND không có phần thập phân.
-- VNPay tự nhân amount với 100 khi tạo tham số `vnp_Amount`.
+- MoMo và PayOS nhận VND không có phần thập phân.
 - Stripe xử lý đơn vị nhỏ nhất theo currency đã cấu hình.
 - Client không được tự nhân 100 trước khi gọi API.
 
@@ -173,8 +146,6 @@ Phản hồi giữ nguyên phần dữ liệu nghiệp vụ từ provider và b�
 }
 ```
 
-VNPay yêu cầu thời gian giao dịch gốc khi gọi query API. Phiên bản hiện tại phù hợp nhất với truy vấn ngay sau khi tạo. Một bản tiếp theo nên lưu `vnp_CreateDate` cùng order hoặc nhận transaction date từ subscription-service.
-
 ## 4. Hủy giao dịch
 
 ```http
@@ -182,7 +153,7 @@ POST /api/payment/v2/providers/{provider}/payments/{paymentCode}/cancel?reason=U
 Authorization: Bearer <access-token>
 ```
 
-Stripe và PayOS thực hiện hủy theo SDK tương ứng. MoMo và VNPay trả:
+Stripe và PayOS thực hiện hủy theo SDK tương ứng. MoMo trả:
 
 ```json
 {
@@ -215,44 +186,7 @@ POST <subscription-service>/internal/payment-callback?orderCode=<paymentCode>
 
 Nếu subscription-service tạm thời không phản hồi, webhook vẫn được xác nhận sau khi chữ ký hợp lệ. Cần có cơ chế retry/outbox ở phiên bản tiếp theo để đảm bảo đồng bộ cuối cùng.
 
-## 6. VNPay IPN
-
-```http
-GET /api/payment/v2/webhooks/vnpay?<vnpay-parameters>
-```
-
-VNPay gửi IPN bằng query parameters. Controller chuyển các tham số thành payload chuẩn hóa và strategy xác minh `vnp_SecureHash` bằng HMAC-SHA512.
-
-Phản hồi thành công:
-
-```json
-{
-  "RspCode": "00",
-  "Message": "Confirm Success"
-}
-```
-
-Sai chữ ký:
-
-```json
-{
-  "RspCode": "97",
-  "Message": "Invalid Signature"
-}
-```
-
-Lỗi không xác định:
-
-```json
-{
-  "RspCode": "99",
-  "Message": "Unknown Error"
-}
-```
-
-Chỉ giao dịch có cả `vnp_ResponseCode=00` và `vnp_TransactionStatus=00` mới kích hoạt subscription.
-
-## 7. Webhook POST thống nhất
+## 6. Webhook POST thống nhất
 
 Endpoint sau hỗ trợ Stripe, PayOS, MoMo và các provider POST khác:
 
@@ -267,10 +201,9 @@ Header chữ ký:
 | Stripe | `Stripe-Signature` |
 | PayOS | `x-payos-signature` |
 | MoMo | `x-momo-signature` hoặc chữ ký trong body |
-| VNPay POST | `x-vnpay-signature` |
 | Provider mở rộng | `x-payment-signature` |
 
-## 8. Bảo mật
+## 7. Bảo mật
 
 - Các endpoint webhook được permit public bằng một `SecurityFilterChain` có phạm vi riêng.
 - Tất cả endpoint quản trị giao dịch và danh sách provider tiếp tục yêu cầu JWT.
@@ -280,7 +213,7 @@ Header chữ ký:
 - Chỉ dùng endpoint sandbox khi phát triển và kiểm thử.
 - Production secrets phải được cấp qua secret manager hoặc biến môi trường.
 
-## 9. Idempotency
+## 8. Idempotency
 
 Provider có thể gửi cùng một webhook nhiều lần. `subscription-service` phải xử lý `orderCode` theo hướng idempotent:
 
@@ -291,11 +224,11 @@ Provider có thể gửi cùng một webhook nhiều lần. `subscription-servic
 
 Payment-service hiện stateless và không thể tự đảm bảo idempotency xuyên lần gọi.
 
-## 10. Chạy unit test
+## 9. Chạy unit test
 
 ```powershell
 cd D:\Code\AI-Slide-Generator\back-end\payment-service
-mvn "-Dtest=PaymentProviderControllerTest,PaymentSignatureUtilsTest,MomoPaymentStrategyTest,VnPayPaymentStrategyTest" test
+mvn "-Dtest=PaymentProviderControllerTest,PaymentSignatureUtilsTest,MomoPaymentStrategyTest" test
 ```
 
 Test pass khi Maven kết thúc với:
@@ -306,7 +239,7 @@ Failures: 0
 Errors: 0
 ```
 
-## 11. Kiểm thử sandbox khuyến nghị
+## 10. Kiểm thử sandbox khuyến nghị
 
 ### MoMo
 
@@ -318,17 +251,7 @@ Errors: 0
 6. Kiểm tra subscription chỉ được kích hoạt một lần.
 7. Gửi lại webhook để xác nhận idempotency.
 
-### VNPay
-
-1. Cấu hình terminal code và hash secret sandbox.
-2. Khai báo đúng IPN URL trên merchant portal.
-3. Tạo URL và kiểm tra `vnp_Amount` bằng amount nhân 100.
-4. Thực hiện giao dịch với thẻ test.
-5. Xác nhận response code và transaction status.
-6. Kiểm tra callback có chữ ký sai trả `RspCode=97`.
-7. Kiểm tra subscription chỉ được kích hoạt một lần.
-
-## 12. Tương thích ngược
+## 11. Tương thích ngược
 
 Các endpoint cũ vẫn hoạt động:
 
@@ -342,18 +265,16 @@ POST /api/payment/webhook/payos
 
 Frontend có thể chuyển từng luồng sang `/v2` mà không cần migration đồng loạt.
 
-## 13. Hạn chế đã biết
+## 12. Hạn chế đã biết
 
 - Chưa có persistent payment ledger trong payment-service.
 - Chưa có outbox/retry khi subscription-service tạm thời lỗi.
-- MoMo/VNPay không hỗ trợ cancel link qua interface hiện tại.
-- Endpoint tra cứu VNPay tổng quát không có transaction date; dùng endpoint query chi tiết ở mục 15 cho giao dịch thực tế.
-- IP client của VNPay create request đang dùng giá trị server-side mặc định.
+- MoMo không hỗ trợ cancel link qua interface hiện tại.
 - Chưa có contract test trực tiếp với sandbox provider trong CI.
 
 Các hạn chế này cần được xử lý theo từng commit riêng để giữ phạm vi review rõ ràng.
 
-## 14. Provider readiness API
+## 13. Provider readiness API
 
 Commit 3 bổ sung API chẩn đoán cấu hình mà không trả secret hoặc giá trị cấu hình thực tế.
 
@@ -395,7 +316,7 @@ Authorization: Bearer <access-token>
 Ví dụ:
 
 ```http
-GET /api/payment/v2/readiness/vnpay
+GET /api/payment/v2/readiness/momo
 ```
 
 ### Ý nghĩa các trường
@@ -436,13 +357,6 @@ MOMO_SECRET_KEY
 MOMO_IPN_URL
 ```
 
-VNPay cần:
-
-```text
-VNPAY_TMN_CODE
-VNPAY_HASH_SECRET
-```
-
 Các giá trị rỗng, bắt đầu bằng `mock_`, chứa `placeholder`, bằng `changeme` hoặc dạng `<value>` được xem là chưa cấu hình.
 
 ### Nhận diện môi trường
@@ -472,21 +386,18 @@ mvn "-Dtest=PaymentProviderReadinessServiceTest" test
 Các trường hợp được kiểm tra:
 
 1. MoMo đủ cấu hình sandbox trả `configured=true`.
-2. Placeholder không được xem là secret hợp lệ.
-3. Response không làm lộ giá trị terminal code hoặc placeholder.
-4. Provider có policy nhưng chưa đăng ký trả `registered=false`.
-5. Provider không xác định có cảnh báo chưa có policy.
-6. Danh sách provider luôn có thứ tự ổn định để monitoring dễ so sánh.
+2. Provider có policy nhưng chưa đăng ký trả `registered=false`.
+3. Provider không xác định có cảnh báo chưa có policy.
+4. Danh sách provider luôn có thứ tự ổn định để monitoring dễ so sánh.
 
-## 15. Reliable webhook và chống xử lý trùng
+## 14. Reliable webhook và chống xử lý trùng
 
-MoMo và VNPay có thể gửi lại cùng một callback khi chưa nhận được phản hồi, mất kết nối hoặc timeout. Nếu mỗi callback đều kích hoạt subscription-service, một giao dịch có thể được ghi nhận nhiều lần.
+MoMo có thể gửi lại cùng một callback khi chưa nhận được phản hồi, mất kết nối hoặc timeout. Nếu mỗi callback đều kích hoạt subscription-service, một giao dịch có thể được ghi nhận nhiều lần.
 
 Commit 5 cung cấp webhook endpoint mới với idempotency theo mã giao dịch của provider:
 
 ```http
 POST /api/payment/v2/webhook-events/momo
-GET  /api/payment/v2/webhook-events/vnpay
 ```
 
 Các endpoint này public để provider gọi trực tiếp, nhưng payload chỉ được xử lý sau khi chữ ký đã được xác minh.
@@ -556,52 +467,12 @@ Phản hồi lần đầu:
 
 Khi MoMo gửi lại cùng `transId`, response có `duplicate=true` và subscription-service không được gọi lại.
 
-### VNPay IPN
-
-Request:
-
-```http
-GET /api/payment/v2/webhook-events/vnpay?vnp_TxnRef=202610120001&vnp_TransactionNo=...&vnp_SecureHash=...
-```
-
-Service loại `vnp_SecureHash` và `vnp_SecureHashType` khỏi tập tham số trước khi tạo canonical query và kiểm tra HMAC-SHA512.
-
-Phản hồi hợp lệ lần đầu:
-
-```json
-{
-  "RspCode": "00",
-  "Message": "Confirm Success"
-}
-```
-
-Phản hồi cho event đã xử lý:
-
-```json
-{
-  "RspCode": "00",
-  "Message": "Order already confirmed"
-}
-```
-
-Sai chữ ký vẫn trả HTTP 200 theo giao thức IPN của VNPay, với nội dung:
-
-```json
-{
-  "RspCode": "97",
-  "Message": "Invalid Signature"
-}
-```
-
 ### Chuẩn hóa trạng thái
 
 | Provider | Điều kiện | Trạng thái nội bộ | Notify subscription |
 |---|---|---|---|
 | MoMo | `resultCode = 0` | `SUCCESS` | Có |
 | MoMo | `resultCode != 0` | `FAILED` | Không |
-| VNPay | response code và transaction status đều `00` | `SUCCESS` | Có |
-| VNPay | transaction status trống, `01` hoặc `02` | `PENDING` | Không |
-| VNPay | Các trạng thái còn lại | `FAILED` | Không |
 
 ### Idempotency registry
 
@@ -629,8 +500,5 @@ Các trường hợp được kiểm tra:
 2. Callback MoMo lặp lại được đánh dấu duplicate.
 3. Callback MoMo sai chữ ký không notify subscription.
 4. Giao dịch MoMo thất bại được ghi nhận nhưng không notify.
-5. Callback VNPay thành công chỉ notify subscription một lần.
-6. Giao dịch VNPay chưa hoàn tất được chuẩn hóa thành `PENDING`.
-7. Callback VNPay sai chữ ký trả lỗi giao thức phù hợp.
-8. Processor lỗi không bị cache để provider có thể retry.
-9. Cấu hình retention và capacity không hợp lệ bị từ chối.
+5. Processor lỗi không bị cache để provider có thể retry.
+6. Cấu hình retention và capacity không hợp lệ bị từ chối.
