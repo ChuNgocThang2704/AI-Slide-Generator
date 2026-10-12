@@ -286,10 +286,12 @@ function polishedCoverSubtitle(slide) {
   const current = String(slide?.subtitle || '').trim();
   const plain = current.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const folded = plain.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // A subtitle that opens with a label ("Định nghĩa: …", "AI: a system that…") is a definition put
+  // on the cover. A colon later on ("A · B: C") or a phrase like "Khái niệm, phân loại và ví dụ" is not.
   const definitionLike = !plain
     || plain.length > 150
-    || plain.slice(0, 40).includes(':')
-    || /^(dinh nghia|khai niem|definition\b|defined as\b)/.test(folded);
+    || /^[^:·|–-]{2,40}:/.test(plain)
+    || /^(dinh nghia|khai niem|definition|defined as)\s*[:：-]/.test(folded);
   if (!definitionLike) return { subtitle: plain, replaced: false };
 
   const rawTitle = String(slide?.title || '').trim();
