@@ -347,7 +347,7 @@ Frontend có thể chuyển từng luồng sang `/v2` mà không cần migration
 - Chưa có persistent payment ledger trong payment-service.
 - Chưa có outbox/retry khi subscription-service tạm thời lỗi.
 - MoMo/VNPay không hỗ trợ cancel link qua interface hiện tại.
-- VNPay query cần transaction date chính xác để hoạt động ổn định với giao dịch cũ.
+- Endpoint tra cứu VNPay tổng quát không có transaction date; dùng endpoint query chi tiết ở mục 15 cho giao dịch thực tế.
 - IP client của VNPay create request đang dùng giá trị server-side mặc định.
 - Chưa có contract test trực tiếp với sandbox provider trong CI.
 
@@ -477,3 +477,104 @@ Các trường hợp được kiểm tra:
 4. Provider có policy nhưng chưa đăng ký trả `registered=false`.
 5. Provider không xác định có cảnh báo chưa có policy.
 6. Danh sách provider luôn có thứ tự ổn định để monitoring dễ so sánh.
+
+## 15. Tra cứu VNPay với transaction date
+
+VNPay yêu cầu `vnp_TransactionDate` là thời điểm tạo giao dịch ban đầu. Không được dùng payment code hoặc thời điểm tra cứu thay cho giá trị này.
+
+Endpoint chính xác cho VNPay:
+
+```http
+GET /api/payment/v2/providers/vnpay/payments/{paymentCode}/query?transactionDate=yyyyMMddHHmmss
+Authorization: Bearer <access-token>
+```
+
+Ví dụ:
+
+```http
+GET /api/payment/v2/providers/vnpay/payments/202610120001/query?transactionDate=20261012183045
+```
+
+Phản hồi:
+
+```json
+{
+  "code": 200,
+  "data": {
+    "vnp_ResponseCode": "00",
+    "vnp_TransactionStatus": "00",
+    "provider": "VNPAY",
+    "paymentCode": 202610120001,
+    "queriedTransactionDate": "20261012183045"
+  }
+}
+```
+
+### Validation
+
+`transactionDate` phải:
+
+- gồm đúng 14 chữ số;
+- theo định dạng `yyyyMMddHHmmss`;
+- biểu diễn ngày giờ có thật;
+- là thời gian tạo giao dịch ban đầu theo múi giờ Việt Nam.
+
+Các giá trị sau bị từ chối trước khi gọi VNPay:
+
+```text
+2026-10-12
+20261012
+20260230010101
+not-a-date
+```
+
+### Nội dung request querydr
+
+Service gửi các trường:
+
+```text
+vnp_RequestId
+vnp_Version
+vnp_Command
+vnp_TmnCode
+vnp_TxnRef
+vnp_OrderInfo
+vnp_TransactionDate
+vnp_CreateDate
+vnp_IpAddr
+vnp_SecureHash
+```
+
+`vnp_SecureHash` là HMAC-SHA512 của chuỗi:
+
+```text
+requestId|version|command|tmnCode|txnRef|transactionDate|createDate|ipAddress|orderInfo
+```
+
+### Địa chỉ IP
+
+Controller lấy IP từ `HttpServletRequest.getRemoteAddr()` thay vì cố định `127.0.0.1`.
+
+Khi chạy sau reverse proxy, chỉ nên tin `X-Forwarded-For` sau khi cấu hình proxy tin cậy tại gateway/container. Endpoint hiện không trực tiếp nhận IP do client truyền lên, tránh việc client tự giả mạo trường ký.
+
+### Nguồn transaction date
+
+Frontend không nên tự đoán transaction date. Giá trị nên được lưu cùng payment order ở subscription-service tại thời điểm tạo giao dịch, rồi gửi lại khi cần tra cứu.
+
+Nếu hệ thống chưa lưu trường này, có thể dùng transaction date nhận từ callback đã xác minh chữ ký. Không dùng thời gian hiện tại cho giao dịch cũ.
+
+### Unit test commit 4
+
+```powershell
+cd D:\Code\AI-Slide-Generator\back-end\payment-service
+mvn "-Dtest=VnPayTransactionQueryServiceTest" test
+```
+
+Test xác nhận:
+
+1. Transaction date gốc được đưa vào JSON gửi VNPay.
+2. IP lấy từ HTTP request được đưa vào payload ký.
+3. Chữ ký có đúng độ dài HMAC-SHA512.
+4. Sai định dạng ngày bị chặn trước network call.
+5. Ngày không tồn tại bị chặn trước network call.
+6. Thiếu credentials bị chặn trước network call.
