@@ -69,6 +69,21 @@ export const lectureScriptService = {
     return unwrap(await apiClient.delete(`/document/lecture-script/sets/${id}`, { timeout: 30000 }));
   },
 
+  /** The .pptx the script was made from, with each slide's lines in its speaker notes. */
+  async exportPptx(file, rows, language = 'vi') {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('rows', JSON.stringify(rows.map((row) => ({
+      scene: row.scene, slide: row.slide ?? null, script: row.script || '', note: row.note || '', alt: row.alt || '',
+    }))));
+    form.append('language', language === 'en' ? 'en' : 'vi');
+    form.append('subtitles', 'false');
+    const response = await apiClient.post('/document/lecture-script/export-pptx', form, {
+      headers: { 'Content-Type': 'multipart/form-data' }, responseType: 'blob', timeout: 120000,
+    });
+    return response.data;
+  },
+
   /** One workbook with a sheet per script: [{title, sheet, language, durationMinutes, rows}]. */
   async exportXlsx(sheets) {
     const response = await apiClient.post(

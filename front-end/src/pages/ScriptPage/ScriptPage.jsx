@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowLeft, Check, Clapperboard, Cloud, CloudOff, Download, FileUp, FolderOpen, Languages, Loader2, Plus, RefreshCw,
-  RotateCw,
+  Presentation, RotateCw,
   Search, Sparkles, Trash2, Wand2, X,
 } from 'lucide-react';
 import { useUIStore } from '../../store';
@@ -102,6 +102,7 @@ export default function ScriptPage() {
   const triedRef = useRef(new Set());   // row texts already sent for translation by themselves: a failure is not retried in a loop
   const filesRef = useRef(new Map());   // id -> File, kept in memory so a failed file can be retried
   const firstRef = useRef(new Set());   // ids of the file that opens the course
+  const pptxPickerRef = useRef(null);   // asks for the deck when this script's file is no longer in memory
   const queueRef = useRef([]);          // ids waiting for a free slot
   const runningRef = useRef(0);
   const promptRef = useRef(prompt);
@@ -521,6 +522,39 @@ export default function ScriptPage() {
     }
   };
 
+  // The script written into the speaker notes of the deck it was made from. The deck is the one picked
+  // at the start when it is still in memory; a script reopened from the list asks for it again.
+  const exportPptx = async (item, file) => {
+    if (!item || !file || exporting) return;
+    if (!/\.pptx$/i.test(file.name)) {
+      addToast('Chỉ ghi được lời thoại vào file .pptx', 'error');
+      return;
+    }
+    setExporting(true);
+    try {
+      const blob = await lectureScriptService.exportPptx(file, item.rows, item.language);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${file.name.replace(/\.pptx$/i, '')} - lời thoại.pptx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      filesRef.current.set(item.id, file);
+      addToast('Đã xuất file PPTX: lời thoại nằm trong phần ghi chú của từng slide', 'success');
+    } catch (error) {
+      addToast(error.message || 'Không xuất được file PPTX', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const startPptxExport = () => {
+    const file = active && filesRef.current.get(active.id);
+    if (file && /\.pptx$/i.test(file.name)) exportPptx(active, file);
+    else pptxPickerRef.current?.click();
+  };
+
   const setRows = (update) => active && patchItem(active.id, (item) => ({ rows: typeof update === 'function' ? update(item.rows) : update }));
   const updateRow = (index, patch) => setRows((current) => current.map((row, position) => (position === index ? { ...row, ...patch } : row)));
   const removeRow = (index) => setRows((current) => current.filter((_, position) => position !== index));
@@ -867,6 +901,30 @@ export default function ScriptPage() {
                       : 'Xuất Excel khi đã kiểm tra xong.'))}
                 </span>
                 <div className="sp-footer-actions">
+                  {active?.status === 'done' && /\.pptx$/i.test(active.fileName || '') && (
+                    <>
+                      <input
+                        ref={pptxPickerRef}
+                        type="file"
+                        accept=".pptx"
+                        hidden
+                        onChange={(event) => {
+                          const picked = event.target.files?.[0];
+                          event.target.value = '';
+                          if (picked) exportPptx(active, picked);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={exporting}
+                        onClick={startPptxExport}
+                        title="Ghi lời thoại vào phần ghi chú (Notes) của từng slide trong file PPTX gốc"
+                      >
+                        <Presentation size={16} /> PPTX kèm lời thoại
+                      </button>
+                    </>
+                  )}
                   {done.length > 1 && active?.status === 'done' && (
                     <button type="button" className="btn btn-ghost" disabled={exporting} onClick={() => exportXlsx([active])}>Chỉ sheet này</button>
                   )}
