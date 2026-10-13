@@ -5,9 +5,11 @@ import com.backend.subscriptionservice.dto.response.*;
 import com.backend.subscriptionservice.service.UserSubscriptionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -65,6 +67,14 @@ public class UserSubscriptionController {
         subscriptionService.reactivate(getLoggedInUserId());
         return ApiResponse.<Void>builder()
                 .message("Subscription reactivated successfully")
+                .build();
+    }
+
+    @PostMapping("/admin/package-codes")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ApiResponse<Map<String, String>> getPackageCodesForUsers(@RequestBody List<UUID> userIds) {
+        return ApiResponse.<Map<String, String>>builder()
+                .data(subscriptionService.getActivePackageCodesByUserIds(userIds))
                 .build();
     }
 }

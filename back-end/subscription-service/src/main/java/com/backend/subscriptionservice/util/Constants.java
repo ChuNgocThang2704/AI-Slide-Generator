@@ -40,4 +40,11 @@ public class Constants {
         String STRIPE = "STRIPE";
         String PAYOS = "PAYOS";
     }
+
+    public interface PAYMENT_STATUS {
+        String PENDING = "PENDING";
+        String SUCCESS = "SUCCESS";
+        String CANCELLED = "CANCELLED";
+        String FAILED = "FAILED";
+    }
 }

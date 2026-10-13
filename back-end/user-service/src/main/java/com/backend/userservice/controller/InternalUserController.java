@@ -28,9 +28,10 @@ public class InternalUserController {
         log.info("[user-service] Nhận yêu cầu nội bộ tính toán user dashboard stats tổng hợp...");
         Instant start = Instant.parse(startDateStr);
         Instant end = Instant.parse(endDateStr);
+        Instant previousStart = start.minus(java.time.Duration.between(start, end));
 
         Map<String, Long> rangeCount = new HashMap<>();
-        rangeCount.put("previous_value", userService.countUsersBefore(start));
+        rangeCount.put("previous_value", userService.countUsersBetween(previousStart, start));
         rangeCount.put("current_value", userService.countUsersBetween(start, end));
         rangeCount.put("total_value", userService.countTotalUsers());
 

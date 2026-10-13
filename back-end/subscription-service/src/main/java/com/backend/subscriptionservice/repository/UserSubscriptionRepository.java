@@ -44,38 +44,39 @@ public interface UserSubscriptionRepository extends JpaRepository<UserSubscripti
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1")
     long countActiveSubscriptions();
 
-    @Query("SELECT SUM(p.priceVnd) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1")
+    @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'VND'")
     java.math.BigDecimal sumTotalRevenueVnd();
 
-    @Query("SELECT SUM(p.priceUsd) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1")
+    @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'USD'")
     java.math.BigDecimal sumTotalRevenueUsd();
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1 AND s.createdAt < :date")
     long countActiveSubscriptionsBefore(@Param("date") java.time.Instant date);
 
-    @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt <= :endDate")
+    @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt < :endDate")
     long countActiveSubscriptionsBetween(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
 
-    @Query("SELECT SUM(p.priceVnd) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1 AND s.createdAt < :date")
-    java.math.BigDecimal sumRevenueVndBefore(@Param("date") java.time.Instant date);
+    @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'VND' AND s.paidAt >= :startDate AND s.paidAt < :endDate")
+    java.math.BigDecimal sumRevenueVndBetween(@Param("startDate") java.time.LocalDateTime startDate, @Param("endDate") java.time.LocalDateTime endDate);
 
-    @Query("SELECT SUM(p.priceVnd) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt <= :endDate")
-    java.math.BigDecimal sumRevenueVndBetween(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
+    @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'USD' AND s.paidAt >= :startDate AND s.paidAt < :endDate")
+    java.math.BigDecimal sumRevenueUsdBetween(@Param("startDate") java.time.LocalDateTime startDate, @Param("endDate") java.time.LocalDateTime endDate);
 
-    @Query("SELECT SUM(p.priceUsd) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1 AND s.createdAt < :date")
-    java.math.BigDecimal sumRevenueUsdBefore(@Param("date") java.time.Instant date);
 
-    @Query("SELECT SUM(p.priceUsd) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt <= :endDate")
-    java.math.BigDecimal sumRevenueUsdBetween(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
+    @Query("SELECT s.userId, p.code FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id " +
+           "WHERE s.userId IN :userIds AND (s.status = 1 OR (s.status = 3 AND (s.expireDate IS NULL OR s.expireDate > :now)))")
+    List<Object[]> findActivePackageCodesByUserIds(
+            @Param("userIds") List<UUID> userIds,
+            @Param("now") java.time.LocalDateTime now);
 
-    @Query("SELECT s.userId, p.code FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.userId IN :userIds AND s.status = 1")
-    List<Object[]> findActivePackageCodesByUserIds(@Param("userIds") List<UUID> userIds);
-
-    @Query("SELECT p.name, COUNT(s) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt <= :endDate GROUP BY p.name")
+    @Query("SELECT p.name, COUNT(s) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt < :endDate GROUP BY p.name")
     List<Object[]> getPackageDistributionInRange(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
 
-    @Query("SELECT s.status, COUNT(s) FROM UserSubscription s WHERE s.createdAt >= :startDate AND s.createdAt <= :endDate GROUP BY s.status")
+    @Query("SELECT s.paymentStatus, COUNT(s) FROM UserSubscription s WHERE s.paymentStatus IS NOT NULL AND s.createdAt >= :startDate AND s.createdAt < :endDate GROUP BY s.paymentStatus")
     List<Object[]> getTransactionStatusDistributionInRange(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
+
+    @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.orderCode IS NOT NULL AND s.paymentStatus IS NULL AND s.createdAt >= :startDate AND s.createdAt < :endDate")
+    long countLegacyUnclassifiedPaymentsInRange(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1 AND s.expireDate >= :now AND s.expireDate <= :future")
     long countExpiringSubscriptions(@Param("now") java.time.LocalDateTime now, @Param("future") java.time.LocalDateTime future);

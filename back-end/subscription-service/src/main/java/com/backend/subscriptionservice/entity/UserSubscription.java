@@ -7,6 +7,7 @@ import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.Where;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @Entity
@@ -49,4 +50,22 @@ public class UserSubscription extends AbstractAuditingEntity {
 
     @Column(name = "order_code")
     private Long orderCode;
+
+    /** Nhà cung cấp thực sự xử lý giao dịch, ví dụ PAYOS hoặc STRIPE. */
+    @Column(name = "payment_provider", length = 20)
+    private String paymentProvider;
+
+    /** Số tiền tại thời điểm tạo giao dịch, không phụ thuộc giá gói thay đổi sau này. */
+    @Column(name = "payment_amount", precision = 19, scale = 2)
+    private BigDecimal paymentAmount;
+
+    @Column(name = "payment_currency", length = 3)
+    private String paymentCurrency;
+
+    /** Trạng thái giao dịch tách biệt với trạng thái vòng đời subscription. */
+    @Column(name = "payment_status", length = 20)
+    private String paymentStatus;
+
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
 }

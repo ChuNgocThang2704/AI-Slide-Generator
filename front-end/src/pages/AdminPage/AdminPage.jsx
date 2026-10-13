@@ -10,7 +10,72 @@ import {
   RefreshCw, Zap, AlertCircle,
   ArrowUpRight, ArrowDownRight, Sparkles, Clock, CreditCard
 } from 'lucide-react';
+import {
+  Area, AreaChart, CartesianGrid, ResponsiveContainer,
+  Tooltip, XAxis, YAxis
+} from 'recharts';
 import './AdminPage.css';
+
+const toLocalDateInput = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const USER_STATUS_META = {
+  0: { label: 'Mới tạo', className: 'created' },
+  1: { label: 'Đã xác thực', className: 'verified' },
+  2: { label: 'Hoạt động', className: 'active' },
+  3: { label: 'Dừng sử dụng', className: 'deactivated' }
+};
+
+const getUserStatusMeta = (status) => {
+  if (typeof status === 'number' || /^\d+$/.test(String(status ?? ''))) {
+    return USER_STATUS_META[Number(status)] || { label: `Không xác định (${status})`, className: 'unknown' };
+  }
+
+  const normalized = String(status ?? '').toUpperCase();
+  const byName = {
+    CREATED: USER_STATUS_META[0],
+    VERIFIED: USER_STATUS_META[1],
+    ACTIVE: USER_STATUS_META[2],
+    DEACTIVATED: USER_STATUS_META[3]
+  };
+  return byName[normalized] || { label: 'Không xác định', className: 'unknown' };
+};
+
+const PACKAGE_META = {
+  FREE: { label: 'Gói Miễn Phí', className: 'free' },
+  PRO: { label: 'Gói Chuyên Nghiệp', className: 'pro' },
+  ULTRA: { label: 'Gói Vô Cực', className: 'ultra' }
+};
+
+const getPackageMeta = (packageCode) => {
+  const normalized = String(packageCode ?? '').toUpperCase();
+  return PACKAGE_META[normalized] || { label: 'Chưa xác định', className: 'unknown' };
+};
+
+const formatLastLogin = (lastLoginAt) => {
+  if (!lastLoginAt) return 'Chưa đăng nhập';
+  const date = new Date(lastLoginAt);
+  if (Number.isNaN(date.getTime())) return 'Không hợp lệ';
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  }).format(date);
+};
+
+const SlideTrendTooltip = ({ active, payload }) => {
+  if (!active || !payload?.length) return null;
+  const point = payload[0].payload;
+  return (
+    <div className="trend-tooltip">
+      <span>{point.displayDate}</span>
+      <strong>{point.slides} slide</strong>
+    </div>
+  );
+};
 
 export default function AdminPage() {
   const { user } = useAuthStore();
@@ -20,17 +85,23 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState('revenue-stats');
   const [loading, setLoading] = useState(false);
 
-  // Date Filter State (default last 30 days)
+  // Mặc định lọc từ đầu tháng hiện tại đến hôm nay.
   const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    return d.toISOString().split('T')[0];
+    const today = new Date();
+    return toLocalDateInput(new Date(today.getFullYear(), today.getMonth(), 1));
   });
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState(() => toLocalDateInput(new Date()));
 
   // Dashboard Data States
   const [revenueData, setRevenueData] = useState(null);
   const [usersDashboardData, setUsersDashboardData] = useState(null);
+  const dailySlides = usersDashboardData?.daily_slides_chart || [];
+  const trendSlides = dailySlides.slice(-10).map(item => ({
+    date: item.date,
+    displayDate: item.date ? item.date.split('-').reverse().slice(0, 2).join('/') : '',
+    slides: Number(item.total_slides) || 0
+  }));
+  const hasTrendData = trendSlides.some(item => item.slides > 0);
 
   // States for management tabs
   const [usersList, setUsersList] = useState([]);
@@ -77,11 +148,12 @@ export default function AdminPage() {
           if (data && data.summary) {
             setRevenueData(data);
           } else {
-            setRevenueData(getMockRevenueData());
+            throw new Error('Dữ liệu dashboard doanh thu không hợp lệ');
           }
         } catch (e) {
-          console.warn('[AdminPage] Gọi API Revenue Dashboard thất bại, chuyển dùng Mock data:', e);
-          setRevenueData(getMockRevenueData());
+          console.error('[AdminPage] Gọi API Revenue Dashboard thất bại:', e);
+          setRevenueData(null);
+          addToast('Không thể tải dữ liệu doanh thu. Vui lòng kiểm tra các service.', 'error');
         }
       } else if (activeTab === 'user-stats') {
         try {
@@ -89,11 +161,12 @@ export default function AdminPage() {
           if (data && data.summary) {
             setUsersDashboardData(data);
           } else {
-            setUsersDashboardData(getMockUsersDashboardData());
+            throw new Error('Dữ liệu dashboard hoạt động không hợp lệ');
           }
         } catch (e) {
-          console.warn('[AdminPage] Gọi API Users Dashboard thất bại, chuyển dùng Mock data:', e);
-          setUsersDashboardData(getMockUsersDashboardData());
+          console.error('[AdminPage] Gọi API Users Dashboard thất bại:', e);
+          setUsersDashboardData(null);
+          addToast('Không thể tải dữ liệu project. Vui lòng kiểm tra document-service.', 'error');
         }
       } else if (activeTab === 'users') {
         const data = await adminService.getUsers(0, 100);
@@ -131,14 +204,17 @@ export default function AdminPage() {
 
   // Quick Preset Date Selectors
   const handleApplyPreset = (days) => {
-    const end = new Date().toISOString().split('T')[0];
+    const today = new Date();
+    const end = toLocalDateInput(today);
     let start;
     if (days === 'year') {
-      start = `${new Date().getFullYear()}-01-01`;
+      start = `${today.getFullYear()}-01-01`;
+    } else if (days === 'month') {
+      start = toLocalDateInput(new Date(today.getFullYear(), today.getMonth(), 1));
     } else {
-      const d = new Date();
-      d.setDate(d.getDate() - days);
-      start = d.toISOString().split('T')[0];
+      const d = new Date(today);
+      d.setDate(d.getDate() - (days - 1));
+      start = toLocalDateInput(d);
     }
     setStartDate(start);
     setEndDate(end);
@@ -259,7 +335,7 @@ export default function AdminPage() {
                     </div>
                     <div className="filter-presets">
                       <button className="preset-btn" onClick={() => handleApplyPreset(7)}>7 ngày</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset(30)}>30 ngày</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>Tháng này</button>
                       <button className="preset-btn" onClick={() => handleApplyPreset('year')}>Năm nay</button>
                       <button className="refresh-btn" onClick={() => loadTabData(startDate, endDate)}>
                         <RefreshCw size={14} />
@@ -270,6 +346,14 @@ export default function AdminPage() {
 
                 {revenueData && (
                   <div className="dashboard-body">
+                    {(revenueData.unclassified_payment_records ?? 0) > 0 && (
+                      <div className="warning-banner unverified payment-data-warning">
+                        <AlertTriangle size={18} />
+                        <div>
+                          <strong>{revenueData.unclassified_payment_records}</strong> giao dịch cũ chưa lưu loại tiền/nhà cung cấp nên không được cộng vào doanh thu để tránh tính sai.
+                        </div>
+                      </div>
+                    )}
                     {/* Summary KPI Cards */}
                     <div className="kpi-grid">
                       <div className="kpi-card glass-panel">
@@ -393,7 +477,7 @@ export default function AdminPage() {
                     </div>
                     <div className="filter-presets">
                       <button className="preset-btn" onClick={() => handleApplyPreset(7)}>7 ngày</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset(30)}>30 ngày</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>Tháng này</button>
                       <button className="preset-btn" onClick={() => handleApplyPreset('year')}>Năm nay</button>
                       <button className="refresh-btn" onClick={() => loadTabData(startDate, endDate)}>
                         <RefreshCw size={14} />
@@ -410,7 +494,7 @@ export default function AdminPage() {
                         <div className="warning-banner inactive">
                           <AlertCircle size={18} />
                           <div>
-                            <strong>{usersDashboardData.user_warnings.inactive_users_30d ?? 0}</strong> người dùng không hoạt động trong 30 ngày qua
+                            <strong>{usersDashboardData.user_warnings.inactive_users_30d ?? 0}</strong> người dùng không tạo slide trong khoảng đã chọn
                           </div>
                         </div>
                         <div className="warning-banner expiring">
@@ -476,21 +560,50 @@ export default function AdminPage() {
                     {/* Charts & Top Users */}
                     <div className="dashboard-grid-2">
                       {/* Daily Slide Generation Chart */}
-                      <div className="panel-card glass-panel">
-                        <h4 className="panel-title">📈 Xu hướng tạo Slide theo ngày (Daily AI Usage)</h4>
-                        <div className="chart-bars-wrap">
-                          {(usersDashboardData.daily_slides_chart || []).slice(-10).map((item, idx) => (
-                            <div key={item.date || idx} className="chart-bar-item">
-                              <div className="bar-track">
-                                <div 
-                                  className="bar-fill" 
-                                  style={{ height: `${Math.min(100, Math.max(15, (item.total_slides || 0) * 8))}%` }}
-                                  title={`${item.total_slides || 0} slide vào ${item.date}`}
-                                />
-                              </div>
-                              <span className="bar-label">{item.date?.slice(5) || `Ngày ${idx+1}`}</span>
-                            </div>
-                          ))}
+                      <div className="panel-card glass-panel trend-panel">
+                        <div className="trend-panel-header">
+                          <h4 className="panel-title">📈 Xu hướng tạo Slide theo ngày</h4>
+                          <span className="trend-range-badge">10 ngày gần nhất</span>
+                        </div>
+                        <div className="trend-chart-container">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={trendSlides} margin={{ top: 12, right: 8, left: -20, bottom: 0 }}>
+                              <defs>
+                                <linearGradient id="slideTrendGradient" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="0%" stopColor="#f72585" stopOpacity={0.5} />
+                                  <stop offset="100%" stopColor="#6c63ff" stopOpacity={0.03} />
+                                </linearGradient>
+                              </defs>
+                              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                              <XAxis
+                                dataKey="displayDate"
+                                axisLine={false}
+                                tickLine={false}
+                                tick={{ fill: 'rgba(255,255,255,0.46)', fontSize: 11 }}
+                                dy={8}
+                              />
+                              <YAxis
+                                allowDecimals={false}
+                                axisLine={false}
+                                tickLine={false}
+                                tick={{ fill: 'rgba(255,255,255,0.38)', fontSize: 11 }}
+                                domain={[0, 'auto']}
+                              />
+                              <Tooltip content={<SlideTrendTooltip />} cursor={{ stroke: 'rgba(247,37,133,0.35)' }} />
+                              <Area
+                                type="monotone"
+                                dataKey="slides"
+                                stroke="#f72585"
+                                strokeWidth={3}
+                                fill="url(#slideTrendGradient)"
+                                activeDot={{ r: 5, fill: '#f72585', stroke: '#fff', strokeWidth: 2 }}
+                                dot={{ r: 3, fill: '#6c63ff', stroke: '#f72585', strokeWidth: 1 }}
+                              />
+                            </AreaChart>
+                          </ResponsiveContainer>
+                          {!hasTrendData && (
+                            <div className="trend-empty-state">Chưa có slide được tạo trong 10 ngày gần nhất</div>
+                          )}
                         </div>
                       </div>
 
@@ -546,24 +659,29 @@ export default function AdminPage() {
                         <th>Email</th>
                         <th>Gói cước</th>
                         <th>Trạng thái</th>
+                        <th>Đăng nhập gần nhất</th>
                         <th>Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {usersList.map(u => (
+                      {usersList.map(u => {
+                        const statusMeta = getUserStatusMeta(u.status);
+                        const packageMeta = getPackageMeta(u.packageCode);
+                        return (
                         <tr key={u.id}>
-                          <td><strong>{u.fullName || u.username || 'N/A'}</strong></td>
+                          <td><strong>{u.profile?.fullName || u.fullName || u.username || 'N/A'}</strong></td>
                           <td>{u.email}</td>
                           <td>
-                            <span className={`role-badge ${u.roles?.some(r => r.name === 'USER_PRO' || r.code === 'USER_PRO') ? 'pro' : 'free'}`}>
-                              {u.roles?.some(r => r.name === 'USER_PRO' || r.code === 'USER_PRO') ? 'Pro User' : 'Free User'}
+                            <span className={`role-badge ${packageMeta.className}`}>
+                              {packageMeta.label}
                             </span>
                           </td>
                           <td>
-                            <span className={`status-dot ${u.status === 'ACTIVE' || u.status === 'active' || u.status === undefined ? 'active' : 'inactive'}`}>
-                              {u.status || 'ACTIVE'}
+                            <span className={`status-dot ${statusMeta.className}`}>
+                              {statusMeta.label}
                             </span>
                           </td>
+                          <td className="last-login-cell">{formatLastLogin(u.lastLoginAt)}</td>
                           <td>
                             <button 
                               className="btn btn-ghost btn-xs danger-hover"
@@ -574,7 +692,8 @@ export default function AdminPage() {
                             </button>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -633,59 +752,6 @@ export default function AdminPage() {
       </div>
     </div>
   );
-}
-
-// ── FAILSAFE MOCK DATA FOR REVENUE DASHBOARD ──
-function getMockRevenueData() {
-  return {
-    summary: {
-      total_revenue_vnd: { current_value: 12450000, previous_value: 9800000, growth: 27.0 },
-      total_revenue_usd: { current_value: 420, previous_value: 350, growth: 20.0 },
-      active_subscriptions: { current_value: 86, previous_value: 65, growth: 32.3 }
-    },
-    package_distribution: [
-      { package_code: 'PRO', count: 48 },
-      { package_code: 'ULTRA', count: 22 },
-      { package_code: 'FREE', count: 16 }
-    ],
-    transaction_status_distribution: [
-      { status: 'SUCCESS', count: 112 },
-      { status: 'PENDING', count: 8 },
-      { status: 'FAILED', count: 3 }
-    ]
-  };
-}
-
-// ── FAILSAFE MOCK DATA FOR USERS DASHBOARD ──
-function getMockUsersDashboardData() {
-  return {
-    summary: {
-      total_users: { current_value: 340, previous_value: 280, growth: 21.4 },
-      slides_generated: { current_value: 1420, previous_value: 1100, growth: 29.1 },
-      average_slides_per_user: { current_value: 4.2, previous_value: 3.9, growth: 7.7 }
-    },
-    user_warnings: {
-      inactive_users_30d: 12,
-      package_expiring_3d: 5,
-      unverified_emails: 3
-    },
-    daily_slides_chart: [
-      { date: '2026-08-01', total_slides: 42 },
-      { date: '2026-08-02', total_slides: 58 },
-      { date: '2026-08-03', total_slides: 65 },
-      { date: '2026-08-04', total_slides: 78 },
-      { date: '2026-08-05', total_slides: 90 },
-      { date: '2026-08-06', total_slides: 84 },
-      { date: '2026-08-07', total_slides: 105 }
-    ],
-    top_active_users: [
-      { email: 'chuthanglsz@gmail.com', package_tier: 'PRO', slides_count: 145, growth: 18.5 },
-      { email: 'userpro@example.com', package_tier: 'ULTRA', slides_count: 112, growth: 12.0 },
-      { email: 'teacher.nguyen@edu.vn', package_tier: 'PRO', slides_count: 98, growth: 25.4 },
-      { email: 'marketer@company.com', package_tier: 'PRO', slides_count: 76, growth: -5.2 },
-      { email: 'student.hieu@hust.edu.vn', package_tier: 'FREE', slides_count: 54, growth: 40.0 }
-    ]
-  };
 }
 
 function getMockUsers() {
