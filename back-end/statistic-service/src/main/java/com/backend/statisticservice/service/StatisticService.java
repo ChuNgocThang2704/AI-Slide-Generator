@@ -27,8 +27,8 @@ public class StatisticService {
     public Map<String, Object> getRevenueDashboard(String startDate, String endDate) {
         log.info("[statistic-service] Đang lấy thống kê Doanh Thu & Giao Dịch từ database...");
 
-        String startStr = toInstantString(startDate, LocalDate.now().minusDays(30));
-        String endStr = toInstantString(endDate, LocalDate.now());
+        String startStr = toInstantString(startDate, LocalDate.now().minusDays(30), false);
+        String endStr = toInstantString(endDate, LocalDate.now(), true);
 
         // Lấy dữ liệu cước & doanh thu từ subscription-service
         Map<String, Object> stats = new HashMap<>();
@@ -37,6 +37,7 @@ public class StatisticService {
             if (res != null && res.getData() != null) stats = res.getData();
         } catch (Exception e) {
             log.error("[statistic-service] Lỗi gọi subscription-service: {}", e.getMessage());
+            throw new IllegalStateException("Không thể lấy dữ liệu doanh thu từ subscription-service", e);
         }
 
         Map<String, Object> activeSubData = getMapValue(stats, "active_subscriptions");
@@ -66,6 +67,7 @@ public class StatisticService {
 
         // 3. transaction_status_distribution (Từ DB thật)
         data.put("transaction_status_distribution", getListMapValue(stats, "transaction_status_distribution"));
+        data.put("unclassified_payment_records", getLongValue(stats, "unclassified_payment_records"));
 
         return data;
     }
@@ -76,9 +78,9 @@ public class StatisticService {
     public Map<String, Object> getUsersDashboard(String startDate, String endDate) {
         log.info("[statistic-service] Đang lấy thống kê Hoạt Động Người Dùng từ database...");
 
-        String startStr = toInstantString(startDate, LocalDate.now().minusDays(30));
-        String endStr = toInstantString(endDate, LocalDate.now());
-        int currentYear = LocalDate.now().getYear();
+        String startStr = toInstantString(startDate, LocalDate.now().minusDays(30), false);
+        String endStr = toInstantString(endDate, LocalDate.now(), true);
+        int currentYear = parseLocalDate(startDate, LocalDate.now().minusDays(30)).getYear();
 
         // 1. Gọi gộp sang document-service lấy số liệu slide, top users và biểu đồ tháng
         Map<String, Object> projectStats = new HashMap<>();
@@ -87,10 +89,12 @@ public class StatisticService {
             if (res != null && res.getData() != null) projectStats = res.getData();
         } catch (Exception e) {
             log.error("[statistic-service] Lỗi gọi document-service: {}", e.getMessage());
+            throw new IllegalStateException("Không thể lấy dữ liệu project từ document-service", e);
         }
 
         Map<String, Long> projectRangeMap = getMapStringLong(projectStats, "range_count");
         long distinctOwners = getLongValue(projectStats, "distinct_owners_count");
+        Map<String, Long> ownerRangeMap = getMapStringLong(projectStats, "owner_range_count");
         List<Object[]> rawMonthlyCounts = getListObjects(projectStats, "monthly_counts");
         Map<String, Map<String, Long>> topUsersStats = getMapStringMapLong(projectStats, "top_users_stats");
 
@@ -142,8 +146,10 @@ public class StatisticService {
         summary.put("total_users", buildGrowthMap(prevUsers, currentUsers));
         summary.put("slides_generated", buildGrowthMap(prevSlides, currentSlides));
 
-        double avgSlidesCurrent = currentUsers > 0 ? currentSlides / currentUsers : 0.0;
-        double avgSlidesPrev = prevUsers > 0 ? prevSlides / prevUsers : 0.0;
+        double currentProjectOwners = ownerRangeMap.getOrDefault("current_value", distinctOwners);
+        double previousProjectOwners = ownerRangeMap.getOrDefault("previous_value", 0L);
+        double avgSlidesCurrent = currentProjectOwners > 0 ? currentSlides / currentProjectOwners : 0.0;
+        double avgSlidesPrev = previousProjectOwners > 0 ? prevSlides / previousProjectOwners : 0.0;
         summary.put("average_slides_per_user", buildGrowthMap(avgSlidesPrev, avgSlidesCurrent));
         data.put("summary", summary);
 
@@ -450,7 +456,7 @@ public class StatisticService {
         return map;
     }
 
-    private String toInstantString(String dateStr, LocalDate defaultVal) {
+    private String toInstantString(String dateStr, LocalDate defaultVal, boolean endExclusive) {
         LocalDate localDate = defaultVal;
         if (dateStr != null && !dateStr.isBlank()) {
             try {
@@ -468,6 +474,9 @@ public class StatisticService {
                     }
                 }
             }
+        }
+        if (endExclusive) {
+            localDate = localDate.plusDays(1);
         }
         return localDate.atStartOfDay(ZoneId.of("UTC")).toInstant().toString();
     }

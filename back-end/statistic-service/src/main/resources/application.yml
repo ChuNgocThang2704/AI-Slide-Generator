@@ -17,6 +17,6 @@ app:
   user-service:
     url: ${USER_SERVICE_URL:http://localhost:8081}
   subscription-service:
-    url: ${SUBSCRIPTION_SERVICE_URL:http://localhost:8084}
+    base-url: ${SUBSCRIPTION_SERVICE_URL:http://localhost:8084}
   document-service:
     url: ${DOCUMENT_SERVICE_URL:http://localhost:8082}

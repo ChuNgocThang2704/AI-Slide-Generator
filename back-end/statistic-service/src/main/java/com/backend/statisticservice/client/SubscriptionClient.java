@@ -12,7 +12,7 @@ import java.util.UUID;
 
 @FeignClient(
         name = "subscription-service",
-        url = "${app.subscription-service.url:http://localhost:8084}",
+        url = "${app.subscription-service.base-url:http://localhost:8084}",
         path = "/api/subscription"
 )
 public interface SubscriptionClient {

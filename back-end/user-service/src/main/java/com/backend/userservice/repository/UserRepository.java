@@ -20,7 +20,7 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
      @Query("SELECT COUNT(u) FROM users u WHERE u.createdAt < :date")
      long countUsersBefore(@Param("date") Instant date);
 
-     @Query("SELECT COUNT(u) FROM users u WHERE u.createdAt >= :startDate AND u.createdAt <= :endDate")
+     @Query("SELECT COUNT(u) FROM users u WHERE u.createdAt >= :startDate AND u.createdAt < :endDate")
      long countUsersBetween(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
      long countByEmailVerifiedFalse();

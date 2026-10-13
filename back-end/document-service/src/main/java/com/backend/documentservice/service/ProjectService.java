@@ -2000,7 +2000,10 @@ public class ProjectService {
     }
 
     public java.util.List<Object[]> getTopActiveUsers(int limit) {
-        return projectRepository.findTopActiveUsers(org.springframework.data.domain.PageRequest.of(0, limit));
+        return projectRepository.findTopActiveUsersBetween(
+                java.time.Instant.EPOCH,
+                java.time.Instant.now().plusSeconds(1),
+                org.springframework.data.domain.PageRequest.of(0, limit));
     }
 
     public java.util.List<Object[]> getProjectsCountByMonth(int year, java.time.Instant startDate, java.time.Instant endDate) {
@@ -2022,7 +2025,10 @@ public class ProjectService {
     public java.util.Map<String, Object> getProjectDashboardStats(java.time.Instant startDate, java.time.Instant endDate, int year, int topUsersLimit) {
         log.info("[document-service] Đang tính toán thống kê dashboard dự án slide tổng hợp...");
 
-        long prevCount = projectRepository.countProjectsBefore(startDate);
+        java.time.Duration rangeDuration = java.time.Duration.between(startDate, endDate);
+        java.time.Instant previousStart = startDate.minus(rangeDuration);
+
+        long prevCount = projectRepository.countProjectsBetween(previousStart, startDate);
         long currentCount = projectRepository.countProjectsBetween(startDate, endDate);
         long totalCount = projectRepository.count();
 
@@ -2031,11 +2037,16 @@ public class ProjectService {
         rangeCountMap.put("current_value", currentCount);
         rangeCountMap.put("total_value", totalCount);
 
-        long distinctOwners = projectRepository.countDistinctOwners();
+        long currentDistinctOwners = projectRepository.countDistinctOwnersBetween(startDate, endDate);
+        long previousDistinctOwners = projectRepository.countDistinctOwnersBetween(previousStart, startDate);
+        java.util.Map<String, Long> ownerRangeCountMap = new java.util.HashMap<>();
+        ownerRangeCountMap.put("previous_value", previousDistinctOwners);
+        ownerRangeCountMap.put("current_value", currentDistinctOwners);
 
         java.util.List<Object[]> monthlyCounts = projectRepository.countProjectsByMonth(year, startDate, endDate);
 
-        java.util.List<Object[]> rawTop = projectRepository.findTopActiveUsers(org.springframework.data.domain.PageRequest.of(0, topUsersLimit));
+        java.util.List<Object[]> rawTop = projectRepository.findTopActiveUsersBetween(
+                startDate, endDate, org.springframework.data.domain.PageRequest.of(0, topUsersLimit));
         java.util.List<UUID> topUserIds = new java.util.ArrayList<>();
         for (Object[] row : rawTop) {
             topUserIds.add((UUID) row[0]);
@@ -2043,7 +2054,7 @@ public class ProjectService {
 
         java.util.Map<String, java.util.Map<String, Long>> topUserStats = new java.util.HashMap<>();
         if (!topUserIds.isEmpty()) {
-            java.util.List<Object[]> prevCountsList = projectRepository.countProjectsBeforeForUsers(topUserIds, startDate);
+            java.util.List<Object[]> prevCountsList = projectRepository.countProjectsBetweenForUsers(topUserIds, previousStart, startDate);
             java.util.List<Object[]> currentCountsList = projectRepository.countProjectsBetweenForUsers(topUserIds, startDate, endDate);
 
             java.util.Map<String, Long> prevCountsMap = new java.util.HashMap<>();
@@ -2069,7 +2080,8 @@ public class ProjectService {
 
         java.util.Map<String, Object> result = new java.util.HashMap<>();
         result.put("range_count", rangeCountMap);
-        result.put("distinct_owners_count", distinctOwners);
+        result.put("distinct_owners_count", currentDistinctOwners);
+        result.put("owner_range_count", ownerRangeCountMap);
         result.put("monthly_counts", monthlyCounts);
         result.put("top_users_stats", topUserStats);
         result.put("daily_counts", dailyCounts);
