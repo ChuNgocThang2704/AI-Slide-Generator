@@ -16,6 +16,7 @@ import com.backend.documentservice.dto.response.PageResponse;
 import com.backend.documentservice.service.ProjectService;
 import com.backend.documentservice.service.SourceDocumentService;
 import com.backend.documentservice.util.Constants;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -102,8 +103,8 @@ public class DocumentController {
     }
 
     @PostMapping("/theme-brief")
-    public ApiResponse<com.fasterxml.jackson.databind.JsonNode> themeBrief(@RequestBody java.util.Map<String, String> body) {
-        return ApiResponse.<com.fasterxml.jackson.databind.JsonNode>builder()
+    public ApiResponse<JsonNode> themeBrief(@RequestBody Map<String, String> body) {
+        return ApiResponse.<JsonNode>builder()
                 .data(projectService.requestThemeBrief(body.get("subject")))
                 .build();
     }

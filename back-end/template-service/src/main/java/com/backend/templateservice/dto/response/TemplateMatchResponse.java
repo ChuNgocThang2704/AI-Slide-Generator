@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,9 +22,9 @@ public class TemplateMatchResponse {
     private String headingFont;
     private String bodyFont;
     @Builder.Default
-    private Map<String, Object> titleStyle = new java.util.LinkedHashMap<>();
+    private Map<String, Object> titleStyle = new LinkedHashMap<>();
     @Builder.Default
-    private Map<String, Object> bodyStyle = new java.util.LinkedHashMap<>();
+    private Map<String, Object> bodyStyle = new LinkedHashMap<>();
     @Builder.Default
     private List<Map<String, Object>> elements = new ArrayList<>();
 }

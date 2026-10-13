@@ -4,9 +4,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Function;
 
 /**
@@ -235,8 +233,8 @@ final class PptxTextStyles {
         return null;
     }
 
-    static java.util.List<Element> children(Element parent) {
-        java.util.List<Element> result = new java.util.ArrayList<>();
+    static List<Element> children(Element parent) {
+        List<Element> result = new ArrayList<>();
         NodeList nodes = parent.getChildNodes();
         for (int index = 0; index < nodes.getLength(); index++) {
             if (nodes.item(index) instanceof Element element) result.add(element);
