@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.Month;
 import java.time.ZoneId;
 import java.util.*;
 
@@ -464,7 +465,7 @@ public class StatisticService {
             } catch (Exception e) {
                 try {
                     String[] parts = dateStr.split("/");
-                    localDate = LocalDate.of(Integer.parseInt(parts[2]), java.time.Month.valueOf(parts[1].toUpperCase()).getValue(), Integer.parseInt(parts[0]));
+                    localDate = LocalDate.of(Integer.parseInt(parts[2]), Month.valueOf(parts[1].toUpperCase()).getValue(), Integer.parseInt(parts[0]));
                 } catch (Exception ex) {
                     try {
                         String[] parts = dateStr.split("/");

@@ -146,7 +146,7 @@ public class AiService {
             if (errorMessage == null || errorMessage.isBlank()) {
                 errorMessage = "AI API error (" + e.getStatusCode() + "): " + responseBody;
             }
-            throw new com.backend.documentservice.exception.AppException(com.backend.documentservice.exception.ErrorCode.AI_API_ERROR, errorMessage);
+            throw new AppException(ErrorCode.AI_API_ERROR, errorMessage);
         } finally {
             if (tempFile != null && tempFile.exists()) {
                 try {
@@ -305,18 +305,18 @@ public class AiService {
                 if ("completed".equalsIgnoreCase(status)) {
                     JsonNode result = statusResponse.path("result");
                     if (result.isMissingNode() || result.isNull() || !result.hasNonNull("deck")) {
-                        throw new com.backend.documentservice.exception.AppException(com.backend.documentservice.exception.ErrorCode.AI_API_ERROR, "Tác vụ AI hoàn thành nhưng không có dữ liệu slide.");
+                        throw new AppException(ErrorCode.AI_API_ERROR, "Tác vụ AI hoàn thành nhưng không có dữ liệu slide.");
                     }
                     return result;
                 }
 
                 if ("error".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status)) {
                     String message = statusResponse.path("result").path("error").asText(statusResponse.toString());
-                    throw new com.backend.documentservice.exception.AppException(com.backend.documentservice.exception.ErrorCode.AI_API_ERROR, message);
+                    throw new AppException(ErrorCode.AI_API_ERROR, message);
                 }
 
                 if ("cancelled".equalsIgnoreCase(status) || "canceled".equalsIgnoreCase(status)) {
-                    throw new com.backend.documentservice.exception.AppException(com.backend.documentservice.exception.ErrorCode.AI_API_ERROR, "Tác vụ tạo slide đã bị hủy.");
+                    throw new AppException(ErrorCode.AI_API_ERROR, "Tác vụ tạo slide đã bị hủy.");
                 }
 
                 Thread.sleep(AI_POLL_INTERVAL.toMillis());

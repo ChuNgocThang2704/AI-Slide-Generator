@@ -4,6 +4,7 @@ import com.backend.templateservice.dto.manifest.TemplateManifest;
 import com.backend.templateservice.dto.request.TemplateMatchRequest;
 import com.backend.templateservice.dto.request.TemplateRequest;
 import com.backend.templateservice.dto.response.PageResponse;
+import com.backend.templateservice.dto.response.TemplateImportResponse;
 import com.backend.templateservice.dto.response.TemplateMatchResponse;
 import com.backend.templateservice.dto.response.TemplateResponse;
 import com.backend.templateservice.entity.Category;
@@ -114,7 +115,7 @@ public class TemplateService {
      * plumbing as `uploadCustomTemplate` applies), the caller just doesn't have to use it that way.
      */
     @Transactional
-    public com.backend.templateservice.dto.response.TemplateImportResponse importSlides(MultipartFile file) {
+    public TemplateImportResponse importSlides(MultipartFile file) {
         String originalFilename = file.getOriginalFilename();
         if (!isPowerPointTemplate(originalFilename)) {
             throw new CustomException(ErrorCode.INVALID_FILE_FORMAT);
@@ -144,7 +145,7 @@ public class TemplateService {
                 }
             });
             rewriteAssetUrls(manifest, saved.getId());
-            return com.backend.templateservice.dto.response.TemplateImportResponse.builder()
+            return TemplateImportResponse.builder()
                     .templateId(saved.getId())
                     .manifest(manifest)
                     .build();

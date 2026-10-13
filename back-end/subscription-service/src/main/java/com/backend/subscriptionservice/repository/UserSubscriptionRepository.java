@@ -6,10 +6,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.List;
+import java.util.*;
 
 @Repository
 public interface UserSubscriptionRepository extends JpaRepository<UserSubscription, UUID> {
@@ -45,39 +45,39 @@ public interface UserSubscriptionRepository extends JpaRepository<UserSubscripti
     long countActiveSubscriptions();
 
     @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'VND'")
-    java.math.BigDecimal sumTotalRevenueVnd();
+    BigDecimal sumTotalRevenueVnd();
 
     @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'USD'")
-    java.math.BigDecimal sumTotalRevenueUsd();
+    BigDecimal sumTotalRevenueUsd();
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1 AND s.createdAt < :date")
-    long countActiveSubscriptionsBefore(@Param("date") java.time.Instant date);
+    long countActiveSubscriptionsBefore(@Param("date") Instant date);
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt < :endDate")
-    long countActiveSubscriptionsBetween(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
+    long countActiveSubscriptionsBetween(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
     @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'VND' AND s.paidAt >= :startDate AND s.paidAt < :endDate")
-    java.math.BigDecimal sumRevenueVndBetween(@Param("startDate") java.time.LocalDateTime startDate, @Param("endDate") java.time.LocalDateTime endDate);
+    BigDecimal sumRevenueVndBetween(@Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
 
     @Query("SELECT SUM(s.paymentAmount) FROM UserSubscription s WHERE s.paymentStatus = 'SUCCESS' AND s.paymentCurrency = 'USD' AND s.paidAt >= :startDate AND s.paidAt < :endDate")
-    java.math.BigDecimal sumRevenueUsdBetween(@Param("startDate") java.time.LocalDateTime startDate, @Param("endDate") java.time.LocalDateTime endDate);
+    BigDecimal sumRevenueUsdBetween(@Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
 
 
     @Query("SELECT s.userId, p.code FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id " +
            "WHERE s.userId IN :userIds AND (s.status = 1 OR (s.status = 3 AND (s.expireDate IS NULL OR s.expireDate > :now)))")
     List<Object[]> findActivePackageCodesByUserIds(
             @Param("userIds") List<UUID> userIds,
-            @Param("now") java.time.LocalDateTime now);
+            @Param("now") LocalDateTime now);
 
     @Query("SELECT p.name, COUNT(s) FROM UserSubscription s JOIN SubscriptionPackage p ON s.packageId = p.id WHERE s.status = 1 AND s.createdAt >= :startDate AND s.createdAt < :endDate GROUP BY p.name")
-    List<Object[]> getPackageDistributionInRange(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
+    List<Object[]> getPackageDistributionInRange(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
     @Query("SELECT s.paymentStatus, COUNT(s) FROM UserSubscription s WHERE s.paymentStatus IS NOT NULL AND s.createdAt >= :startDate AND s.createdAt < :endDate GROUP BY s.paymentStatus")
-    List<Object[]> getTransactionStatusDistributionInRange(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
+    List<Object[]> getTransactionStatusDistributionInRange(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.orderCode IS NOT NULL AND s.paymentStatus IS NULL AND s.createdAt >= :startDate AND s.createdAt < :endDate")
-    long countLegacyUnclassifiedPaymentsInRange(@Param("startDate") java.time.Instant startDate, @Param("endDate") java.time.Instant endDate);
+    long countLegacyUnclassifiedPaymentsInRange(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1 AND s.expireDate >= :now AND s.expireDate <= :future")
-    long countExpiringSubscriptions(@Param("now") java.time.LocalDateTime now, @Param("future") java.time.LocalDateTime future);
+    long countExpiringSubscriptions(@Param("now") LocalDateTime now, @Param("future") LocalDateTime future);
 }
