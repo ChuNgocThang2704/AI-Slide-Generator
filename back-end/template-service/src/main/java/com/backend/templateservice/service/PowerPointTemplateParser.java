@@ -15,15 +15,11 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -339,7 +335,7 @@ public class PowerPointTemplateParser {
                         return copy;
                     })
                     .toList();
-            return java.util.stream.Stream.concat(kept.stream(), tables.stream()).toList();
+            return Stream.concat(kept.stream(), tables.stream()).toList();
         }
 
         TemplateManifest.Element imagePlaceholder = visibleElements.stream()
@@ -642,7 +638,7 @@ public class PowerPointTemplateParser {
                         .reduce("", String::concat)
                         .trim())
                 .filter(text -> !text.isEmpty())
-                .collect(java.util.stream.Collectors.joining(" "));
+                .collect(Collectors.joining(" "));
     }
 
     /** Everything a slide's text inherits from: the deck's styles and the slide's layout and master. */
@@ -1242,7 +1238,7 @@ public class PowerPointTemplateParser {
             TemplateManifest.Element item = decor.get(i);
             if (!fullBleed(item) || !"shape".equals(item.getType()) || item.getFill() == null) continue;
             String fill = item.getFill().trim();
-            java.util.regex.Matcher rgba = java.util.regex.Pattern
+            Matcher rgba = Pattern
                     .compile("rgba\\((\\d+), (\\d+), (\\d+), ([0-9.]+)\\)").matcher(fill);
             if (rgba.matches()) {
                 double alpha = Double.parseDouble(rgba.group(4));
@@ -1270,9 +1266,9 @@ public class PowerPointTemplateParser {
         Map<String, Long> bySize = decor.stream()
                 .filter(item -> "image".equals(item.getType()) && !fullBleed(item)
                         && item.getWidth() * item.getHeight() >= minArea)
-                .collect(java.util.stream.Collectors.groupingBy(
+                .collect(Collectors.groupingBy(
                         item -> Math.round(item.getWidth() / 2) + "x" + Math.round(item.getHeight() / 2),
-                        java.util.stream.Collectors.counting()));
+                        Collectors.counting()));
         return decor.stream().filter(item -> !(
                 "image".equals(item.getType()) && !fullBleed(item) && item.getWidth() * item.getHeight() >= minArea
                         && (bySize.getOrDefault(Math.round(item.getWidth() / 2) + "x" + Math.round(item.getHeight() / 2), 0L) >= 3
@@ -1407,7 +1403,7 @@ public class PowerPointTemplateParser {
 
     private String normalizePartPath(String dir, String target) {
         String joined = target.startsWith("/") ? target.substring(1) : dir + target;
-        java.util.ArrayDeque<String> parts = new java.util.ArrayDeque<>();
+        ArrayDeque<String> parts = new ArrayDeque<>();
         for (String part : joined.split("/")) {
             if (part.isEmpty() || ".".equals(part)) continue;
             if ("..".equals(part)) {

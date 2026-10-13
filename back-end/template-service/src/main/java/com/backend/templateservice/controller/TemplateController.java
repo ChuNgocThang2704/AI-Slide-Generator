@@ -7,11 +7,16 @@ import com.backend.templateservice.dto.response.PageResponse;
 import com.backend.templateservice.dto.response.TemplateResponse;
 import com.backend.templateservice.dto.response.TemplateMatchResponse;
 import com.backend.templateservice.dto.response.TemplateImportResponse;
+import com.backend.templateservice.service.PowerPointTemplateParser;
 import com.backend.templateservice.service.TemplateService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -76,7 +81,7 @@ public class TemplateController {
     }
 
     @PostMapping("/custom/generated")
-    public ApiResponse<TemplateResponse> saveGeneratedTheme(@RequestBody java.util.Map<String, String> body) {
+    public ApiResponse<TemplateResponse> saveGeneratedTheme(@RequestBody Map<String, String> body) {
         return ApiResponse.<TemplateResponse>builder()
                 .data(templateService.saveGeneratedTheme(body.get("name"), body.get("code")))
                 .build();
@@ -90,12 +95,12 @@ public class TemplateController {
     }
 
     @GetMapping("/public/assets/{id}/{name}")
-    public org.springframework.http.ResponseEntity<byte[]> getTemplateAsset(@PathVariable UUID id, @PathVariable String name) {
+    public ResponseEntity<byte[]> getTemplateAsset(@PathVariable UUID id, @PathVariable String name) {
         byte[] data = templateService.getAssetBytes(id, name);
-        if (data == null) return org.springframework.http.ResponseEntity.notFound().build();
-        return org.springframework.http.ResponseEntity.ok()
-                .contentType(org.springframework.http.MediaType.parseMediaType(com.backend.templateservice.service.PowerPointTemplateParser.contentTypeFor(name)))
-                .cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(7)).cachePublic())
+        if (data == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(PowerPointTemplateParser.contentTypeFor(name)))
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic())
                 .body(data);
     }
 
