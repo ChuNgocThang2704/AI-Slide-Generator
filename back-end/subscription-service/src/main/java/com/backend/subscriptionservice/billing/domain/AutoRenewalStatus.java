@@ -5,7 +5,6 @@ package com.backend.subscriptionservice.billing.domain;
  */
 public enum AutoRenewalStatus {
     ACTIVE,
-    PROCESSING,
     PAUSED,
     RETRY_SCHEDULED,
     EXHAUSTED,
