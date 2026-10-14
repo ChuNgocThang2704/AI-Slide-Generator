@@ -1,24 +1,26 @@
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { THEME_OPTIONS, buildGeneratedTheme, parseThemeCode, withThemeSpec } from '../../utils/generatedTheme';
+import { useI18n } from '../../i18n/I18nContext';
 import './ThemeTuner.css';
 
 const HUE_TRACK = `linear-gradient(90deg, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} 78% 52%)`).join(', ')})`;
 const QUICK_HUES = [8, 27, 45, 142, 175, 215, 255, 300, 335];
 
 function Segmented({ label, value, options, onPick, disabled }) {
+  const { tr } = useI18n();
   // More than four choices do not fit one row of the narrow panel (labels wrapped unevenly):
   // they go on two even rows, the last choice filling whatever is left of the second.
   const columns = options.length > 4 ? Math.ceil(options.length / 2) : options.length;
   const spare = options.length > 4 ? columns * 2 - options.length : 0;
   return (
     <div className="tt-field">
-      <span className="tt-label">{label}</span>
+      <span className="tt-label">{tr(label)}</span>
       <div
         className={`tt-seg${options.length > 4 ? ' rows' : ''}`}
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
         role="group"
-        aria-label={label}
+        aria-label={tr(label)}
       >
         {options.map((option, index) => (
           <button
@@ -30,7 +32,7 @@ function Segmented({ label, value, options, onPick, disabled }) {
             disabled={disabled}
             onClick={() => onPick(index)}
           >
-            {option}
+            {tr(option)}
           </button>
         ))}
       </div>
@@ -44,6 +46,7 @@ function Segmented({ label, value, options, onPick, disabled }) {
  * applies on release so dragging does not rebuild the whole deck for every pixel.
  */
 export default function ThemeTuner({ code, disabled, onChange, onReset, onPreviewHue }) {
+  const { tr } = useI18n();
   const spec = parseThemeCode(code);
   // While the slider is dragged the draft shows; after a change it falls back to the code's own hue.
   const [draft, setDraft] = useState(null);
@@ -65,16 +68,16 @@ export default function ThemeTuner({ code, disabled, onChange, onReset, onPrevie
   return (
     <div className="theme-tuner">
       <div className="tt-head">
-        <strong>Tuỳ chỉnh template</strong>
+        <strong>{tr('Tuỳ chỉnh template')}</strong>
         {onReset && (
-          <button type="button" className="tt-reset" onClick={onReset} disabled={disabled} title="Quay về bản đầu tiên của bài này">
-            <RotateCcw size={12} /> Đặt lại
+          <button type="button" className="tt-reset" onClick={onReset} disabled={disabled} title={tr('Quay về bản đầu tiên của bài này')}>
+            <RotateCcw size={12} /> {tr('Đặt lại')}
           </button>
         )}
       </div>
 
       <div className="tt-field">
-        <span className="tt-label">Màu chủ đạo</span>
+        <span className="tt-label">{tr('Màu chủ đạo')}</span>
         <div className="tt-hue-row">
           <span className="tt-swatch" style={{ background: swatch.primary }} />
           <input
@@ -82,7 +85,7 @@ export default function ThemeTuner({ code, disabled, onChange, onReset, onPrevie
             min="0"
             max="359"
             value={hueDraft}
-            aria-label="Màu chủ đạo"
+            aria-label={tr('Màu chủ đạo')}
             className="tt-hue"
             style={{ background: HUE_TRACK }}
             disabled={disabled}
@@ -102,7 +105,7 @@ export default function ThemeTuner({ code, disabled, onChange, onReset, onPrevie
               key={hue}
               type="button"
               className="tt-dot"
-              aria-label={`Màu ${hue}°`}
+              aria-label={tr('Màu {{hue}}°', { hue })}
               title={`${hue}°`}
               disabled={disabled}
               style={{ background: `hsl(${hue} 78% 52%)` }}
@@ -119,7 +122,7 @@ export default function ThemeTuner({ code, disabled, onChange, onReset, onPrevie
       <Segmented label="Trang trí" value={spec.decor} options={THEME_OPTIONS.decor} disabled={disabled} onPick={(index) => change({ decor: index })} />
 
       <div className="tt-field">
-        <span className="tt-label">Kiểu chữ tiêu đề</span>
+        <span className="tt-label">{tr('Kiểu chữ tiêu đề')}</span>
         <div className="tt-fonts">
           {THEME_OPTIONS.font.map((font, index) => (
             <button
