@@ -69,7 +69,7 @@ because its current checkout flow requires user interaction.
 
 ### Commit 4 — API, observability and completion tests
 
-Status: implemented.
+Planned:
 
 - Add authenticated user APIs to enable, pause and cancel auto-renewal.
 - Add invoice and receipt listing/detail APIs.
@@ -77,86 +77,6 @@ Status: implemented.
 - Add admin search and retry endpoints.
 - Add structured billing logs, metrics and integration tests.
 - Complete this document with API examples and operational instructions.
-
-## Billing API
-
-All user endpoints require the existing JWT authentication:
-
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/billing/auto-renewal` | Read the current renewal agreement |
-| `POST` | `/billing/auto-renewal` | Enable or replace renewal payment references |
-| `POST` | `/billing/auto-renewal/pause` | Pause automatic renewal |
-| `DELETE` | `/billing/auto-renewal` | Cancel automatic renewal |
-| `GET` | `/billing/invoices` | List the current user's invoices |
-| `GET` | `/billing/invoices/{id}` | Read one owned invoice |
-| `GET` | `/billing/receipts` | List the current user's receipts |
-| `GET` | `/billing/receipts/{id}` | Read one owned receipt |
-
-Example enable request:
-
-```json
-{
-  "paymentProvider": "STRIPE",
-  "providerCustomerReference": "cus_provider_reference",
-  "paymentMethodReference": "pm_provider_reference",
-  "maxRetryCount": 3
-}
-```
-
-Payment references must come from Stripe's tokenized setup flow. Raw card
-numbers and CVV values must never pass through this API.
-
-Admin endpoints require `ROLE_ADMIN`:
-
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/billing/admin/auto-renewals` | Paginated agreement inspection |
-| `POST` | `/billing/admin/auto-renewals/{id}/retry` | Retry an agreement immediately |
-| `GET` | `/billing/admin/users/{userId}/invoices` | Inspect a user's invoices |
-| `GET` | `/billing/admin/users/{userId}/receipts` | Inspect a user's receipts |
-
-The reconciliation endpoint is intentionally outside the legacy public
-`/internal/**` matcher and requires `ROLE_SERVICE` or `ROLE_ADMIN`:
-
-```text
-POST /billing/internal/payments/reconcile
-```
-
-## Runtime configuration
-
-```env
-BILLING_AUTO_RENEWAL_ENABLED=true
-BILLING_AUTO_RENEWAL_BATCH_SIZE=25
-BILLING_AUTO_RENEWAL_POLL_DELAY_MS=60000
-STRIPE_SECRET_KEY=sk_live_or_test_key
-```
-
-Keep automatic renewal disabled until existing users have valid Stripe customer
-and payment-method references. Enabling the scheduler does not create agreements
-automatically; users must explicitly opt in through the billing API.
-
-## Metrics
-
-When the Actuator metrics endpoint is enabled, the module records:
-
-- `billing.renewal.claimed`
-- `billing.renewal.succeeded{provider=...}`
-- `billing.renewal.failed{provider=...,reason=...}`
-
-Logs use the `[billing-renewal]` prefix and never include payment method tokens
-or Stripe secret keys.
-
-## Deployment checklist
-
-1. Back up the subscription database.
-2. Deploy with automatic renewal disabled.
-3. Confirm Hibernate created the three billing tables and their constraints.
-4. Exercise invoice and receipt reads with an authenticated test account.
-5. Configure a Stripe test customer and reusable payment method.
-6. Enable the scheduler in a non-production environment.
-7. Verify one renewal, its invoice, receipt and subscription expiry.
-8. Enable production scheduling only after reconciliation succeeds.
 
 ## Domain model
 

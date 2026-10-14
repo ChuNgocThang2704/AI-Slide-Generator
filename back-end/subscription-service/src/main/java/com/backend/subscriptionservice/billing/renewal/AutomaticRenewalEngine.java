@@ -27,7 +27,6 @@ public class AutomaticRenewalEngine {
     private final AutomaticRenewalGatewayRouter gatewayRouter;
     private final AutomaticRenewalRetryPolicy retryPolicy;
     private final AutomaticRenewalFinalizationService finalizationService;
-    private final AutomaticRenewalMetrics metrics;
     private final BillingDocumentService billingDocumentService;
     private final UserSubscriptionRepository subscriptionRepository;
     private final SubscriptionPackageRepository packageRepository;
@@ -47,7 +46,6 @@ public class AutomaticRenewalEngine {
         if (agreement == null) {
             return false;
         }
-        metrics.claimed();
 
         BillingInvoiceResponse invoice = null;
         try {
@@ -110,15 +108,12 @@ public class AutomaticRenewalEngine {
                         now,
                         periodEnd
                 );
-                metrics.succeeded(provider);
             } else {
                 fail(agreement, invoice.id(), result, now);
-                metrics.failed(provider, result.failureCode());
             }
             return true;
         } catch (Exception exception) {
             log.error("[billing-renewal] Renewal failed for agreement {}", agreementId, exception);
-            metrics.failed(agreement.getPaymentProvider(), exception.getClass().getSimpleName());
             if (invoice != null) {
                 RenewalChargeResult failure = RenewalChargeResult.failure(
                         "RENEWAL_ENGINE_ERROR",
