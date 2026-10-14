@@ -20,7 +20,11 @@ import java.util.UUID;
         name = "billing_receipts",
         uniqueConstraints = {
                 @UniqueConstraint(name = "uk_billing_receipt_number", columnNames = "receipt_number"),
-                @UniqueConstraint(name = "uk_billing_receipt_invoice", columnNames = "invoice_id")
+                @UniqueConstraint(name = "uk_billing_receipt_invoice", columnNames = "invoice_id"),
+                @UniqueConstraint(
+                        name = "uk_billing_receipt_provider_transaction",
+                        columnNames = "provider_transaction_id"
+                )
         },
         indexes = {
                 @Index(name = "idx_billing_receipt_user", columnList = "user_id,issued_at"),
