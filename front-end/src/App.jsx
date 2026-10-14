@@ -7,6 +7,8 @@ import { subscriptionService } from './services/subscriptionService';
 import Navbar from './components/layout/Navbar';
 import ToastContainer from './components/common/Toast';
 import DialogHost from './components/common/DialogHost';
+import LanguageSwitcher from './components/common/LanguageSwitcher';
+import { useI18n } from './i18n/I18nContext';
 
 import LandingPage from './pages/LandingPage/LandingPage';
 import AuthPage from './pages/AuthPage/AuthPage';
@@ -39,7 +41,7 @@ function PublicOnlyRoute({ children }) {
 function Layout({ children, hideNav }) {
   return (
     <>
-      {!hideNav && <Navbar />}
+      {hideNav ? <LanguageSwitcher floating /> : <Navbar />}
       {children}
       <ToastContainer />
       <DialogHost />
@@ -106,6 +108,7 @@ function GoogleCallback() {
   const navigate = useNavigate();
   const { login } = useAuthStore();
   const { addToast } = useUIStore();
+  const { tr } = useI18n();
   const [error, setError] = React.useState(null);
   const hasRun = React.useRef(false);
 
@@ -117,8 +120,8 @@ function GoogleCallback() {
     
     if (!code) {
       console.warn('GoogleCallback: No code parameter found in URL');
-      setError('Không tìm thấy mã xác thực Google');
-      addToast('Mã xác thực Google không hợp lệ', 'error');
+      setError(tr('Không tìm thấy mã xác thực Google'));
+      addToast(tr('Mã xác thực Google không hợp lệ'), 'error');
       navigate('/login', { replace: true });
       return;
     }
@@ -137,14 +140,14 @@ function GoogleCallback() {
         console.log('GoogleCallback: Backend exchange successful, result:', result);
         
         login(result.user, result.token, result.refreshToken);
-        addToast('Đăng nhập bằng Google thành công! 👋', 'success');
+        addToast(tr('Đăng nhập bằng Google thành công!'), 'success');
         
         console.log('GoogleCallback: Navigating to /dashboard');
         navigate('/dashboard', { replace: true });
       } catch (err) {
         console.error('GoogleCallback: Login process failed. Error detail:', err);
-        setError(err.message || 'Đăng nhập Google thất bại');
-        addToast(err.message || 'Đăng nhập Google thất bại', 'error');
+        setError(err.message || tr('Đăng nhập Google thất bại'));
+        addToast(err.message || tr('Đăng nhập Google thất bại'), 'error');
         navigate('/login', { replace: true });
       }
     };
@@ -165,14 +168,14 @@ function GoogleCallback() {
     }}>
       {error ? (
         <div style={{ textAlign: 'center' }}>
-          <h2 style={{ color: '#ff6584', marginBottom: 16 }}>Đăng nhập thất bại</h2>
+          <h2 style={{ color: '#ff6584', marginBottom: 16 }}>{tr('Đăng nhập thất bại')}</h2>
           <p>{error}</p>
         </div>
       ) : (
         <>
           <div className="spinner" style={{ marginBottom: 20, width: 50, height: 50, borderWidth: 4 }}></div>
-          <h2>Đang xử lý đăng nhập Google...</h2>
-          <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 8 }}>Vui lòng đợi trong giây lát</p>
+          <h2>{tr('Đang xử lý đăng nhập Google...')}</h2>
+          <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 8 }}>{tr('Vui lòng đợi trong giây lát')}</p>
         </>
       )}
     </div>
