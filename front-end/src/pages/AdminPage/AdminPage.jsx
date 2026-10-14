@@ -15,6 +15,7 @@ import {
   Tooltip, XAxis, YAxis
 } from 'recharts';
 import './AdminPage.css';
+import { useI18n } from '../../i18n/I18nContext';
 
 const toLocalDateInput = (date) => {
   const year = date.getFullYear();
@@ -56,11 +57,11 @@ const getPackageMeta = (packageCode) => {
   return PACKAGE_META[normalized] || { label: 'Chưa xác định', className: 'unknown' };
 };
 
-const formatLastLogin = (lastLoginAt) => {
-  if (!lastLoginAt) return 'Chưa đăng nhập';
+const formatLastLogin = (lastLoginAt, locale, tr) => {
+  if (!lastLoginAt) return tr('Chưa đăng nhập');
   const date = new Date(lastLoginAt);
-  if (Number.isNaN(date.getTime())) return 'Không hợp lệ';
-  return new Intl.DateTimeFormat('vi-VN', {
+  if (Number.isNaN(date.getTime())) return tr('Không hợp lệ');
+  return new Intl.DateTimeFormat(locale, {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   }).format(date);
@@ -78,6 +79,7 @@ const SlideTrendTooltip = ({ active, payload }) => {
 };
 
 export default function AdminPage() {
+  const { tr, locale } = useI18n();
   const { user } = useAuthStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
@@ -132,7 +134,7 @@ export default function AdminPage() {
   useEffect(() => {
     const isAdmin = user?.roles?.some(r => r.name === 'ADMIN' || r.code === 'ADMIN' || r.name === 'ROLE_ADMIN') || user?.email === 'admin@aislide.com';
     if (!isAdmin) {
-      addToast('Bạn không có quyền truy cập trang quản trị!', 'error');
+      addToast(tr('Bạn không có quyền truy cập trang quản trị!'), 'error');
       navigate('/dashboard');
     } else {
       loadTabData();
@@ -153,7 +155,7 @@ export default function AdminPage() {
         } catch (e) {
           console.error('[AdminPage] Gọi API Revenue Dashboard thất bại:', e);
           setRevenueData(null);
-          addToast('Không thể tải dữ liệu doanh thu. Vui lòng kiểm tra các service.', 'error');
+          addToast(tr('Không thể tải dữ liệu doanh thu. Vui lòng kiểm tra các service.'), 'error');
         }
       } else if (activeTab === 'user-stats') {
         try {
@@ -166,7 +168,7 @@ export default function AdminPage() {
         } catch (e) {
           console.error('[AdminPage] Gọi API Users Dashboard thất bại:', e);
           setUsersDashboardData(null);
-          addToast('Không thể tải dữ liệu project. Vui lòng kiểm tra document-service.', 'error');
+          addToast(tr('Không thể tải dữ liệu project. Vui lòng kiểm tra document-service.'), 'error');
         }
       } else if (activeTab === 'users') {
         const data = await adminService.getUsers(0, 100);
@@ -222,13 +224,13 @@ export default function AdminPage() {
   };
 
   const handleDeleteUser = async (userId) => {
-    if (!(await confirmDialog({ title: 'Xóa tài khoản', message: 'Bạn có chắc muốn xóa tài khoản này?', confirmLabel: 'Xóa', danger: true }))) return;
+    if (!(await confirmDialog({ title: tr('Xóa tài khoản'), message: tr('Bạn có chắc muốn xóa tài khoản này?'), confirmLabel: tr('Xóa'), danger: true }))) return;
     try {
       await adminService.deleteUser(userId);
       setUsersList(prev => prev.filter(u => u.id !== userId));
-      addToast('Xóa người dùng thành công', 'success');
+      addToast(tr('Xóa người dùng thành công'), 'success');
     } catch (err) {
-      addToast(err.message || 'Xóa người dùng thất bại', 'error');
+      addToast(err.message || tr('Xóa người dùng thất bại'), 'error');
     }
   };
 
@@ -258,44 +260,44 @@ export default function AdminPage() {
         {/* Header */}
         <div className="admin-header" style={{ marginTop: 0, paddingTop: 0, marginBottom: 20 }}>
           <h1 className="admin-title" style={{ marginTop: 0, paddingTop: 0 }}>
-            🛡️ Hệ thống <span className="gradient-text">Quản trị Admin</span>
+            {tr('Hệ thống')} <span className="gradient-text">{tr('Quản trị Admin')}</span>
           </h1>
-          <p className="admin-desc">Báo cáo doanh thu, chỉ số AI Usage, phân tích thành viên và phân quyền hệ thống</p>
+          <p className="admin-desc">{tr('Báo cáo doanh thu, chỉ số AI Usage, phân tích thành viên và phân quyền hệ thống')}</p>
         </div>
 
         <div className="admin-layout">
           {/* Left Sidebar Menu */}
           <div className="admin-sidebar">
-            <div className="sidebar-group-title">BÁO CÁO THỐNG KÊ</div>
+            <div className="sidebar-group-title">{tr('BÁO CÁO THỐNG KÊ')}</div>
             <button 
               className={`admin-menu-btn ${activeTab === 'revenue-stats' ? 'active' : ''}`}
               onClick={() => setActiveTab('revenue-stats')}
             >
               <TrendingUp size={16} />
-              <span>Doanh thu & Giao dịch</span>
+              <span>{tr('Doanh thu & Giao dịch')}</span>
             </button>
             <button 
               className={`admin-menu-btn ${activeTab === 'user-stats' ? 'active' : ''}`}
               onClick={() => setActiveTab('user-stats')}
             >
               <Activity size={16} />
-              <span>Hoạt động & AI Usage</span>
+              <span>{tr('Hoạt động & AI Usage')}</span>
             </button>
 
-            <div className="sidebar-group-title" style={{ marginTop: 16 }}>QUẢN LÝ HỆ THỐNG</div>
+            <div className="sidebar-group-title" style={{ marginTop: 16 }}>{tr('QUẢN LÝ HỆ THỐNG')}</div>
             <button 
               className={`admin-menu-btn ${activeTab === 'users' ? 'active' : ''}`}
               onClick={() => setActiveTab('users')}
             >
               <Users size={16} />
-              <span>Quản lý thành viên</span>
+              <span>{tr('Quản lý thành viên')}</span>
             </button>
             <button 
               className={`admin-menu-btn ${activeTab === 'roles' ? 'active' : ''}`}
               onClick={() => setActiveTab('roles')}
             >
               <ShieldAlert size={16} />
-              <span>Vai trò & Quyền hạn</span>
+              <span>{tr('Vai trò & Quyền hạn')}</span>
             </button>
           </div>
 
@@ -304,7 +306,7 @@ export default function AdminPage() {
             {loading && (
               <div className="admin-loading-overlay">
                 <Loader2 className="spin" size={24} />
-                <span>Đang tải dữ liệu báo cáo...</span>
+                <span>{tr('Đang tải dữ liệu báo cáo...')}</span>
               </div>
             )}
 
@@ -314,8 +316,8 @@ export default function AdminPage() {
                 {/* Header & Date Filter */}
                 <div className="pane-header-with-filter">
                   <div>
-                    <h3>📊 Báo cáo Doanh Thu & Giao Dịch</h3>
-                    <p>Theo dõi doanh thu VNĐ/USD, số gói cước đang hoạt động và trạng thái giao dịch.</p>
+                    <h3>{tr('Báo cáo Doanh Thu & Giao Dịch')}</h3>
+                    <p>{tr('Theo dõi doanh thu VNĐ/USD, số gói cước đang hoạt động và trạng thái giao dịch.')}</p>
                   </div>
                   <div className="date-filter-bar">
                     <div className="date-inputs">
@@ -325,7 +327,7 @@ export default function AdminPage() {
                         onChange={(e) => setStartDate(e.target.value)} 
                         className="date-input"
                       />
-                      <span>đến</span>
+                      <span>{tr('đến')}</span>
                       <input 
                         type="date" 
                         value={endDate} 
@@ -334,9 +336,9 @@ export default function AdminPage() {
                       />
                     </div>
                     <div className="filter-presets">
-                      <button className="preset-btn" onClick={() => handleApplyPreset(7)}>7 ngày</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>Tháng này</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('year')}>Năm nay</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset(7)}>{tr('7 ngày')}</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>{tr('Tháng này')}</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset('year')}>{tr('Năm nay')}</button>
                       <button className="refresh-btn" onClick={() => loadTabData(startDate, endDate)}>
                         <RefreshCw size={14} />
                       </button>
@@ -350,7 +352,7 @@ export default function AdminPage() {
                       <div className="warning-banner unverified payment-data-warning">
                         <AlertTriangle size={18} />
                         <div>
-                          <strong>{revenueData.unclassified_payment_records}</strong> giao dịch cũ chưa lưu loại tiền/nhà cung cấp nên không được cộng vào doanh thu để tránh tính sai.
+                          <strong>{revenueData.unclassified_payment_records}</strong> {tr('giao dịch cũ chưa lưu loại tiền/nhà cung cấp nên không được cộng vào doanh thu để tránh tính sai.')}
                         </div>
                       </div>
                     )}
@@ -361,12 +363,12 @@ export default function AdminPage() {
                           <DollarSign size={20} />
                         </div>
                         <div className="kpi-info">
-                          <span className="kpi-label">Doanh thu VNĐ (PayOS)</span>
+                          <span className="kpi-label">{tr('Doanh thu VNĐ (PayOS)')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{formatCurrency(revenueData.summary?.total_revenue_vnd?.current_value, 'VND')}</span>
                             {renderGrowthBadge(revenueData.summary?.total_revenue_vnd?.growth ?? 0)}
                           </div>
-                          <span className="kpi-subtext">Kỳ trước: {formatCurrency(revenueData.summary?.total_revenue_vnd?.previous_value, 'VND')}</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {formatCurrency(revenueData.summary?.total_revenue_vnd?.previous_value, 'VND')}</span>
                         </div>
                       </div>
 
@@ -380,7 +382,7 @@ export default function AdminPage() {
                             <span className="kpi-value">{formatCurrency(revenueData.summary?.total_revenue_usd?.current_value, 'USD')}</span>
                             {renderGrowthBadge(revenueData.summary?.total_revenue_usd?.growth ?? 0)}
                           </div>
-                          <span className="kpi-subtext">Kỳ trước: {formatCurrency(revenueData.summary?.total_revenue_usd?.previous_value, 'USD')}</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {formatCurrency(revenueData.summary?.total_revenue_usd?.previous_value, 'USD')}</span>
                         </div>
                       </div>
 
@@ -389,12 +391,12 @@ export default function AdminPage() {
                           <Sparkles size={20} />
                         </div>
                         <div className="kpi-info">
-                          <span className="kpi-label">Gói cước đang hoạt động</span>
+                          <span className="kpi-label">{tr('Gói cước đang hoạt động')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{revenueData.summary?.active_subscriptions?.current_value ?? 0}</span>
                             {renderGrowthBadge(revenueData.summary?.active_subscriptions?.growth ?? 0)}
                           </div>
-                          <span className="kpi-subtext">Kỳ trước: {revenueData.summary?.active_subscriptions?.previous_value ?? 0} gói</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {revenueData.summary?.active_subscriptions?.previous_value ?? 0} {tr('gói')}</span>
                         </div>
                       </div>
                     </div>
@@ -402,10 +404,10 @@ export default function AdminPage() {
                     {/* Package & Transaction Distribution */}
                     <div className="dashboard-grid-2">
                       <div className="panel-card glass-panel">
-                        <h4 className="panel-title">📦 Phân bổ Gói dịch vụ (Package Distribution)</h4>
+                        <h4 className="panel-title">{tr('Phân bổ Gói dịch vụ')}</h4>
                         <div className="distribution-list">
                           {(revenueData.package_distribution || []).map((pkg, idx) => {
-                            const name = pkg.package_name || pkg.package_code || 'Gói khác';
+                            const name = pkg.package_name || pkg.package_code || tr('Gói khác');
                             const count = pkg.count ?? pkg.total ?? 0;
                             const percent = pkg.percent ?? Math.min(100, count * 10);
                             const tagClass = name.toLowerCase().includes('pro') ? 'pro' : name.toLowerCase().includes('ultra') ? 'ultra' : 'free';
@@ -413,7 +415,7 @@ export default function AdminPage() {
                               <div key={idx} className="dist-item">
                                 <div className="dist-header">
                                   <span className={`pkg-tag ${tagClass}`}>{name}</span>
-                                  <span className="dist-count">{count} đăng ký ({percent}%)</span>
+                                  <span className="dist-count">{count} {tr('đăng ký')} ({percent}%)</span>
                                 </div>
                                 <div className="progress-bar-wrap">
                                   <div className={`progress-fill ${tagClass}`} style={{ width: `${Math.min(100, percent)}%` }} />
@@ -425,10 +427,10 @@ export default function AdminPage() {
                       </div>
 
                       <div className="panel-card glass-panel">
-                        <h4 className="panel-title">💳 Trạng thái Giao dịch (Transaction Status)</h4>
+                        <h4 className="panel-title">{tr('Trạng thái Giao dịch')}</h4>
                         <div className="tx-status-grid">
                           {(revenueData.transaction_status_distribution || []).map((tx, idx) => {
-                            const name = tx.package_name || tx.status || 'Khác';
+                            const name = tx.package_name || tx.status || tr('Khác');
                             const count = tx.count ?? tx.total ?? 0;
                             const percent = tx.percent ?? 0;
                             const isSuccess = name.toUpperCase().includes('SUCCESS') || name.includes('Thành công');
@@ -438,7 +440,7 @@ export default function AdminPage() {
                               <div key={idx} className={`tx-status-box ${statusClass}`}>
                                 <span className="tx-status-name" style={{ fontSize: '0.7rem', textAlign: 'center' }}>{name}</span>
                                 <span className="tx-status-count">{count}</span>
-                                <span className="tx-status-sub">{percent}% giao dịch</span>
+                                <span className="tx-status-sub">{percent}% {tr('giao dịch')}</span>
                               </div>
                             );
                           })}
@@ -456,8 +458,8 @@ export default function AdminPage() {
                 {/* Header & Date Filter */}
                 <div className="pane-header-with-filter">
                   <div>
-                    <h3>📈 Báo cáo Hoạt Động Người Dùng & AI Usage</h3>
-                    <p>Thống kê số lượng Slide tạo ra, tần suất sử dụng AI và cảnh báo hệ thống.</p>
+                    <h3>{tr('Báo cáo Hoạt Động Người Dùng & AI Usage')}</h3>
+                    <p>{tr('Thống kê số lượng Slide tạo ra, tần suất sử dụng AI và cảnh báo hệ thống.')}</p>
                   </div>
                   <div className="date-filter-bar">
                     <div className="date-inputs">
@@ -467,7 +469,7 @@ export default function AdminPage() {
                         onChange={(e) => setStartDate(e.target.value)} 
                         className="date-input"
                       />
-                      <span>đến</span>
+                      <span>{tr('đến')}</span>
                       <input 
                         type="date" 
                         value={endDate} 
@@ -476,9 +478,9 @@ export default function AdminPage() {
                       />
                     </div>
                     <div className="filter-presets">
-                      <button className="preset-btn" onClick={() => handleApplyPreset(7)}>7 ngày</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>Tháng này</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('year')}>Năm nay</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset(7)}>{tr('7 ngày')}</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>{tr('Tháng này')}</button>
+                      <button className="preset-btn" onClick={() => handleApplyPreset('year')}>{tr('Năm nay')}</button>
                       <button className="refresh-btn" onClick={() => loadTabData(startDate, endDate)}>
                         <RefreshCw size={14} />
                       </button>
@@ -494,19 +496,19 @@ export default function AdminPage() {
                         <div className="warning-banner inactive">
                           <AlertCircle size={18} />
                           <div>
-                            <strong>{usersDashboardData.user_warnings.inactive_users_30d ?? 0}</strong> người dùng không tạo slide trong khoảng đã chọn
+                            <strong>{usersDashboardData.user_warnings.inactive_users_30d ?? 0}</strong> {tr('người dùng không tạo slide trong khoảng đã chọn')}
                           </div>
                         </div>
                         <div className="warning-banner expiring">
                           <Clock size={18} />
                           <div>
-                            <strong>{usersDashboardData.user_warnings.package_expiring_3d ?? 0}</strong> gói cước sắp hết hạn trong 3 ngày tới
+                            <strong>{usersDashboardData.user_warnings.package_expiring_3d ?? 0}</strong> {tr('gói cước sắp hết hạn trong 3 ngày tới')}
                           </div>
                         </div>
                         <div className="warning-banner unverified">
                           <AlertTriangle size={18} />
                           <div>
-                            <strong>{usersDashboardData.user_warnings.unverified_emails ?? 0}</strong> tài khoản chưa xác thực Email OTP
+                            <strong>{usersDashboardData.user_warnings.unverified_emails ?? 0}</strong> {tr('tài khoản chưa xác thực Email OTP')}
                           </div>
                         </div>
                       </div>
@@ -519,12 +521,12 @@ export default function AdminPage() {
                           <Users size={20} />
                         </div>
                         <div className="kpi-info">
-                          <span className="kpi-label">Tổng người dùng mới</span>
+                          <span className="kpi-label">{tr('Tổng người dùng mới')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{usersDashboardData.summary?.total_users?.current_value ?? 0}</span>
                             {renderGrowthBadge(usersDashboardData.summary?.total_users?.growth ?? 0)}
                           </div>
-                          <span className="kpi-subtext">Kỳ trước: {usersDashboardData.summary?.total_users?.previous_value ?? 0} người</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.total_users?.previous_value ?? 0} {tr('người')}</span>
                         </div>
                       </div>
 
@@ -533,12 +535,12 @@ export default function AdminPage() {
                           <Zap size={20} />
                         </div>
                         <div className="kpi-info">
-                          <span className="kpi-label">Tổng Slide AI đã tạo</span>
+                          <span className="kpi-label">{tr('Tổng Slide AI đã tạo')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{usersDashboardData.summary?.slides_generated?.current_value ?? 0}</span>
                             {renderGrowthBadge(usersDashboardData.summary?.slides_generated?.growth ?? 0)}
                           </div>
-                          <span className="kpi-subtext">Kỳ trước: {usersDashboardData.summary?.slides_generated?.previous_value ?? 0} slide</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.slides_generated?.previous_value ?? 0} slide</span>
                         </div>
                       </div>
 
@@ -547,12 +549,12 @@ export default function AdminPage() {
                           <BarChart3 size={20} />
                         </div>
                         <div className="kpi-info">
-                          <span className="kpi-label">Trung bình Slide / Người dùng</span>
+                          <span className="kpi-label">{tr('Trung bình Slide / Người dùng')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{usersDashboardData.summary?.average_slides_per_user?.current_value ?? 0}</span>
                             {renderGrowthBadge(usersDashboardData.summary?.average_slides_per_user?.growth ?? 0)}
                           </div>
-                          <span className="kpi-subtext">Kỳ trước: {usersDashboardData.summary?.average_slides_per_user?.previous_value ?? 0} slide/user</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.average_slides_per_user?.previous_value ?? 0} slide/user</span>
                         </div>
                       </div>
                     </div>
@@ -562,8 +564,8 @@ export default function AdminPage() {
                       {/* Daily Slide Generation Chart */}
                       <div className="panel-card glass-panel trend-panel">
                         <div className="trend-panel-header">
-                          <h4 className="panel-title">📈 Xu hướng tạo Slide theo ngày</h4>
-                          <span className="trend-range-badge">10 ngày gần nhất</span>
+                          <h4 className="panel-title">{tr('Xu hướng tạo Slide theo ngày')}</h4>
+                          <span className="trend-range-badge">{tr('10 ngày gần nhất')}</span>
                         </div>
                         <div className="trend-chart-container">
                           <ResponsiveContainer width="100%" height="100%">
@@ -602,22 +604,22 @@ export default function AdminPage() {
                             </AreaChart>
                           </ResponsiveContainer>
                           {!hasTrendData && (
-                            <div className="trend-empty-state">Chưa có slide được tạo trong 10 ngày gần nhất</div>
+                            <div className="trend-empty-state">{tr('Chưa có slide được tạo trong 10 ngày gần nhất')}</div>
                           )}
                         </div>
                       </div>
 
                       {/* Top Active Users Leaderboard */}
                       <div className="panel-card glass-panel">
-                        <h4 className="panel-title">👑 Top Người Dùng Hoạt Động Năng Nổ Nhất</h4>
+                        <h4 className="panel-title">{tr('Top Người Dùng Hoạt Động Năng Nổ Nhất')}</h4>
                         <div className="table-wrap mini-table">
                           <table className="admin-table">
                             <thead>
                               <tr>
                                 <th>Email</th>
-                                <th>Gói cước</th>
-                                <th>Số Slide</th>
-                                <th>Tăng trưởng</th>
+                                <th>{tr('Gói cước')}</th>
+                                <th>{tr('Số Slide')}</th>
+                                <th>{tr('Tăng trưởng')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -647,20 +649,20 @@ export default function AdminPage() {
             {activeTab === 'users' && (
               <div className="tab-pane">
                 <div className="pane-header">
-                  <h3>👥 Quản lý thành viên hệ thống</h3>
-                  <p>Xem danh sách tài khoản đăng ký, lịch sử đăng nhập cuối và thu hồi/xóa tài khoản.</p>
+                  <h3>{tr('Quản lý thành viên hệ thống')}</h3>
+                  <p>{tr('Xem danh sách tài khoản đăng ký, lịch sử đăng nhập cuối và thu hồi/xóa tài khoản.')}</p>
                 </div>
 
                 <div className="table-wrap">
                   <table className="admin-table">
                     <thead>
                       <tr>
-                        <th>Tên người dùng</th>
+                        <th>{tr('Tên người dùng')}</th>
                         <th>Email</th>
-                        <th>Gói cước</th>
-                        <th>Trạng thái</th>
-                        <th>Đăng nhập gần nhất</th>
-                        <th>Thao tác</th>
+                        <th>{tr('Gói cước')}</th>
+                        <th>{tr('Trạng thái')}</th>
+                        <th>{tr('Đăng nhập gần nhất')}</th>
+                        <th>{tr('Thao tác')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -673,15 +675,15 @@ export default function AdminPage() {
                           <td>{u.email}</td>
                           <td>
                             <span className={`role-badge ${packageMeta.className}`}>
-                              {packageMeta.label}
+                              {tr(packageMeta.label)}
                             </span>
                           </td>
                           <td>
                             <span className={`status-dot ${statusMeta.className}`}>
-                              {statusMeta.label}
+                              {tr(statusMeta.label)}
                             </span>
                           </td>
-                          <td className="last-login-cell">{formatLastLogin(u.lastLoginAt)}</td>
+                          <td className="last-login-cell">{formatLastLogin(u.lastLoginAt, locale, tr)}</td>
                           <td>
                             <button 
                               className="btn btn-ghost btn-xs danger-hover"
@@ -704,20 +706,20 @@ export default function AdminPage() {
             {activeTab === 'roles' && (
               <div className="tab-pane">
                 <div className="pane-header">
-                  <h3>🛡️ Phân quyền chức năng (RBAC)</h3>
-                  <p>Xem và tùy chọn các quyền hạn chi tiết gắn với từng nhóm vai trò thành viên.</p>
+                  <h3>{tr('Phân quyền chức năng (RBAC)')}</h3>
+                  <p>{tr('Xem và tùy chọn các quyền hạn chi tiết gắn với từng nhóm vai trò thành viên.')}</p>
                 </div>
 
                 <div className="rbac-grid">
                   <div className="rbac-section">
-                    <h4>Danh sách Quyền (Permissions)</h4>
+                    <h4>{tr('Danh sách Quyền (Permissions)')}</h4>
                     <div className="rbac-list">
                       {permsList.map(p => (
                         <div key={p.name || p.code} className="rbac-item">
                           <ShieldCheck size={14} className="doc-icon-color" />
                           <div>
                             <strong>{p.name || p.code}</strong>
-                            <span>{p.description || 'Không có mô tả'}</span>
+                            <span>{p.description || tr('Không có mô tả')}</span>
                           </div>
                         </div>
                       ))}
@@ -725,13 +727,13 @@ export default function AdminPage() {
                   </div>
 
                   <div className="rbac-section">
-                    <h4>Vai trò (Roles)</h4>
+                    <h4>{tr('Vai trò (Roles)')}</h4>
                     <div className="rbac-list">
                       {rolesList.map(r => (
                         <div key={r.name || r.code} className="rbac-item card-style">
                           <div>
                             <strong>🔑 {r.name || r.code}</strong>
-                            <span>{r.description || 'Không có mô tả'}</span>
+                            <span>{r.description || tr('Không có mô tả')}</span>
                             <div className="rbac-badge-list">
                               {(r.permissions || []).map(p => (
                                 <span key={p.name || p.code} className="rbac-tag">{p.name || p.code}</span>
