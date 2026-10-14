@@ -1,0 +1,9 @@
+package com.backend.subscriptionservice.billing.renewal;
+
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+@Configuration
+@EnableScheduling
+public class AutomaticRenewalSchedulerConfiguration {
+}
