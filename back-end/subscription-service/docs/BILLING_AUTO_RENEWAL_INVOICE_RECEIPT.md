@@ -31,19 +31,13 @@ until the services from later commits are invoked.
 
 ### Commit 2 — Persistence and document services
 
-Status: implemented.
+Planned:
 
 - Add repositories for agreements, invoices and receipts.
 - Add collision-safe invoice and receipt number generation.
 - Add invoice issue, payment recording and receipt issue services.
 - Add idempotent lookup by provider transaction ID and order code.
 - Add DTOs for invoice and receipt responses.
-
-The document service owns financial-document state transitions. Repeating an
-invoice command with the same order code returns the original invoice when the
-business identity matches. Repeating a payment command with the same provider
-transaction returns the original receipt. Reusing either identifier for a
-different invoice is rejected as a billing conflict.
 
 ### Commit 3 — Automatic-renewal engine
 
