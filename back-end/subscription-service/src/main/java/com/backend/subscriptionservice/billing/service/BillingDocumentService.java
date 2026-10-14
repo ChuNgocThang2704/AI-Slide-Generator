@@ -84,6 +84,14 @@ public class BillingDocumentService {
         return BillingDocumentMapper.toResponse(invoiceRepository.save(invoice));
     }
 
+    @Transactional
+    public BillingInvoiceResponse markUncollectible(UUID invoiceId, String reason) {
+        BillingInvoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new BillingDocumentNotFoundException("Invoice not found"));
+        invoice.markUncollectible(reason);
+        return BillingDocumentMapper.toResponse(invoiceRepository.save(invoice));
+    }
+
     private BillingInvoiceResponse createInvoice(BillingInvoiceIssueCommand command) {
         BillingInvoice invoice = BillingInvoice.builder()
                 .invoiceNumber(nextUniqueInvoiceNumber())

@@ -70,6 +70,9 @@ public class AutoRenewalAgreement extends AbstractAuditingEntity {
     @Column(name = "payment_method_reference", nullable = false, length = 255)
     private String paymentMethodReference;
 
+    @Column(name = "provider_customer_reference", length = 255)
+    private String providerCustomerReference;
+
     @Column(name = "renewal_interval_months", nullable = false)
     @Builder.Default
     private Integer renewalIntervalMonths = 1;
@@ -132,6 +135,7 @@ public class AutoRenewalAgreement extends AbstractAuditingEntity {
 
     public void recordAttempt(Instant now) {
         lastAttemptAt = Objects.requireNonNull(now, "now must not be null");
+        status = AutoRenewalStatus.PROCESSING;
     }
 
     public void recordSuccess(Instant paidAt, Instant followingRenewalAt) {
@@ -153,6 +157,12 @@ public class AutoRenewalAgreement extends AbstractAuditingEntity {
 
         nextRenewalAt = Objects.requireNonNull(retryAt, "retryAt must not be null");
         status = AutoRenewalStatus.RETRY_SCHEDULED;
+    }
+
+    public void recordTerminalFailure(String reason) {
+        retryCount = currentRetryCount() + 1;
+        lastFailureReason = normalizeFailureReason(reason);
+        status = AutoRenewalStatus.EXHAUSTED;
     }
 
     private int currentRetryCount() {

@@ -47,7 +47,7 @@ different invoice is rejected as a billing conflict.
 
 ### Commit 3 — Automatic-renewal engine
 
-Planned:
+Status: implemented.
 
 - Add a payment-provider gateway dedicated to off-session renewal.
 - Add due-agreement polling with row locking.
@@ -55,6 +55,17 @@ Planned:
 - Extend subscription expiry only after confirmed payment.
 - Generate a paid invoice and receipt in the same business operation.
 - Add a scheduler configuration isolated inside the billing module.
+
+The scheduler is disabled by default. Enable it only after Stripe customer and
+payment-method references have been collected and validated:
+
+```text
+BILLING_AUTO_RENEWAL_ENABLED=true
+```
+
+The corresponding Spring property is `billing.auto-renewal.enabled`. Stripe is
+the first off-session provider. PayOS remains unsupported for automatic debit
+because its current checkout flow requires user interaction.
 
 ### Commit 4 — API, observability and completion tests
 
