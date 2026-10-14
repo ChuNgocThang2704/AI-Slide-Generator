@@ -102,7 +102,7 @@
 }
 
 #editor-format-toolbar-host:empty::after {
-  content: 'Chọn văn bản trên slide để định dạng';
+  content: var(--formatbar-empty-label, 'Chọn văn bản trên slide để định dạng');
   color: rgba(255,255,255,0.3);
   font-size: 0.72rem;
 }
@@ -1217,7 +1217,7 @@ body.editor-panel-resizing * { cursor: col-resize !important; }
   .editor2-topbar .btn { white-space:nowrap; }
   #editor-format-toolbar-host { overflow-x:auto; justify-content:flex-start; white-space:nowrap; scrollbar-width:none; }
   #editor-format-toolbar-host:empty { justify-content:center; }
-  #editor-format-toolbar-host:empty::after { content:'Chọn văn bản để định dạng'; white-space:nowrap; }
+  #editor-format-toolbar-host:empty::after { content:var(--formatbar-empty-label, 'Chọn văn bản để định dạng'); white-space:nowrap; }
   .editor2-center { padding:12px 8px; }
   .e2-slide-nav { position:relative; }
   .e2-nav-btn { position:absolute; top:50%; z-index:5; width:30px; height:30px; margin-top:-15px; background:rgba(10,10,20,0.62); backdrop-filter:blur(4px); }
