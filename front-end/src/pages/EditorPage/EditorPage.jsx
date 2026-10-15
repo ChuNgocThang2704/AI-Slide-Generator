@@ -1926,36 +1926,12 @@ export default function EditorPage() {
                 <div style={{ width: 960, height: 540, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
                   <div ref={slideRef} style={{ width: 960, height: 540 }}>
                   {loadingSlides ? (
-                    <div style={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)',
-                      color: '#999',
-                      fontSize: '18px',
-                      fontWeight: 'bold',
-                      flexDirection: 'column',
-                      gap: '15px'
-                    }}>
-                      <div className="spinner" style={{ width: '40px', height: '40px', borderWidth: '3px' }} />
-                      <span style={{ fontSize: '14px', color: '#888', fontWeight: '500' }}>{tr('Đang tải nội dung slide...')}</span>
+                    <div className="e2-slide-state e2-slide-state-loading">
+                      <div className="spinner" />
+                      <span className="e2-slide-state-message">{tr('Đang tải nội dung slide...')}</span>
                     </div>
                   ) : slides.length === 0 ? (
-                    <div style={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)',
-                      color: '#999',
-                      fontSize: '18px',
-                      fontWeight: 'bold',
-                      flexDirection: 'column',
-                      gap: '10px'
-                    }}>
+                    <div className="e2-slide-state e2-slide-state-empty">
                       {generationProgress.active ? (
                         <div className="e2-generation-wait">
                           <Loader2 size={34} className="spin"/>
@@ -1967,7 +1943,7 @@ export default function EditorPage() {
                       ) : (
                         <>
                           <span>{tr('Chưa có slide')}</span>
-                          <span style={{ fontSize: '14px', color: '#666' }}>{tr('Slide sẽ hiển thị khi hoàn tất tạo')}</span>
+                          <span className="e2-slide-state-subtext">{tr('Slide sẽ hiển thị khi hoàn tất tạo')}</span>
                         </>
                       )}
                     </div>
