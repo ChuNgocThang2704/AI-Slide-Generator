@@ -216,7 +216,7 @@ export default function PricingPage() {
         <div className="pricing-header">
           <div className="section-badge">{tr('Bảng giá')}</div>
           <h1>{tr('Chọn gói phù hợp')}<br /><span className="gradient-text">{tr('với bạn')}</span></h1>
-          <p style={{ color: 'rgba(255,255,255,0.5)', maxWidth: 480, margin: '0 auto' }}>
+          <p style={{ color: 'var(--text-secondary)', maxWidth: 480, margin: '0 auto' }}>
             {tr('Bắt đầu miễn phí, nâng cấp bất cứ lúc nào. Không có phí ẩn.')}
           </p>
         </div>
@@ -325,11 +325,11 @@ export default function PricingPage() {
                     return (
                       <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', paddingBottom: 8, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                         <div>
-                          <strong style={{ color: 'white' }}>{tr(actionLabels[h.action] || 'Giao dịch')}</strong>
+                          <strong style={{ color: 'var(--text-primary)' }}>{tr(actionLabels[h.action] || 'Giao dịch')}</strong>
                           {h.newPackageCode && <span style={{ marginLeft: 8, color: '#f72585', fontSize: '0.78rem', background: 'rgba(247,37,133,0.1)', padding: '2px 8px', borderRadius: 4 }}>{h.newPackageCode}</span>}
-                          {h.note && <div style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.75rem', marginTop: 2 }}>{h.note}</div>}
+                          {h.note && <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: 2 }}>{h.note}</div>}
                         </div>
-                        <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: '0.8rem' }}>{new Date(h.createdAt).toLocaleString(locale)}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{new Date(h.createdAt).toLocaleString(locale)}</span>
                       </div>
                     );
                   })}

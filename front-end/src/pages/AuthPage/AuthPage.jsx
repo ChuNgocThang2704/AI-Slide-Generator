@@ -99,7 +99,7 @@ export default function AuthPage({ mode = 'login' }) {
 
           <div className="auth-left-content">
             <h2>{tr('Tạo slide thuyết trình')}<br /><span className="gradient-text">{tr('chuyên nghiệp')}</span><br />{tr('với AI')}</h2>
-            <p style={{ color: 'rgba(255,255,255,0.55)', marginTop: 16, lineHeight: 1.7 }}>
+            <p style={{ color: 'var(--text-secondary)', marginTop: 16, lineHeight: 1.7 }}>
               {tr('Nhập chủ đề, chọn template yêu thích và để AI làm phần còn lại. Slide đẹp trong vài giây.')}
             </p>
 
@@ -144,7 +144,7 @@ export default function AuthPage({ mode = 'login' }) {
 
             <div className="auth-form-header">
               <h3>{isLogin ? tr('Chào mừng trở lại!') : tr('Tạo tài khoản mới')}</h3>
-              <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.875rem', marginTop: 6 }}>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginTop: 6 }}>
                 {isLogin ? tr('Đăng nhập để tiếp tục tạo slide') : tr('Bắt đầu miễn phí, không cần thẻ tín dụng')}
               </p>
             </div>
@@ -254,7 +254,7 @@ export default function AuthPage({ mode = 'login' }) {
 
             {import.meta.env.DEV && (
             <div className="auth-demo" style={{ flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.4)' }}>{tr('Dùng thử nhanh tài khoản:')}</span>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{tr('Dùng thử nhanh tài khoản:')}</span>
               <div style={{ display: 'flex', gap: '16px', marginTop: 4 }}>
                 <button
                   type="button"

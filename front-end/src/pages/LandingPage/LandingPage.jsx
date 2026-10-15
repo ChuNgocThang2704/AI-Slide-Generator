@@ -269,11 +269,11 @@ export default function LandingPage() {
             <div className="footer-brand">
               <div className="navbar-logo" style={{display:'flex',alignItems:'center',gap:10}}>
                 <div className="logo-icon"><Sparkles size={16}/></div>
-                <span style={{fontFamily:'Be Vietnam Pro',fontWeight:800,fontSize:'1.1rem',color:'white'}}>
+                <span style={{fontFamily:'Be Vietnam Pro',fontWeight:800,fontSize:'1.1rem',color:'var(--text-primary)'}}>
                   Lec<span className="gradient-text">Gen</span>
                 </span>
               </div>
-              <p style={{color:'rgba(255,255,255,0.45)',fontSize:'0.875rem',maxWidth:240,marginTop:12}}>
+              <p style={{color:'var(--text-secondary)',fontSize:'0.875rem',maxWidth:240,marginTop:12}}>
                 {tr('Nền tảng tạo slide thuyết trình bằng AI, nhanh chóng và chuyên nghiệp.')}
               </p>
             </div>
