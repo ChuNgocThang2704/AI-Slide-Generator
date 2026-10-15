@@ -7,7 +7,7 @@ import { subscriptionService } from './services/subscriptionService';
 import Navbar from './components/layout/Navbar';
 import ToastContainer from './components/common/Toast';
 import DialogHost from './components/common/DialogHost';
-import LanguageSwitcher from './components/common/LanguageSwitcher';
+import InterfaceSwitchers from './components/common/InterfaceSwitchers';
 import { useI18n } from './i18n/I18nContext';
 
 import LandingPage from './pages/LandingPage/LandingPage';
@@ -41,7 +41,7 @@ function PublicOnlyRoute({ children }) {
 function Layout({ children, hideNav }) {
   return (
     <>
-      {hideNav ? <LanguageSwitcher floating /> : <Navbar />}
+      {hideNav ? <InterfaceSwitchers floating /> : <Navbar />}
       {children}
       <ToastContainer />
       <DialogHost />

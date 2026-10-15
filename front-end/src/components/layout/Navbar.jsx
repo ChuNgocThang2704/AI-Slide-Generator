@@ -5,7 +5,7 @@ import { authService } from '../../services/authService';
 import {
   Sparkles, LayoutDashboard, LogOut, User, CreditCard,
   ChevronDown, Menu, X, FileText, ShieldAlert, Clapperboard } from 'lucide-react';
-import LanguageSwitcher from '../common/LanguageSwitcher';
+import InterfaceSwitchers from '../common/InterfaceSwitchers';
 import { useI18n } from '../../i18n/I18nContext';
 import './Navbar.css';
 
@@ -87,7 +87,7 @@ export default function Navbar() {
 
         {/* Right section */}
         <div className="navbar-actions">
-          <LanguageSwitcher />
+          <InterfaceSwitchers />
           {isAuthenticated ? (
             <div className="user-menu" ref={dropRef}>
               <button className="user-btn" onClick={() => setDropdownOpen(!dropdownOpen)}>
