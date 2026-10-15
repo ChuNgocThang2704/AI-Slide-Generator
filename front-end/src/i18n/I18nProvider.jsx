@@ -21,6 +21,8 @@ const ENGLISH = {
   'Chuyển sang tiếng Anh': 'Switch to English',
   'Chuyển sang tiếng Việt': 'Switch to Vietnamese',
   'Ngôn ngữ': 'Language',
+  'Chuyển sang giao diện sáng': 'Switch to light theme',
+  'Chuyển sang giao diện tối': 'Switch to dark theme',
 
   'Tạo Slide Thuyết Trình': 'Create Professional',
   'Chuyên Nghiệp Với AI': 'Presentations with AI',
