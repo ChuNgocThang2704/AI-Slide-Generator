@@ -444,7 +444,7 @@ export default function GeneratePage() {
                   disabled={loading || uploading}
                 />
                 <label htmlFor="file-upload" className="gen2-upload-label">
-                  <UploadCloud size={32} style={{ color: 'rgba(255,255,255,0.3)', marginBottom: 8 }} />
+                  <UploadCloud size={32} className="gen2-upload-icon" style={{ marginBottom: 8 }} />
                   <span>{tr('Kéo thả tệp tin hoặc nhấp vào đây để tải lên')}</span>
                   <span className="gen2-upload-hint">{tr('Định dạng hỗ trợ: PDF, DOCX (Tối đa 50MB)')}</span>
                 </label>
