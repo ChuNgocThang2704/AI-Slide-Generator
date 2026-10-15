@@ -11,6 +11,7 @@
 }
 
 .dash-title { font-family:'Be Vietnam Pro',sans-serif; font-size: 2rem; font-weight: 800; }
+.dash-subtitle { color: rgba(255,255,255,0.5); margin-top: 6px; }
 
 /* Stats */
 .dash-stats {

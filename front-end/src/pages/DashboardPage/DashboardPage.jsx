@@ -339,7 +339,7 @@ export default function DashboardPage() {
             <h1 className="dash-title">
               {tr('Xin chào,')} <span className="gradient-text">{user?.name}</span>
             </h1>
-            <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
+            <p className="dash-subtitle">
               {tr('Quản lý tất cả bài thuyết trình của bạn tại đây')}
             </p>
           </div>
