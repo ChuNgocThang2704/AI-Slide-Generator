@@ -61,6 +61,22 @@ public class ApplicationInitConfig {
             initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 10);
             initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1); // 1: True
 
+            SubscriptionPackage proYearlyPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.PRO, Constants.BILLING_CYCLE.YEARLY).orElseGet(() ->
+                    packageRepository.save(SubscriptionPackage.builder()
+                            .code(Constants.PACKAGE_CODE.PRO)
+                            .name("Gói Chuyên Nghiệp - Hàng năm")
+                            .description("Tính năng nâng cao, thanh toán theo năm")
+                            .priceVnd(new BigDecimal("1990000"))
+                            .priceUsd(new BigDecimal("100"))
+                            .billingCycle(Constants.BILLING_CYCLE.YEARLY)
+                            .build())
+            );
+            updatePackagePricesIfNull(proYearlyPack, new BigDecimal("1990000"), new BigDecimal("100"));
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 20);
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 15);
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 10);
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1);
+
             // 3. Khởi tạo Gói ULTRA ($20 USD / 499.000 VNĐ)
             SubscriptionPackage ultraPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.ULTRA, Constants.BILLING_CYCLE.MONTHLY).orElseGet(() ->
                     packageRepository.save(SubscriptionPackage.builder()
@@ -78,6 +94,23 @@ public class ApplicationInitConfig {
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 30);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 1);
+
+            SubscriptionPackage ultraYearlyPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.ULTRA, Constants.BILLING_CYCLE.YEARLY).orElseGet(() ->
+                    packageRepository.save(SubscriptionPackage.builder()
+                            .code(Constants.PACKAGE_CODE.ULTRA)
+                            .name("Gói Vô Cực - Hàng năm")
+                            .description("Đầy đủ quyền năng thiết kế slide, thanh toán theo năm")
+                            .priceVnd(new BigDecimal("4990000"))
+                            .priceUsd(new BigDecimal("200"))
+                            .billingCycle(Constants.BILLING_CYCLE.YEARLY)
+                            .build())
+            );
+            updatePackagePricesIfNull(ultraYearlyPack, new BigDecimal("4990000"), new BigDecimal("200"));
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 999999);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 35);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 30);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 1);
 
             log.info("Subscription-service database initialization completed successfully.");
         };
