@@ -10,7 +10,7 @@ import java.util.UUID;
 @Repository
 public interface SubscriptionPackageRepository extends JpaRepository<SubscriptionPackage, UUID> {
 
-    Optional<SubscriptionPackage> findByCode(String code);
+    Optional<SubscriptionPackage> findFirstByCodeOrderByBillingCycleAsc(String code);
 
     Optional<SubscriptionPackage> findByCodeAndBillingCycle(String code, Integer billingCycle);
 

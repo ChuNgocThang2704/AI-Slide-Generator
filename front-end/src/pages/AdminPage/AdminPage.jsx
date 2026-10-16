@@ -652,7 +652,7 @@ export default function AdminPage() {
                 </div>
 
                 <div className="table-wrap">
-                  <table className="admin-table">
+                  <table className="admin-table members-table">
                     <thead>
                       <tr>
                         <th>Tên người dùng</th>

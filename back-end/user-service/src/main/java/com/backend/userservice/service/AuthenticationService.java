@@ -110,6 +110,9 @@ public class AuthenticationService {
                 .email(email)
                 .username(generateUsernameFromEmail(email))
                 .build();
+        userEntity.setProfile(UserProfileEntity.builder()
+                .fullName(createUserRequest.getFullName().trim())
+                .build());
 
         userEntity.setPassword(passwordEncoder.encode(createUserRequest.getPassword()));
 
