@@ -68,7 +68,7 @@ export default function AuthPage({ mode = 'login' }) {
         addToast('Đăng nhập thành công! Chào mừng bạn 👋', 'success');
         navigate('/dashboard');
       } else {
-        await authService.register(form.email, form.password);
+        await authService.register(form.name, form.email, form.password);
         setPendingEmail(form.email);
         addToast('Đăng ký thành công! Vui lòng kiểm tra email để lấy mã xác thực.', 'success');
         navigate('/verify-code');
