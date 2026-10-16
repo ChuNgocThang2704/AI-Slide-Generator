@@ -17,8 +17,6 @@ import lombok.NoArgsConstructor;
 public class CreateUserRequest {
     @NotBlank(message = "FULL_NAME_IS_REQUIRED")
     @Size(max = 100, message = "INVALID_FULL_NAME")
-    @JsonProperty("full_name")
-    @JsonAlias("fullName")
     private String fullName;
 
     @NotBlank(message = "EMAIL_IS_REQUIRED")
