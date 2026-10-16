@@ -59,6 +59,10 @@ export default function AuthPage({ mode = 'login' }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isLogin && form.password.length < 6) {
+      addToast('Mật khẩu phải có ít nhất 6 ký tự.', 'error');
+      return;
+    }
     setLoading(true);
     try {
       let result;
@@ -207,6 +211,7 @@ export default function AuthPage({ mode = 'login' }) {
                     placeholder="Tối thiểu 6 ký tự"
                     value={form.password}
                     onChange={handleChange}
+                    minLength={isLogin ? undefined : 6}
                     required
                   />
                   <button type="button" className="pass-toggle" onClick={() => setShowPass(!showPass)}>
