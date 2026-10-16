@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -21,11 +22,13 @@ public class ApplicationInitConfig {
 
     private final SubscriptionPackageRepository packageRepository;
     private final PackageFeatureRepository featureRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     @Bean
     ApplicationRunner initDatabase() {
         return args -> {
             log.info("Start initializing subscription-service packages and features...");
+            migratePackageBillingCycleConstraint();
 
             // 1. Khởi tạo Gói FREE ($0 USD / 0 VNĐ)
             SubscriptionPackage freePack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.FREE, Constants.BILLING_CYCLE.MONTHLY).orElseGet(() ->
@@ -114,6 +117,35 @@ public class ApplicationInitConfig {
 
             log.info("Subscription-service database initialization completed successfully.");
         };
+    }
+
+    private void migratePackageBillingCycleConstraint() {
+        jdbcTemplate.execute("""
+                DO $$
+                DECLARE existing_constraint RECORD;
+                BEGIN
+                    FOR existing_constraint IN
+                        SELECT constraint_entry.conname
+                        FROM pg_constraint constraint_entry
+                        JOIN pg_class table_entry ON table_entry.oid = constraint_entry.conrelid
+                        JOIN pg_namespace schema_entry ON schema_entry.oid = table_entry.relnamespace
+                        WHERE table_entry.relname = 'subscription_packages'
+                          AND schema_entry.nspname = current_schema()
+                          AND constraint_entry.contype = 'u'
+                          AND pg_get_constraintdef(constraint_entry.oid) = 'UNIQUE (code)'
+                    LOOP
+                        EXECUTE format(
+                            'ALTER TABLE subscription_packages DROP CONSTRAINT %I',
+                            existing_constraint.conname
+                        );
+                    END LOOP;
+                END $$
+                """);
+        jdbcTemplate.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS uk_subscription_packages_code_billing_cycle_idx
+                ON subscription_packages (code, billing_cycle)
+                """);
+        log.info("Subscription package uniqueness now uses code and billing_cycle.");
     }
 
     private void updatePackagePricesIfNull(SubscriptionPackage pack, BigDecimal priceVnd, BigDecimal priceUsd) {
