@@ -503,7 +503,13 @@ export default function DashboardPage() {
               const isCompleted = statusKey === 1 || statusKey === 'DONE' || statusKey === 'COMPLETED';
               const isPreviewLoading = isCompleted && typeof previewSlide === 'undefined';
               return (
-                <div key={pres.id} className="pres-card" onClick={() => handleOpen(pres)}>
+                <div
+                  key={pres.id}
+                  className="pres-card"
+                  onClick={() => handleOpen(pres)}
+                  onMouseEnter={() => setActivePreviewId(pres.id)}
+                  onMouseLeave={() => setActivePreviewId((current) => current === pres.id ? null : current)}
+                >
                   <div className="pres-thumb" style={{
                     background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)'
                   }}>
