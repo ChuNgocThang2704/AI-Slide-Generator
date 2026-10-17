@@ -132,9 +132,29 @@ export default function TemplatesPage() {
         </header>
 
         <div className="templates-toolbar">
-          <div className="templates-count">
-            <strong>{loading ? '—' : templates.length}</strong>
-            <span>{tr('template đã tải lên')}</span>
+          <div className="templates-toolbar-left">
+            <div className="templates-source-switch" role="group" aria-label={tr('Loại template')}>
+              <button
+                type="button"
+                aria-pressed={activeSource === 'builtin'}
+                className={activeSource === 'builtin' ? 'active' : ''}
+                onClick={() => { setActiveSource('builtin'); setSearch(''); }}
+              >
+                {tr('Có sẵn')} <span>{BUILT_IN_TEMPLATES.length}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeSource === 'mine'}
+                className={activeSource === 'mine' ? 'active' : ''}
+                onClick={() => { setActiveSource('mine'); setSearch(''); }}
+              >
+                {tr('Của tôi')} <span>{loading ? '—' : templates.length}</span>
+              </button>
+            </div>
+            <div className="templates-count">
+              <strong>{activeSource === 'builtin' ? filteredTemplates.length : (loading ? '—' : filteredTemplates.length)}</strong>
+              <span>{tr('kết quả')}</span>
+            </div>
           </div>
           <label className="templates-search">
             <Search size={16} aria-hidden="true" />
