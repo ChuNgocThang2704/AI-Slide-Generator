@@ -55,9 +55,34 @@ const projectDisplayName = (project, previewSlide) => {
   return project?.name || coverTitle || 'Bài trình chiếu';
 };
 
-function ProjectSlideThumbnail({ slide, theme }) {
+function ProjectSlideThumbnail({ slides, theme, isActive }) {
   const [scale, setScale] = useState(0.3);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [isSliding, setIsSliding] = useState(false);
   const hostRef = React.useRef(null);
+  const slidingRef = React.useRef(false);
+  const previewCount = Math.min(slides.length, MAX_PREVIEW_SLIDES);
+  const nextSlideIndex = (slideIndex + 1) % previewCount;
+
+  useEffect(() => {
+    if (!isActive || previewCount < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return undefined;
+    }
+
+    const interval = window.setInterval(() => {
+      if (slidingRef.current) return;
+      slidingRef.current = true;
+      setIsSliding(true);
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [isActive, previewCount]);
+
+  const handleSlideTransitionEnd = (event) => {
+    if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
+    setSlideIndex((current) => (current + 1) % previewCount);
+    setIsSliding(false);
+    slidingRef.current = false;
+  };
 
   useEffect(() => {
     if (!hostRef.current) return undefined;
@@ -73,9 +98,31 @@ function ProjectSlideThumbnail({ slide, theme }) {
 
   return (
     <div ref={hostRef} className="pres-real-thumb" aria-hidden="true">
-      <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
-        <ElementCanvas slide={slide} theme={theme || 'soft-blue'} scale={1} readonly />
-      </div>
+      {isActive && previewCount > 1 ? (
+        <div
+          className="pres-real-thumb-track"
+          style={{
+            transform: isSliding ? 'translateX(-50%)' : 'translateX(0)',
+            transition: isSliding ? 'transform 420ms cubic-bezier(0.22, 0.68, 0.22, 1)' : 'none',
+          }}
+          onTransitionEnd={handleSlideTransitionEnd}
+        >
+          <div className="pres-real-thumb-slide">
+            <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
+              <ElementCanvas slide={slides[slideIndex]} theme={theme || 'soft-blue'} scale={1} readonly />
+            </div>
+          </div>
+          <div className="pres-real-thumb-slide">
+            <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
+              <ElementCanvas slide={slides[nextSlideIndex]} theme={theme || 'soft-blue'} scale={1} readonly />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
+          <ElementCanvas slide={slides[slideIndex]} theme={theme || 'soft-blue'} scale={1} readonly />
+        </div>
+      )}
     </div>
   );
 }
@@ -97,6 +144,7 @@ export default function DashboardPage() {
   const [deleting, setDeleting] = useState(null);
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
+  const [activePreviewId, setActivePreviewId] = useState(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
@@ -464,7 +512,11 @@ export default function DashboardPage() {
                         <span />
                       </div>
                     ) : previewSlide ? (
-                      <ProjectSlideThumbnail slide={previewSlide} theme={pres.templateId || 'soft-blue'} />
+                      <ProjectSlideThumbnail
+                        slides={previewSlides}
+                        theme={pres.templateId || 'soft-blue'}
+                        isActive={activePreviewId === pres.id}
+                      />
                     ) : (
                       <>
                         <div className="pres-thumb-deco" style={{ background: '#6c63ff25' }} />
