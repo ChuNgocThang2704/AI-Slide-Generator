@@ -16,6 +16,12 @@
 .templates-upload.is-disabled, .templates-empty-upload.is-disabled { opacity: .7; pointer-events: none; }
 
 .templates-toolbar { justify-content: space-between; gap: 18px; padding: 15px 0; margin-bottom: 20px; border-top: 1px solid var(--app-border); border-bottom: 1px solid var(--app-border); }
+.templates-toolbar-left { min-width: 0; display: flex; align-items: center; gap: 18px; }
+.templates-source-switch { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--app-border); border-radius: 7px; background: color-mix(in srgb, var(--app-text) 3%, var(--app-surface)); }
+.templates-source-switch button { min-height: 31px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--app-text-secondary); border: 0; border-radius: 5px; background: transparent; font: inherit; font-size: .76rem; font-weight: 600; cursor: pointer; }
+.templates-source-switch button:hover { color: var(--app-text); }
+.templates-source-switch button.active { color: var(--app-text); background: var(--app-surface-raised); box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
+.templates-source-switch button span { min-width: 19px; padding: 2px 5px; color: var(--app-text-muted); border-radius: 4px; background: color-mix(in srgb, var(--app-text) 6%, transparent); font-size: .65rem; text-align: center; }
 .templates-count { display: flex; align-items: baseline; gap: 8px; color: var(--app-text-secondary); font-size: .82rem; }
 .templates-count strong { color: var(--app-text); font-size: 1.05rem; }
 .templates-search { width: min(100%, 310px); height: 38px; display: flex; align-items: center; gap: 9px; padding: 0 11px; color: var(--app-text-muted); border: 1px solid var(--app-border-strong); border-radius: 7px; background: var(--app-surface); }
@@ -59,6 +65,9 @@
   .templates-heading h1 { font-size: 1.3rem; }
   .templates-upload { width: 100%; }
   .templates-toolbar { align-items: stretch; flex-direction: column; gap: 12px; }
+  .templates-toolbar-left { justify-content: space-between; gap: 8px; }
+  .templates-source-switch { flex: 1; }
+  .templates-source-switch button { flex: 1; justify-content: center; padding: 0 6px; }
   .templates-search { width: 100%; }
   .templates-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
   .template-card-preview { padding: 20px; }
