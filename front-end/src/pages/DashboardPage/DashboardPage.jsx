@@ -35,6 +35,7 @@ const getStatusBadge = (status, tr) => {
   return mapping[key] || { label: tr('Đang xử lý...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
 };
 const PAGE_SIZE = 12;
+const MAX_PREVIEW_SLIDES = 4;
 
 const looksLikePromptName = (value) => {
   const name = String(value || '').trim();
@@ -217,21 +218,21 @@ export default function DashboardPage() {
     if (!completed.length) return undefined;
 
     const loadPreviews = async () => {
-      // The current endpoint returns the complete deck, so keep concurrent
-      // preview requests bounded and retain only the first rendered slide.
+      // The endpoint returns the complete deck; retain only the first few slides
+      // for lightweight hover previews on the dashboard.
       for (let offset = 0; offset < completed.length && !cancelled; offset += 4) {
         const batch = completed.slice(offset, offset + 4);
         const results = await Promise.allSettled(batch.map(async (project) => {
           const pages = await projectService.getSlidePages(project.id);
-          const firstSlide = formatSlideDeck(pages || [], project.presentationMode)[0];
-          return { id: project.id, slide: firstSlide || null };
+          const slides = formatSlideDeck(pages || [], project.presentationMode).slice(0, MAX_PREVIEW_SLIDES);
+          return { id: project.id, slides };
         }));
         if (cancelled) return;
         setPreviewById((current) => {
           const next = { ...current };
           results.forEach((result, index) => {
             const id = batch[index].id;
-            next[id] = result.status === 'fulfilled' ? (result.value.slide || false) : false;
+            next[id] = result.status === 'fulfilled' && result.value.slides.length ? result.value.slides : false;
           });
           return next;
         });
@@ -447,7 +448,8 @@ export default function DashboardPage() {
             {filtered.map((pres) => {
               const taskProgress = progressById[pres.id];
               const progressPercent = Math.max(0, Math.min(100, Number(taskProgress?.progress) || 0));
-              const previewSlide = previewById[pres.id];
+              const previewSlides = previewById[pres.id];
+              const previewSlide = Array.isArray(previewSlides) ? previewSlides[0] : previewSlides;
               const displayName = projectDisplayName(pres, previewSlide);
               const statusKey = typeof pres.status === 'string' ? pres.status.toUpperCase() : pres.status;
               const isCompleted = statusKey === 1 || statusKey === 'DONE' || statusKey === 'COMPLETED';
