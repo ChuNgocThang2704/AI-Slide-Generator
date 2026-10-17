@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { confirmDialog } from '../../services/dialogService';
 import { templateService } from '../../services/templateService';
+import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
 import { useUIStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
 import { isDarkColor } from '../../utils/templateArt';
@@ -23,6 +24,7 @@ export default function TemplatesPage() {
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [search, setSearch] = useState('');
+  const [activeSource, setActiveSource] = useState('builtin');
 
   const loadTemplates = async () => {
     setLoading(true);
@@ -42,11 +44,12 @@ export default function TemplatesPage() {
     loadTemplates();
   }, []);
 
+  const sourceTemplates = activeSource === 'builtin' ? BUILT_IN_TEMPLATES : templates;
   const filteredTemplates = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    if (!query) return templates;
-    return templates.filter((item) => String(item.name || '').toLocaleLowerCase().includes(query));
-  }, [search, templates]);
+    if (!query) return sourceTemplates;
+    return sourceTemplates.filter((item) => String(item.name || '').toLocaleLowerCase().includes(query));
+  }, [search, sourceTemplates]);
 
   const handleUpload = async (event) => {
     const file = event.target.files?.[0];
@@ -67,6 +70,7 @@ export default function TemplatesPage() {
     try {
       const template = await templateService.uploadCustom(file);
       setTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
+      setActiveSource('mine');
       addToast(tr('Đã tải template lên thành công'), 'success');
     } catch (error) {
       addToast(error.message || tr('Không thể tải template lên'), 'error');
@@ -110,8 +114,8 @@ export default function TemplatesPage() {
           <div className="templates-heading">
             <span className="templates-heading-icon"><PanelsTopLeft size={20} /></span>
             <div>
-              <h1>{tr('Mẫu slide của tôi')}</h1>
-              <p>{tr('Quản lý template PowerPoint và dùng lại khi tạo slide.')}</p>
+              <h1>{tr('Thư viện template')}</h1>
+              <p>{tr('Chọn mẫu có sẵn hoặc quản lý template PowerPoint của bạn.')}</p>
             </div>
           </div>
           <label className={`btn btn-primary templates-upload${uploading ? ' is-disabled' : ''}`}>
