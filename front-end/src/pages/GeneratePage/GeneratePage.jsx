@@ -7,6 +7,7 @@ import { evaluatePromptQuality } from '../../utils/promptQuality';
 import { buildGeneratedTheme, codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
 import { explainGenerationError } from '../../utils/generationErrors';
 import { isDarkColor } from '../../utils/templateArt';
+import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
@@ -241,15 +242,18 @@ export default function GeneratePage() {
     String(doc.fileName || '').toLowerCase().includes(librarySearch.trim().toLowerCase())
   );
 
-  const selectedTemplate = myTemplates.find((template) => template.id === templateId);
+  const selectedTemplate = myTemplates.find((template) => template.id === templateId)
+    || BUILT_IN_TEMPLATES.find((template) => template.id === templateId);
   const autoPreviewTheme = React.useMemo(
     () => buildGeneratedTheme(makeThemeCode(form.prompt || 'LecGen')).theme,
     [form.prompt],
   );
-  const previewBackground = selectedTemplate?.backgroundColor || autoPreviewTheme.bgGrad;
-  const previewAccent = selectedTemplate?.primaryColor || autoPreviewTheme.primary;
-  const previewIsDark = selectedTemplate
-    ? isDarkColor(selectedTemplate.backgroundColor || '#ffffff')
+  const previewBackground = selectedTemplate?.backgroundColor || selectedTemplate?.preview || autoPreviewTheme.bgGrad;
+  const previewAccent = selectedTemplate?.primaryColor || selectedTemplate?.colors?.primary || selectedTemplate?.primary || autoPreviewTheme.primary;
+  const previewIsDark = selectedTemplate?.isLight !== undefined
+    ? !selectedTemplate.isLight
+    : selectedTemplate
+      ? isDarkColor(selectedTemplate.backgroundColor || '#ffffff')
     : !autoPreviewTheme.isLight;
   const previewTextColor = selectedTemplate?.textColor || (previewIsDark ? '#f8fafc' : '#172033');
   const previewTitle = form.prompt.trim() || tr('Tiêu đề bài thuyết trình');
@@ -564,6 +568,17 @@ export default function GeneratePage() {
               <button type="button" className={`gen2-tpl-chip${templateId ? '' : ' selected'}`} onClick={() => setTemplateId(null)} disabled={loading}>
                 {tr('Tự động theo chủ đề')}
               </button>
+              {BUILT_IN_TEMPLATES.find((template) => template.id === templateId) && (
+                <button
+                  type="button"
+                  className="gen2-tpl-chip selected gen2-tpl-selected-built-in"
+                  onClick={() => navigate('/templates')}
+                  title={tr('Chọn template khác')}
+                >
+                  <i style={{ background: selectedTemplate.colors.primary }} />
+                  <span>{selectedTemplate.name}</span>
+                </button>
+              )}
               {myTemplates.map((template) => (
                 <span key={template.id} className={`gen2-tpl-chip${templateId === template.id ? ' selected' : ''}`}>
                   <button type="button" className="gen2-tpl-pick" onClick={() => setTemplateId(template.id)} disabled={loading} title={template.name}>
