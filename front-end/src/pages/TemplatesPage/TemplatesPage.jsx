@@ -212,16 +212,18 @@ export default function TemplatesPage() {
                       >
                         {tr('Dùng template')} <ArrowRight size={15} />
                       </button>
-                      <button
-                        type="button"
-                        className="template-delete-btn"
-                        onClick={() => handleDelete(template)}
-                        disabled={deletingId === template.id}
-                        title={tr('Xóa template')}
-                        aria-label={`${tr('Xóa template')} ${template.name || ''}`}
-                      >
-                        {deletingId === template.id ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
-                      </button>
+                      {!isBuiltIn && (
+                        <button
+                          type="button"
+                          className="template-delete-btn"
+                          onClick={() => handleDelete(template)}
+                          disabled={deletingId === template.id}
+                          title={tr('Xóa template')}
+                          aria-label={`${tr('Xóa template')} ${template.name || ''}`}
+                        >
+                          {deletingId === template.id ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
