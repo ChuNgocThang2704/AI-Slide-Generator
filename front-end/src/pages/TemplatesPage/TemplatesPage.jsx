@@ -181,12 +181,13 @@ export default function TemplatesPage() {
             </button>
           </div>
         ) : filteredTemplates.length ? (
-          <section className="templates-grid" aria-label={tr('Mẫu slide của tôi')}>
+          <section className="templates-grid" aria-label={activeSource === 'builtin' ? tr('Template có sẵn') : tr('Template của tôi')}>
             {filteredTemplates.map((template) => {
-              const background = template.backgroundColor || '#17172b';
-              const dark = /gradient\(/i.test(background) || isDarkColor(background);
-              const primary = template.primaryColor || template.primary || '#7167f8';
-              const textColor = template.textColor || (dark ? '#f8f9ff' : '#172033');
+              const isBuiltIn = activeSource === 'builtin';
+              const background = isBuiltIn ? template.preview : (template.backgroundColor || '#17172b');
+              const dark = isBuiltIn ? !template.isLight : (/gradient\(/i.test(background) || isDarkColor(background));
+              const primary = isBuiltIn ? template.colors.primary : (template.primaryColor || template.primary || '#7167f8');
+              const textColor = isBuiltIn ? (template.isLight ? '#172033' : '#f8f9ff') : (template.textColor || (dark ? '#f8f9ff' : '#172033'));
               return (
                 <article className="template-card" key={template.id}>
                   <div className="template-card-preview" style={{ background, color: textColor, '--template-accent': primary }}>
@@ -201,7 +202,7 @@ export default function TemplatesPage() {
                       <span className="template-card-type">PPTX</span>
                     </div>
                     <div className="template-card-date">
-                      <Clock3 size={13} /> {formatDate(template.createdAt) || tr('Đã lưu trong thư viện')}
+                      <Clock3 size={13} /> {isBuiltIn ? tr('Template có sẵn trong LecGen') : (formatDate(template.createdAt) || tr('Đã lưu trong thư viện'))}
                     </div>
                     <div className="template-card-actions">
                       <button
