@@ -519,6 +519,7 @@ export default function DashboardPage() {
                       </div>
                     ) : previewSlide ? (
                       <ProjectSlideThumbnail
+                        key={`${pres.id}-${activePreviewId === pres.id ? 'active' : 'idle'}`}
                         slides={previewSlides}
                         theme={pres.templateId || 'soft-blue'}
                         isActive={activePreviewId === pres.id}
