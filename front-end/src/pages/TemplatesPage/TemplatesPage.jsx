@@ -168,11 +168,11 @@ export default function TemplatesPage() {
           </label>
         </div>
 
-        {loading ? (
+        {activeSource === 'mine' && loading ? (
           <div className="templates-grid" aria-label={tr('Đang tải template...')}>
             {[0, 1, 2].map((item) => <div className="template-skeleton" key={item} />)}
           </div>
-        ) : loadError ? (
+        ) : activeSource === 'mine' && loadError ? (
           <div className="templates-empty">
             <PanelsTopLeft size={28} />
             <h2>{tr('Không thể tải template')}</h2>
