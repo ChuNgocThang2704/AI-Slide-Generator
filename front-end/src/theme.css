@@ -467,6 +467,8 @@ html[data-theme='light'] .editor2-page :is(.e2-icon-action, .e2-top-link, .e2-na
   color: #45516a;
   border-color: var(--app-border-strong);
 }
+html[data-theme='light'] .editor2-page .e2-home-button { color: #45516a; }
+html[data-theme='light'] .editor2-page .e2-home-button:hover { color: #263149; background: #edf0f6; }
 html[data-theme='light'] .editor2-page :is(.e2-pres-title, .e2-pres-title-input, .e2-panel-header h3, .e2-template-tabs button.active, .e2-layout-field label, .e2-info-label, .e2-info-value, .thumbs-header, .thumbs-header-title) { color: #263149; }
 html[data-theme='light'] .editor2-page :is(.e2-panel-hint, .e2-save-state, .e2-top-meta, .thumb2-num, .e2-template-tabs button, .e2-slide-counter, .thumbs-header-count) { color: #69758c; }
 html[data-theme='light'] .editor2-page :is(.e2-export-menu button, .e2-layout-field select, .e2-layout-field input, .e2-ai-textarea, .e2-notes-textarea) { background-color: #fff; color: #263149; border-color: var(--app-border-strong); }

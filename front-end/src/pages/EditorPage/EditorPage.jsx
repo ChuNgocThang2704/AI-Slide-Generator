@@ -26,7 +26,7 @@ import { recommendTemplateForDeck } from '../../utils/dynamicTemplate';
 import { useI18n } from '../../i18n/I18nContext';
 import { buildGeneratedTheme, codeFromBrief, isGeneratedTheme, makeThemeCode, parseThemeCode, subjectOf } from '../../utils/generatedTheme';
 import {
-  ChevronLeft, ChevronRight, Download, ArrowLeft,
+  ChevronLeft, ChevronRight, Download, House,
   LayoutTemplate, Check, Loader2, Maximize2, Minimize2,
   Info, Palette, Save, Sparkles, X, FileText, Play, Presentation, Cloud, CloudOff,
   Undo2, Redo2, Copy, Trash2, GripVertical, Plus, ZoomIn, ZoomOut, UploadCloud,
@@ -1727,8 +1727,14 @@ export default function EditorPage() {
       {/* ── TOPBAR ── */}
       <div className="editor2-topbar">
         <div className="e2-top-left">
-          <button className="btn btn-ghost btn-sm" onClick={handleBackDashboard}>
-            <ArrowLeft size={15} /> Dashboard
+          <button
+            type="button"
+            className="e2-home-button"
+            onClick={handleBackDashboard}
+            aria-label={tr('Trang chủ')}
+            title={tr('Trang chủ')}
+          >
+            <House size={18} />
           </button>
           <div className="e2-breadcrumb">
             {editingTitle ? (

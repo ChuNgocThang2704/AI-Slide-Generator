@@ -1,4 +1,4 @@
-.sp-page { min-height: calc(100vh - 64px); padding: 40px 0 90px; }
+.sp-page { min-height: 100vh; padding: 40px 0 90px; }
 .sp-container { max-width: 1180px; }
 
 .sp-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 26px; }

@@ -5,6 +5,7 @@ import { authService } from './services/authService';
 import { subscriptionService } from './services/subscriptionService';
 
 import Navbar from './components/layout/Navbar';
+import AppSidebar from './components/layout/AppSidebar';
 import ToastContainer from './components/common/Toast';
 import DialogHost from './components/common/DialogHost';
 import InterfaceSwitchers from './components/common/InterfaceSwitchers';
@@ -20,6 +21,7 @@ import EditorPage from './pages/EditorPage/EditorPage';
 import PresentPage from './pages/PresentPage/PresentPage';
 import PricingPage from './pages/PricingPage/PricingPage';
 import DocumentsPage from './pages/DocumentsPage/DocumentsPage';
+import TemplatesPage from './pages/TemplatesPage/TemplatesPage';
 import ScriptPage from './pages/ScriptPage/ScriptPage';
 import AdminPage from './pages/AdminPage/AdminPage';
 import SettingsPage from './pages/SettingsPage/SettingsPage';
@@ -38,11 +40,23 @@ function PublicOnlyRoute({ children }) {
   return !isAuthenticated ? children : <Navigate to="/dashboard" replace />;
 }
 
-function Layout({ children, hideNav }) {
+function Layout({ children, hideNav, hideSwitchers = false, sidebar = false }) {
+  const { isAuthenticated } = useAuthStore();
+  const showSidebar = sidebar === true || (sidebar === 'authenticated' && isAuthenticated);
+
   return (
     <>
-      {hideNav ? <InterfaceSwitchers floating /> : <Navbar />}
-      {children}
+      {showSidebar ? (
+        <div className="app-shell">
+          <AppSidebar />
+          <div className="app-shell-content">{children}</div>
+        </div>
+      ) : (
+        <>
+          {hideNav ? (!hideSwitchers && <InterfaceSwitchers floating />) : <Navbar />}
+          {children}
+        </>
+      )}
       <ToastContainer />
       <DialogHost />
     </>
@@ -193,7 +207,7 @@ export default function App() {
           <Route path="/__layout-lab" element={<React.Suspense fallback={null}><LayoutLab /></React.Suspense>} />
         )}
         <Route path="/" element={<Layout><LandingPage /></Layout>} />
-        <Route path="/pricing" element={<Layout><PricingPage /></Layout>} />
+        <Route path="/pricing" element={<Layout sidebar="authenticated"><PricingPage /></Layout>} />
         <Route path="/success" element={<PrivateRoute><Layout><PaymentResultPage /></Layout></PrivateRoute>} />
         <Route path="/cancel" element={<PrivateRoute><Layout><PaymentResultPage cancelled /></Layout></PrivateRoute>} />
 
@@ -223,17 +237,17 @@ export default function App() {
         {/* Private */}
         <Route path="/dashboard" element={
           <PrivateRoute>
-            <Layout><DashboardPage /></Layout>
+            <Layout sidebar><DashboardPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/generate" element={
           <PrivateRoute>
-            <Layout><GeneratePage /></Layout>
+            <Layout sidebar><GeneratePage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/editor/:id" element={
           <PrivateRoute>
-            <Layout><EditorPage /></Layout>
+            <Layout hideNav hideSwitchers><EditorPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/present/:id" element={
@@ -241,22 +255,27 @@ export default function App() {
         } />
         <Route path="/script" element={
           <PrivateRoute>
-            <Layout><ScriptPage /></Layout>
+            <Layout sidebar><ScriptPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/documents" element={
           <PrivateRoute>
-            <Layout><DocumentsPage /></Layout>
+            <Layout sidebar><DocumentsPage /></Layout>
+          </PrivateRoute>
+        } />
+        <Route path="/templates" element={
+          <PrivateRoute>
+            <Layout sidebar><TemplatesPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/settings" element={
           <PrivateRoute>
-            <Layout><SettingsPage /></Layout>
+            <Layout sidebar><SettingsPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/admin" element={
           <PrivateRoute>
-            <Layout><AdminPage /></Layout>
+            <Layout sidebar><AdminPage /></Layout>
           </PrivateRoute>
         } />
 

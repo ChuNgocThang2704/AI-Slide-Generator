@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import { projectService, documentService } from '../../services/documentService';
 import { templateService } from '../../services/templateService';
 import { evaluatePromptQuality } from '../../utils/promptQuality';
-import { codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
+import { buildGeneratedTheme, codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
 import { explainGenerationError } from '../../utils/generationErrors';
+import { isDarkColor } from '../../utils/templateArt';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
   LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
+  Clock3, Presentation, ArrowUpRight,
 } from 'lucide-react';
 import './GeneratePage.css';
 
@@ -37,7 +39,7 @@ export default function GeneratePage() {
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const location = useLocation();
-  const { tr } = useI18n();
+  const { tr, locale } = useI18n();
 
   const [loading, setLoading] = useState(false);
   const [file, setFile] = useState(null);
@@ -51,6 +53,8 @@ export default function GeneratePage() {
   const [myTemplates, setMyTemplates] = useState([]);
   const [templateId, setTemplateId] = useState(null);
   const [templateUploading, setTemplateUploading] = useState(false);
+  const [recentProjects, setRecentProjects] = useState([]);
+  const [recentLoading, setRecentLoading] = useState(true);
   const [fastMode, setFastMode] = useState(false);
   const [form, setForm] = useState({
     prompt: '',
@@ -61,6 +65,24 @@ export default function GeneratePage() {
     templateService.getAll()
       .then((items) => { if (!cancelled) setMyTemplates(items.filter((item) => item.sourceType === 'CUSTOM_PPTX')); })
       .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    projectService.getAll(0, 3, '')
+      .then((data) => {
+        if (!cancelled) {
+          const items = Array.isArray(data) ? data : (data?.items || data?.content || []);
+          setRecentProjects(items.slice(0, 3));
+        }
+      })
+      .catch((error) => {
+        console.warn('Cannot load recent presentations:', error);
+      })
+      .finally(() => {
+        if (!cancelled) setRecentLoading(false);
+      });
     return () => { cancelled = true; };
   }, []);
 
@@ -121,14 +143,15 @@ export default function GeneratePage() {
   }, [pollingIntervalId]);
 
   React.useEffect(() => {
-    if (location.state?.preSelectedFile) {
-      const { id, fileName, fileSize, fileUrl } = location.state.preSelectedFile;
+    const { preSelectedFile, preSelectedTemplateId } = location.state || {};
+    if (preSelectedTemplateId) setTemplateId(preSelectedTemplateId);
+    if (preSelectedFile) {
+      const { id, fileName, fileSize, fileUrl } = preSelectedFile;
       setFile({ name: fileName, size: fileSize });
       setUploadedFileData({ sourceDocId: id, fileName, fileSize, fileUrl });
       addToast(`Đã chọn tài liệu: ${fileName}`, 'success');
-      // Xóa state trong history để tránh lặp lại khi refresh trang
-      window.history.replaceState({}, document.title);
     }
+    if (preSelectedFile || preSelectedTemplateId) window.history.replaceState({}, document.title);
   }, [location.state]);
 
   const handleFileChange = async (e) => {
@@ -217,6 +240,26 @@ export default function GeneratePage() {
   const visibleLibraryDocuments = libraryDocuments.filter((doc) =>
     String(doc.fileName || '').toLowerCase().includes(librarySearch.trim().toLowerCase())
   );
+
+  const selectedTemplate = myTemplates.find((template) => template.id === templateId);
+  const autoPreviewTheme = React.useMemo(
+    () => buildGeneratedTheme(makeThemeCode(form.prompt || 'LecGen')).theme,
+    [form.prompt],
+  );
+  const previewBackground = selectedTemplate?.backgroundColor || autoPreviewTheme.bgGrad;
+  const previewAccent = selectedTemplate?.primaryColor || autoPreviewTheme.primary;
+  const previewIsDark = selectedTemplate
+    ? isDarkColor(selectedTemplate.backgroundColor || '#ffffff')
+    : !autoPreviewTheme.isLight;
+  const previewTextColor = selectedTemplate?.textColor || (previewIsDark ? '#f8fafc' : '#172033');
+  const previewTitle = form.prompt.trim() || tr('Tiêu đề bài thuyết trình');
+
+  const formatRecentDate = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(date);
+  };
 
   // Lấy câu thông báo tương ứng với % tiến độ
   const getProgressMessage = (pct, aiStatus) => {
@@ -353,15 +396,61 @@ export default function GeneratePage() {
   return (
     <div className="gen2-page page-enter">
       <div className="gen2-bg" />
-      <div className="gen2-container">
-        <div className="gen2-header">
-          <h1 className="gen2-title">
-            <Sparkles size={26} style={{ color: '#a89fff' }} /> {tr('Tạo slide với AI')}
-          </h1>
-          <p className="gen2-desc">{tr('Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn')}</p>
-        </div>
+      <div className="gen2-workspace">
+        <aside className="gen2-context-panel gen2-recent-panel" aria-labelledby="gen-recent-title">
+          <div className="gen2-context-heading">
+            <div className="gen2-context-title-wrap">
+              <Clock3 size={17} />
+              <h2 id="gen-recent-title">{tr('Bài trình chiếu gần đây')}</h2>
+            </div>
+            <Link to="/dashboard" className="gen2-context-link" title={tr('Xem dashboard')} aria-label={tr('Xem dashboard')}>
+              <ArrowUpRight size={16} />
+            </Link>
+          </div>
 
-        <div className="gen2-form-card">
+          {recentLoading ? (
+            <div className="gen2-recent-list" aria-label={tr('Đang tải projects...')}>
+              {[0, 1, 2].map((item) => <div className="gen2-recent-skeleton" key={item} />)}
+            </div>
+          ) : recentProjects.length ? (
+            <div className="gen2-recent-list">
+              {recentProjects.map((project) => (
+                <Link
+                  to={`/editor/${project.id}`}
+                  className="gen2-recent-item"
+                  key={project.id}
+                  title={project.name || project.title}
+                >
+                  <span className="gen2-recent-icon"><Presentation size={16} /></span>
+                  <span className="gen2-recent-copy">
+                    <strong>{project.name || project.title || tr('Bài thuyết trình')}</strong>
+                    <small>{formatRecentDate(project.createdAt) || tr('Vừa tạo')}</small>
+                  </span>
+                  <ChevronRight size={15} className="gen2-recent-arrow" />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="gen2-recent-empty">
+              <Presentation size={20} />
+              <span>{tr('Chưa có bài gần đây')}</span>
+            </div>
+          )}
+
+          <Link to="/dashboard" className="gen2-recent-all">
+            {tr('Xem tất cả bài trình chiếu')} <ChevronRight size={14} />
+          </Link>
+        </aside>
+
+        <main className="gen2-main-column">
+          <div className="gen2-header">
+            <h1 className="gen2-title">
+              <Sparkles size={26} style={{ color: '#a89fff' }} /> {tr('Tạo slide với AI')}
+            </h1>
+            <p className="gen2-desc">{tr('Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn')}</p>
+          </div>
+
+          <div className="gen2-form-card">
           {/* Prompt */}
           <div className="gen2-field">
             <label className="gen2-label"><PenLine size={15} /> {tr('Chủ đề thuyết trình')}</label>
@@ -518,7 +607,60 @@ export default function GeneratePage() {
               </>
             )}
           </button>
-        </div>
+          </div>
+        </main>
+
+        <aside className="gen2-context-panel gen2-preview-panel" aria-labelledby="gen-preview-title">
+          <div className="gen2-context-heading">
+            <div className="gen2-context-title-wrap">
+              <Palette size={17} />
+              <h2 id="gen-preview-title">{tr('Xem trước')}</h2>
+            </div>
+          </div>
+
+          <div className="gen2-cover-preview-wrap">
+            <div
+              className={`gen2-cover-preview${previewIsDark ? ' is-dark' : ''}`}
+              style={{
+                background: previewBackground,
+                color: previewTextColor,
+                '--preview-accent': previewAccent,
+              }}
+              aria-label={tr('Phác thảo bìa')}
+            >
+              <span className="gen2-cover-brand">LECGEN <i /></span>
+              <h3>{previewTitle}</h3>
+              <span className="gen2-cover-subtitle" />
+              <span className="gen2-cover-rule" />
+            </div>
+            <div className="gen2-cover-caption">
+              <strong>{selectedTemplate?.name || tr('Tự động theo chủ đề')}</strong>
+              <span>{tr('Phác thảo bìa')}</span>
+            </div>
+          </div>
+
+          <p className="gen2-preview-note">{tr('Minh họa màu sắc và tiêu đề; bố cục chi tiết được AI tạo sau.')}</p>
+
+          <div className="gen2-setup-summary">
+            <h3>{tr('Thiết lập hiện tại')}</h3>
+            <div className="gen2-summary-row">
+              <span>{tr('Tài liệu nguồn')}</span>
+              <strong title={uploadedFileData?.fileName || undefined}>
+                {uploadedFileData?.fileName || tr('Chưa chọn')}
+              </strong>
+            </div>
+            <div className="gen2-summary-row">
+              <span>{tr('Template')}</span>
+              <strong title={selectedTemplate?.name || undefined}>
+                {selectedTemplate?.name || tr('Tự động theo chủ đề')}
+              </strong>
+            </div>
+            <div className="gen2-summary-row">
+              <span>{tr('Chế độ tạo')}</span>
+              <strong>{fastMode ? tr('Bản nháp nhanh') : tr('Đầy đủ')}</strong>
+            </div>
+          </div>
+        </aside>
       </div>
 
       {/* Progress Loading Glassmorphism Modal */}

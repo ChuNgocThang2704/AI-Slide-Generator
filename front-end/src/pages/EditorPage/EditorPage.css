@@ -1,6 +1,6 @@
 /* EditorPage.css – redesigned with template panel */
 .editor2-page {
-  height: calc(100vh - 64px);
+  height: 100vh;
   display: flex; flex-direction: column;
   overflow: hidden;
   position: relative;
@@ -8,7 +8,7 @@
 
 .editor2-page.fullscreen { position:fixed; inset:0; z-index:500; height:100vh; }
 
-.editor-loading { display:flex; align-items:center; justify-content:center; height:80vh; }
+.editor-loading { display:flex; align-items:center; justify-content:center; height:100vh; }
 
 /* ── TOPBAR ── */
 .editor2-topbar {
@@ -20,6 +20,21 @@
 }
 
 .e2-top-left  { display:flex; align-items:center; gap:12px; min-width:0; }
+.e2-home-button {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255,255,255,.78);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.e2-home-button:hover { color: #fff; background: rgba(255,255,255,.09); }
+.e2-home-button:focus-visible { outline: 2px solid #a89fff; outline-offset: 2px; }
 .e2-top-right { display:flex; align-items:center; gap:10px; flex-shrink:0; }
 .e2-top-right { position:relative; }
 .e2-export-menu {
