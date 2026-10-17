@@ -45,6 +45,6 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
     @Query("SELECT p.ownerId, COUNT(p) FROM Project p WHERE p.ownerId IN :userIds AND p.createdAt >= :startDate AND p.createdAt < :endDate GROUP BY p.ownerId")
     List<Object[]> countProjectsBetweenForUsers(@Param("userIds") List<UUID> userIds, @Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
-    @Query(value = "SELECT CAST(created_at AS DATE) as d, COUNT(id) FROM projects WHERE created_at >= :startDate AND created_at < :endDate GROUP BY d ORDER BY d ASC", nativeQuery = true)
+    @Query(value = "SELECT CAST(created_at AS DATE) as d, COUNT(id) FROM projects WHERE is_active = true AND created_at >= :startDate AND created_at < :endDate GROUP BY d ORDER BY d ASC", nativeQuery = true)
     List<Object[]> countProjectsByDay(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 }
