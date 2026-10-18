@@ -64,7 +64,7 @@ function Layout({ children, hideNav, hideSwitchers = false, sidebar = false }) {
 }
 
 function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
 
   React.useEffect(() => {
     if ('scrollRestoration' in window.history) {
@@ -72,7 +72,17 @@ function ScrollToTop() {
     }
   }, []);
 
+  // A link such as "/#features" lands on that section instead of the top of the page.
+  React.useEffect(() => {
+    if (!hash) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname, hash]);
+
   React.useLayoutEffect(() => {
+    if (hash) return undefined;
     const root = document.documentElement;
     const previousBehavior = root.style.scrollBehavior;
     root.style.scrollBehavior = 'auto';
@@ -86,7 +96,7 @@ function ScrollToTop() {
       window.cancelAnimationFrame(frame);
       root.style.scrollBehavior = previousBehavior;
     };
-  }, [pathname]);
+  }, [pathname, hash]);
 
   return null;
 }

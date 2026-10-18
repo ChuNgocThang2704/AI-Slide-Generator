@@ -5,6 +5,8 @@ import { useAuthStore, useUIStore } from '../../store';
 import { Check, Sparkles, Zap, Crown, Loader2 } from 'lucide-react';
 import { subscriptionService } from '../../services/subscriptionService';
 import { useI18n } from '../../i18n/I18nContext';
+import { useTheme } from '../../theme/ThemeContext';
+import { readableInk } from '../../theme/ink';
 import './PricingPage.css';
 
 const PLANS = [
@@ -76,6 +78,8 @@ export default function PricingPage() {
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const { tr, locale, language } = useI18n();
+  const { theme } = useTheme();
+  const ink = (color) => readableInk(color, theme);
 
   const [loadingPlan, setLoadingPlan] = useState(null);
   const [subDetail, setSubDetail] = useState(null);
@@ -238,7 +242,7 @@ export default function PricingPage() {
               <div className="csc-body">
                 <div className="csc-info-item">
                   <span className="csc-label">{tr('Gói:')}</span>
-                  <strong className="csc-val" style={{ color: PLANS.find(p=>p.id === String(subDetail.packageCode || '').toLowerCase())?.color || '#a855f7' }}>
+                  <strong className="csc-val" style={{ color: ink(PLANS.find(p=>p.id === String(subDetail.packageCode || '').toLowerCase())?.color || '#a855f7') }}>
                     {tr(subDetail.packageName || subDetail.packageCode)}
                   </strong>
                 </div>
@@ -350,7 +354,7 @@ export default function PricingPage() {
                 <div className="plan-icon" style={{ background: plan.color + '18', color: plan.color }}>
                   {plan.icon}
                 </div>
-                <div className="plan-name" style={{ color: plan.color }}>{plan.name}</div>
+                <div className="plan-name" style={{ color: ink(plan.color) }}>{plan.name}</div>
                 <div className="plan-price">
                   <span className="price-amount">{plan.price}</span>
                   <span className="price-period">/{tr(plan.period)}</span>

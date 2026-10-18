@@ -4,15 +4,15 @@ import { useProjectStore, useUIStore } from '../../store';
 import { projectService, documentService } from '../../services/documentService';
 import { templateService } from '../../services/templateService';
 import { evaluatePromptQuality } from '../../utils/promptQuality';
-import { buildGeneratedTheme, codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
+import { codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
 import { explainGenerationError } from '../../utils/generationErrors';
-import { isDarkColor } from '../../utils/templateArt';
 import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
 import { useI18n } from '../../i18n/I18nContext';
+import TemplatePreview from '../../components/slides/TemplatePreview';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
   LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
-  Clock3, Presentation, ArrowUpRight,
+  Clock3, Presentation, ArrowUpRight, Check, Lightbulb,
 } from 'lucide-react';
 import './GeneratePage.css';
 
@@ -56,7 +56,6 @@ export default function GeneratePage() {
   const [templateUploading, setTemplateUploading] = useState(false);
   const [recentProjects, setRecentProjects] = useState([]);
   const [recentLoading, setRecentLoading] = useState(true);
-  const [fastMode, setFastMode] = useState(false);
   const [form, setForm] = useState({
     prompt: '',
     slideCount: 8,
@@ -71,11 +70,11 @@ export default function GeneratePage() {
 
   React.useEffect(() => {
     let cancelled = false;
-    projectService.getAll(0, 3, '')
+    projectService.getAll(0, 6, '')
       .then((data) => {
         if (!cancelled) {
           const items = Array.isArray(data) ? data : (data?.items || data?.content || []);
-          setRecentProjects(items.slice(0, 3));
+          setRecentProjects(items.slice(0, 6));
         }
       })
       .catch((error) => {
@@ -244,19 +243,32 @@ export default function GeneratePage() {
 
   const selectedTemplate = myTemplates.find((template) => template.id === templateId)
     || BUILT_IN_TEMPLATES.find((template) => template.id === templateId);
-  const autoPreviewTheme = React.useMemo(
-    () => buildGeneratedTheme(makeThemeCode(form.prompt || 'LecGen')).theme,
-    [form.prompt],
-  );
-  const previewBackground = selectedTemplate?.backgroundColor || selectedTemplate?.preview || autoPreviewTheme.bgGrad;
-  const previewAccent = selectedTemplate?.primaryColor || selectedTemplate?.colors?.primary || selectedTemplate?.primary || autoPreviewTheme.primary;
-  const previewIsDark = selectedTemplate?.isLight !== undefined
-    ? !selectedTemplate.isLight
-    : selectedTemplate
-      ? isDarkColor(selectedTemplate.backgroundColor || '#ffffff')
-    : !autoPreviewTheme.isLight;
-  const previewTextColor = selectedTemplate?.textColor || (previewIsDark ? '#f8fafc' : '#172033');
-  const previewTitle = form.prompt.trim() || tr('Tiêu đề bài thuyết trình');
+  // With no template picked, the deck gets a theme derived from its subject; the preview shows that one.
+  const deferredPrompt = React.useDeferredValue(form.prompt);
+  const autoThemeCode = React.useMemo(() => makeThemeCode(deferredPrompt.trim() || 'LecGen'), [deferredPrompt]);
+  const previewTheme = selectedTemplate ? selectedTemplate.id : autoThemeCode;
+  const promptTitle = deferredPrompt.trim().replace(/\s+/g, ' ');
+  const previewTitle = promptTitle
+    ? (promptTitle.length > 72 ? `${promptTitle.slice(0, 70).replace(/\s+\S*$/, '')}…` : promptTitle)
+    : tr('Tiêu đề bài thuyết trình');
+  const sampleTitle = tr('Tiêu đề bài trình chiếu');
+  // A template picked on the library page may sit below the fold of the scrolling grid.
+  const templateGridRef = React.useRef(null);
+  React.useEffect(() => {
+    const grid = templateGridRef.current;
+    const tile = grid?.querySelector('.gen2-tpl-tile.selected');
+    if (!grid || !tile) return;
+    const top = tile.offsetTop - grid.offsetTop;
+    if (top < grid.scrollTop || top + tile.offsetHeight > grid.scrollTop + grid.clientHeight) {
+      grid.scrollTop = Math.max(0, top - 8);
+    }
+  }, [templateId, myTemplates.length]);
+  const templateTiles = [
+    ...BUILT_IN_TEMPLATES.map((template) => ({ id: template.id, name: template.name, fallback: template.preview })),
+    ...myTemplates.map((template) => ({
+      id: template.id, name: template.name, fallback: template.backgroundColor || '#ffffff', custom: template,
+    })),
+  ];
 
   const formatRecentDate = (value) => {
     if (!value) return '';
@@ -333,7 +345,6 @@ export default function GeneratePage() {
         uploadedFileData?.fileName || null,
         uploadedFileData?.fileSize || null,
         uploadedFileData?.sourceDocId || null,
-        fastMode
       );
       
       addProject(project);
@@ -400,12 +411,18 @@ export default function GeneratePage() {
   return (
     <div className="gen2-page page-enter">
       <div className="gen2-bg" />
+      <div className="gen2-header">
+        <h1 className="gen2-title">
+          <Sparkles size={26} className="gen2-title-icon" /> {tr('Tạo slide với AI')}
+        </h1>
+        <p className="gen2-desc">{tr('Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn')}</p>
+      </div>
       <div className="gen2-workspace">
         <aside className="gen2-context-panel gen2-recent-panel" aria-labelledby="gen-recent-title">
           <div className="gen2-context-heading">
             <div className="gen2-context-title-wrap">
               <Clock3 size={17} />
-              <h2 id="gen-recent-title">{tr('Bài trình chiếu gần đây')}</h2>
+              <h2 id="gen-recent-title">{tr('Bài gần đây')}</h2>
             </div>
             <Link to="/dashboard" className="gen2-context-link" title={tr('Xem dashboard')} aria-label={tr('Xem dashboard')}>
               <ArrowUpRight size={16} />
@@ -444,16 +461,18 @@ export default function GeneratePage() {
           <Link to="/dashboard" className="gen2-recent-all">
             {tr('Xem tất cả bài trình chiếu')} <ChevronRight size={14} />
           </Link>
+
+          <div className="gen2-tips">
+            <h3><Lightbulb size={15} /> {tr('Mẹo viết yêu cầu')}</h3>
+            <ul>
+              <li>{tr('Nêu rõ đối tượng người nghe và mục tiêu bài.')}</li>
+              <li>{tr('Liệt kê các ý chính cần có, theo thứ tự.')}</li>
+              <li>{tr('Đính kèm tài liệu để AI bám sát nội dung gốc.')}</li>
+            </ul>
+          </div>
         </aside>
 
         <main className="gen2-main-column">
-          <div className="gen2-header">
-            <h1 className="gen2-title">
-              <Sparkles size={26} style={{ color: '#a89fff' }} /> {tr('Tạo slide với AI')}
-            </h1>
-            <p className="gen2-desc">{tr('Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn')}</p>
-          </div>
-
           <div className="gen2-form-card">
           {/* Prompt */}
           <div className="gen2-field">
@@ -562,50 +581,6 @@ export default function GeneratePage() {
             )}
           </div>
 
-          <div className="gen2-field">
-            <label className="gen2-label"><Palette size={15} /> Template</label>
-            <div className="gen2-tpl-row">
-              <button type="button" className={`gen2-tpl-chip${templateId ? '' : ' selected'}`} onClick={() => setTemplateId(null)} disabled={loading}>
-                {tr('Tự động theo chủ đề')}
-              </button>
-              {BUILT_IN_TEMPLATES.find((template) => template.id === templateId) && (
-                <button
-                  type="button"
-                  className="gen2-tpl-chip selected gen2-tpl-selected-built-in"
-                  onClick={() => navigate('/templates')}
-                  title={tr('Chọn template khác')}
-                >
-                  <i style={{ background: selectedTemplate.colors.primary }} />
-                  <span>{selectedTemplate.name}</span>
-                </button>
-              )}
-              {myTemplates.map((template) => (
-                <span key={template.id} className={`gen2-tpl-chip${templateId === template.id ? ' selected' : ''}`}>
-                  <button type="button" className="gen2-tpl-pick" onClick={() => setTemplateId(template.id)} disabled={loading} title={template.name}>
-                    <i style={{ background: template.primaryColor || template.backgroundColor || '#4f46e5' }} />
-                    <span>{template.name}</span>
-                  </button>
-                  <button type="button" className="gen2-tpl-del" onClick={() => handleTemplateDelete(template)} disabled={loading} aria-label={`Xóa template ${template.name}`}>
-                    <X size={12} />
-                  </button>
-                </span>
-              ))}
-              <label className={`gen2-tpl-chip gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
-                {templateUploading ? <Loader2 size={13} className="spin" /> : <UploadCloud size={13} />}
-                {templateUploading ? tr('Đang phân tích...') : tr('Upload template PPTX')}
-                <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
-              </label>
-            </div>
-          </div>
-
-          <label className="gen2-fast">
-            <input type="checkbox" checked={fastMode} onChange={(event) => setFastMode(event.target.checked)} disabled={loading} />
-            <span>
-              <strong>{tr('Tạo nhanh (bản nháp)')}</strong>
-              <small>{tr('Nhanh hơn: AI bỏ bước viết tài liệu nền và bước trau chuốt ghi chú diễn giả, nội dung gọn hơn.')}</small>
-            </span>
-          </label>
-
           <button
             id="create-btn"
             className="btn btn-primary btn-lg gen2-submit"
@@ -625,39 +600,82 @@ export default function GeneratePage() {
           </div>
         </main>
 
-        <aside className="gen2-context-panel gen2-preview-panel" aria-labelledby="gen-preview-title">
+        <aside className="gen2-context-panel gen2-template-panel" aria-labelledby="gen-template-title">
           <div className="gen2-context-heading">
             <div className="gen2-context-title-wrap">
               <Palette size={17} />
-              <h2 id="gen-preview-title">{tr('Xem trước')}</h2>
+              <h2 id="gen-template-title">Template</h2>
             </div>
+            <Link to="/templates" className="gen2-context-link" title={tr('Thư viện template')} aria-label={tr('Thư viện template')}>
+              <ArrowUpRight size={16} />
+            </Link>
           </div>
 
           <div className="gen2-cover-preview-wrap">
-            <div
-              className={`gen2-cover-preview${previewIsDark ? ' is-dark' : ''}`}
-              style={{
-                background: previewBackground,
-                color: previewTextColor,
-                '--preview-accent': previewAccent,
-              }}
-              aria-label={tr('Phác thảo bìa')}
-            >
-              <span className="gen2-cover-brand">LECGEN <i /></span>
-              <h3>{previewTitle}</h3>
-              <span className="gen2-cover-subtitle" />
-              <span className="gen2-cover-rule" />
-            </div>
+            <TemplatePreview
+              className="gen2-cover-preview"
+              theme={previewTheme}
+              title={previewTitle}
+              fallback={selectedTemplate?.preview || selectedTemplate?.backgroundColor || '#ffffff'}
+            />
             <div className="gen2-cover-caption">
-              <strong>{selectedTemplate?.name || tr('Tự động theo chủ đề')}</strong>
-              <span>{tr('Phác thảo bìa')}</span>
+              <strong title={selectedTemplate?.name || undefined}>{selectedTemplate?.name || tr('Tự động theo chủ đề')}</strong>
+              <span>{selectedTemplate ? tr('Bìa xem trước') : tr('Màu theo chủ đề')}</span>
             </div>
           </div>
 
-          <p className="gen2-preview-note">{tr('Minh họa màu sắc và tiêu đề; bố cục chi tiết được AI tạo sau.')}</p>
+          <div className="gen2-tpl-grid" ref={templateGridRef} role="radiogroup" aria-label={tr('Chọn template')}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!templateId}
+              className={`gen2-tpl-tile${templateId ? '' : ' selected'}`}
+              onClick={() => setTemplateId(null)}
+              disabled={loading}
+              title={tr('Tự động theo chủ đề')}
+            >
+              <TemplatePreview theme={autoThemeCode} title={sampleTitle} />
+              <span className="gen2-tpl-name"><Sparkles size={11} /> {tr('Tự động')}</span>
+              {!templateId && <span className="gen2-tpl-check"><Check size={11} /></span>}
+            </button>
+            {templateTiles.map((tile) => (
+              <div key={tile.id} className={`gen2-tpl-tile-wrap${templateId === tile.id ? ' selected' : ''}`}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={templateId === tile.id}
+                  className={`gen2-tpl-tile${templateId === tile.id ? ' selected' : ''}`}
+                  onClick={() => setTemplateId(tile.id)}
+                  disabled={loading}
+                  title={tile.name}
+                >
+                  <TemplatePreview theme={tile.id} title={sampleTitle} fallback={tile.fallback} />
+                  <span className="gen2-tpl-name">{tile.name}</span>
+                  {templateId === tile.id && <span className="gen2-tpl-check"><Check size={11} /></span>}
+                </button>
+                {tile.custom && (
+                  <button
+                    type="button"
+                    className="gen2-tpl-del"
+                    onClick={() => handleTemplateDelete(tile.custom)}
+                    disabled={loading}
+                    title={tr('Xóa template')}
+                    aria-label={`${tr('Xóa template')} ${tile.name}`}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <label className={`gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
+            {templateUploading ? <Loader2 size={14} className="spin" /> : <UploadCloud size={14} />}
+            {templateUploading ? tr('Đang phân tích...') : tr('Upload template PPTX')}
+            <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
+          </label>
 
           <div className="gen2-setup-summary">
-            <h3>{tr('Thiết lập hiện tại')}</h3>
             <div className="gen2-summary-row">
               <span>{tr('Tài liệu nguồn')}</span>
               <strong title={uploadedFileData?.fileName || undefined}>
@@ -669,10 +687,6 @@ export default function GeneratePage() {
               <strong title={selectedTemplate?.name || undefined}>
                 {selectedTemplate?.name || tr('Tự động theo chủ đề')}
               </strong>
-            </div>
-            <div className="gen2-summary-row">
-              <span>{tr('Chế độ tạo')}</span>
-              <strong>{fastMode ? tr('Bản nháp nhanh') : tr('Đầy đủ')}</strong>
             </div>
           </div>
         </aside>

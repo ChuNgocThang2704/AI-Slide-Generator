@@ -324,30 +324,14 @@ html[data-theme='light'] .gen2-uploaded-file { background: #f0efff; border-color
 html[data-theme='light'] .gen2-uf-name { color: #28334a; }
 html[data-theme='light'] .gen2-uf-size { color: #6c7890; }
 html[data-theme='light'] .gen2-remove-file-btn { color: #69758c; }
-html[data-theme='light'] .gen2-tpl-chip {
-  color: #45516a;
-  background: #f5f7fa;
-  border-color: #d4dbe6;
-}
-html[data-theme='light'] .gen2-tpl-chip:hover {
-  color: #4d44c4;
-  background: #efedff;
-  border-color: #aaa4ff;
-}
-html[data-theme='light'] .gen2-tpl-chip.selected {
-  color: #4037ad;
-  background: #ebe9ff;
-  border-color: #756cf0;
-  box-shadow: 0 0 0 2px rgba(108, 99, 255, .09);
-}
-html[data-theme='light'] .gen2-tpl-pick i { border-color: rgba(47, 58, 78, .28); }
-html[data-theme='light'] .gen2-fast {
-  color: #344056;
-  background: #f7f9fc;
+html[data-theme='light'] .gen2-context-panel {
+  background: #fff;
   border-color: #d8deea;
+  box-shadow: 0 18px 46px rgba(31, 41, 55, .08);
 }
-html[data-theme='light'] .gen2-fast small { color: #6d7990; }
-html[data-theme='light'] .gen2-fast input:not(:checked) { background: #b8c1d0; }
+html[data-theme='light'] .gen2-tpl-upload { color: #5b52da; border-color: #b9b4ff; }
+html[data-theme='light'] .gen2-tpl-upload:hover { background: #f1f0ff; }
+html[data-theme='light'] .gen2-title-icon { color: #6c63ff; }
 html[data-theme='light'] .gen2-submit:disabled {
   color: #7e899d;
   background: #e9edf3;
@@ -405,6 +389,7 @@ html[data-theme='light'] .auth-demo .demo-btn[style] { color: #cf3f69 !important
 html[data-theme='light'] .forgot-password-page,
 html[data-theme='light'] .verify-page { background: linear-gradient(145deg, #f5f7fc, #eaf0f8); }
 html[data-theme='light'] .forgot-password-panel { background: #fff; }
+html[data-theme='light'] .forgot-password-panel .auth-switch a { color: #5b52da; }
 html[data-theme='light'] .forgot-back-button,
 html[data-theme='light'] .forgot-progress-step { color: #667189; }
 html[data-theme='light'] .forgot-heading h1,
@@ -559,3 +544,13 @@ html[data-theme='light'] .toast-close { color: #78839a; }
     transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
   }
 }
+
+/* Accent text that was tuned for the dark interface and nearly vanishes on white. */
+html[data-theme='light'] .landing .section-badge,
+html[data-theme='light'] .landing .cta-badge,
+html[data-theme='light'] .pricing-page .section-badge { color: #4f46c8; }
+html[data-theme='light'] .landing .footer-bottom a { color: #5d6880; }
+html[data-theme='light'] .pricing-page .feature-cross { color: #9aa3b5; }
+html[data-theme='light'] .pricing-page .sub-status-badge.status-1 { color: #047857; }
+html[data-theme='light'] .pricing-page .sub-status-badge.status-3 { color: #b45309; }
+html[data-theme='light'] .settings-plan { color: #4f46c8; border-color: rgba(91, 82, 218, .32); }

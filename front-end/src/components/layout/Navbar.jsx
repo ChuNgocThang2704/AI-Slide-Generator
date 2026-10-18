@@ -58,7 +58,7 @@ export default function Navbar() {
           <div className="navbar-links">
             <Link to="/" className={`nav-link ${isActive('/') ? 'active' : ''}`}>{tr('Trang chủ')}</Link>
             <Link to="/pricing" className={`nav-link ${isActive('/pricing') ? 'active' : ''}`}>{tr('Bảng giá')}</Link>
-            <a href="#features" className="nav-link">{tr('Tính năng')}</a>
+            <Link to="/#features" className="nav-link">{tr('Tính năng')}</Link>
           </div>
         )}
 
