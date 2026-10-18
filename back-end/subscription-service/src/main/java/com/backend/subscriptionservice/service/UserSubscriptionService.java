@@ -19,7 +19,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -87,14 +91,12 @@ public class UserSubscriptionService {
 
     @Transactional
     public UpgradeResponse upgrade(UUID userId, UpgradeRequest request) {
-        SubscriptionPackage targetPack = null;
-        if (request.getBillingCycle() != null) {
-            targetPack = packageRepository.findByCodeAndBillingCycle(request.getPackageCode(), request.getBillingCycle()).orElse(null);
-        }
-        if (targetPack == null) {
-            targetPack = packageRepository.findByCode(request.getPackageCode())
-                    .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
-        }
+        int billingCycle = request.getBillingCycle() != null
+                ? request.getBillingCycle()
+                : Constants.BILLING_CYCLE.MONTHLY;
+        SubscriptionPackage targetPack = packageRepository
+                .findByCodeAndBillingCycle(request.getPackageCode().toUpperCase(Locale.ROOT), billingCycle)
+                .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
 
         // Nếu là gói FREE, chuyển thẳng thành ACTIVE
         if (Constants.PACKAGE_CODE.FREE.equalsIgnoreCase(targetPack.getCode())) {
@@ -119,6 +121,14 @@ public class UserSubscriptionService {
 
         long orderCode = generateOrderCode();
 
+        String payProvider = request.getPaymentProvider() != null
+                ? request.getPaymentProvider().toUpperCase(Locale.ROOT)
+                : Constants.PAYMENT_PROVIDER.STRIPE;
+        boolean isPayOs = Constants.PAYMENT_PROVIDER.PAYOS.equals(payProvider);
+        BigDecimal paymentAmount = isPayOs ? targetPack.getPriceVnd() : targetPack.getPriceUsd();
+        String paymentCurrency = isPayOs ? "VND" : "USD";
+        long amount = paymentAmount != null ? paymentAmount.longValue() : 0L;
+
         UserSubscription pendingSub = UserSubscription.builder()
                 .userId(userId)
                 .packageId(targetPack.getId())
@@ -126,17 +136,13 @@ public class UserSubscriptionService {
                 .expireDate(null)
                 .status(Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT)
                 .orderCode(orderCode)
+                .paymentProvider(payProvider)
+                .paymentAmount(paymentAmount)
+                .paymentCurrency(paymentCurrency)
+                .paymentStatus(Constants.PAYMENT_STATUS.PENDING)
                 .build();
 
         UserSubscription saved = subscriptionRepository.save(pendingSub);
-
-        String payProvider = request.getPaymentProvider() != null ? request.getPaymentProvider() : Constants.PAYMENT_PROVIDER.STRIPE;
-        long amount = 0L;
-        if (Constants.PAYMENT_PROVIDER.PAYOS.equalsIgnoreCase(payProvider)) {
-            amount = targetPack.getPriceVnd() != null ? targetPack.getPriceVnd().longValue() : 0L;
-        } else {
-            amount = targetPack.getPriceUsd() != null ? targetPack.getPriceUsd().longValue() : 0L;
-        }
 
         PaymentCreateRequest payRequest = PaymentCreateRequest.builder()
                 .paymentCode(orderCode)
@@ -181,6 +187,8 @@ public class UserSubscriptionService {
                 .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
 
         sub.setStatus(Constants.SUBSCRIPTION_STATUS.ACTIVE);
+        sub.setPaymentStatus(Constants.PAYMENT_STATUS.SUCCESS);
+        sub.setPaidAt(LocalDateTime.now());
         sub.setStartDate(LocalDateTime.now());
         if (pack.getBillingCycle() != null && pack.getBillingCycle() == Constants.BILLING_CYCLE.YEARLY) {
             sub.setExpireDate(LocalDateTime.now().plusYears(1));
@@ -189,7 +197,8 @@ public class UserSubscriptionService {
         }
         subscriptionRepository.save(sub);
 
-        saveHistoryLog(sub.getUserId(), Constants.SUBSCRIPTION_ACTION.REGISTER, pack.getCode(), "Thanh toan PayOS thanh cong cho orderCode: " + orderCode);
+        saveHistoryLog(sub.getUserId(), Constants.SUBSCRIPTION_ACTION.REGISTER, pack.getCode(),
+                "Thanh toan " + sub.getPaymentProvider() + " thanh cong cho orderCode: " + orderCode);
         log.info("[subscription-service] Nâng cấp thành công gói {} cho userId: {}", pack.getCode(), sub.getUserId());
     }
 
@@ -225,7 +234,7 @@ public class UserSubscriptionService {
 
     public List<QuotaResponse> getQuotas(UUID userId) {
         UserSubscriptionResponse activeSub = getOrCreateActiveSubscription(userId);
-        SubscriptionPackage pack = packageRepository.findByCode(activeSub.getPackageCode())
+        SubscriptionPackage pack = packageRepository.findById(activeSub.getPackageId())
                 .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
 
         List<PackageFeature> features = featureRepository.findByPackageId(pack.getId());
@@ -256,7 +265,7 @@ public class UserSubscriptionService {
     @Transactional
     public QuotaCheckResponse checkQuota(UUID userId, String featureKey) {
         UserSubscriptionResponse activeSub = getOrCreateActiveSubscription(userId);
-        SubscriptionPackage pack = packageRepository.findByCode(activeSub.getPackageCode())
+        SubscriptionPackage pack = packageRepository.findById(activeSub.getPackageId())
                 .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
 
         PackageFeature feature = featureRepository.findByPackageIdAndFeatureKey(pack.getId(), featureKey)
@@ -343,8 +352,10 @@ public class UserSubscriptionService {
         return UserSubscriptionResponse.builder()
                 .id(sub.getId())
                 .userId(sub.getUserId())
+                .packageId(pack.getId())
                 .packageCode(pack.getCode())
                 .packageName(pack.getName())
+                .billingCycle(pack.getBillingCycle())
                 .startDate(sub.getStartDate())
                 .expireDate(sub.getExpireDate())
                 .status(sub.getStatus())
@@ -409,62 +420,68 @@ public class UserSubscriptionService {
         return featureKey;
     }
 
-    public java.util.Map<String, Object> getSubscriptionStats() {
+    public Map<String, Object> getSubscriptionStats() {
         log.info("[subscription-service] Đang tính toán dữ liệu thống kê subscription...");
         long activeCount = subscriptionRepository.countActiveSubscriptions();
-        java.math.BigDecimal revVnd = subscriptionRepository.sumTotalRevenueVnd();
-        java.math.BigDecimal revUsd = subscriptionRepository.sumTotalRevenueUsd();
+        BigDecimal revVnd = subscriptionRepository.sumTotalRevenueVnd();
+        BigDecimal revUsd = subscriptionRepository.sumTotalRevenueUsd();
 
-        java.util.Map<String, Object> stats = new java.util.HashMap<>();
+        Map<String, Object> stats = new HashMap<>();
         stats.put("activeSubscriptionsCount", activeCount);
         stats.put("totalRevenueVnd", revVnd != null ? revVnd.doubleValue() : 0.0);
         stats.put("totalRevenueUsd", revUsd != null ? revUsd.doubleValue() : 0.0);
         return stats;
     }
 
-    public java.util.Map<String, Object> getSubscriptionStatsInRange(java.time.Instant start, java.time.Instant end) {
+    public Map<String, Object> getSubscriptionStatsInRange(Instant start, Instant end) {
         log.info("[subscription-service] Đang tính toán dữ liệu thống kê subscription theo khoảng thời gian...");
+        Duration rangeDuration = Duration.between(start, end);
+        Instant previousStart = start.minus(rangeDuration);
+        LocalDateTime startUtc = LocalDateTime.ofInstant(start, ZoneOffset.UTC);
+        LocalDateTime endUtc = LocalDateTime.ofInstant(end, ZoneOffset.UTC);
+        LocalDateTime previousStartUtc = LocalDateTime.ofInstant(previousStart, ZoneOffset.UTC);
+
         long activeCountTotal = subscriptionRepository.countActiveSubscriptions();
-        long activeCountPrev = subscriptionRepository.countActiveSubscriptionsBefore(start);
+        long activeCountPrev = subscriptionRepository.countActiveSubscriptionsBetween(previousStart, start);
         long activeCountBetween = subscriptionRepository.countActiveSubscriptionsBetween(start, end);
 
-        java.math.BigDecimal revVndTotal = subscriptionRepository.sumTotalRevenueVnd();
-        java.math.BigDecimal revVndPrev = subscriptionRepository.sumRevenueVndBefore(start);
-        java.math.BigDecimal revVndBetween = subscriptionRepository.sumRevenueVndBetween(start, end);
+        BigDecimal revVndTotal = subscriptionRepository.sumTotalRevenueVnd();
+        BigDecimal revVndPrev = subscriptionRepository.sumRevenueVndBetween(previousStartUtc, startUtc);
+        BigDecimal revVndBetween = subscriptionRepository.sumRevenueVndBetween(startUtc, endUtc);
 
-        java.math.BigDecimal revUsdTotal = subscriptionRepository.sumTotalRevenueUsd();
-        java.math.BigDecimal revUsdPrev = subscriptionRepository.sumRevenueUsdBefore(start);
-        java.math.BigDecimal revUsdBetween = subscriptionRepository.sumRevenueUsdBetween(start, end);
+        BigDecimal revUsdTotal = subscriptionRepository.sumTotalRevenueUsd();
+        BigDecimal revUsdPrev = subscriptionRepository.sumRevenueUsdBetween(previousStartUtc, startUtc);
+        BigDecimal revUsdBetween = subscriptionRepository.sumRevenueUsdBetween(startUtc, endUtc);
 
-        java.util.Map<String, Object> stats = new java.util.HashMap<>();
+        Map<String, Object> stats = new HashMap<>();
         
-        java.util.Map<String, Object> activeSubMap = new java.util.HashMap<>();
+        Map<String, Object> activeSubMap = new HashMap<>();
         activeSubMap.put("previous_value", activeCountPrev);
         activeSubMap.put("current_value", activeCountBetween);
         activeSubMap.put("total_value", activeCountTotal);
         stats.put("active_subscriptions", activeSubMap);
 
-        java.util.Map<String, Object> revVndMap = new java.util.HashMap<>();
+        Map<String, Object> revVndMap = new HashMap<>();
         revVndMap.put("previous_value", revVndPrev != null ? revVndPrev.doubleValue() : 0.0);
         revVndMap.put("current_value", revVndBetween != null ? revVndBetween.doubleValue() : 0.0);
         revVndMap.put("total_value", revVndTotal != null ? revVndTotal.doubleValue() : 0.0);
         stats.put("revenue_vnd", revVndMap);
 
-        java.util.Map<String, Object> revUsdMap = new java.util.HashMap<>();
+        Map<String, Object> revUsdMap = new HashMap<>();
         revUsdMap.put("previous_value", revUsdPrev != null ? revUsdPrev.doubleValue() : 0.0);
         revUsdMap.put("current_value", revUsdBetween != null ? revUsdBetween.doubleValue() : 0.0);
         revUsdMap.put("total_value", revUsdTotal != null ? revUsdTotal.doubleValue() : 0.0);
         stats.put("revenue_usd", revUsdMap);
 
         // Phân bổ gói cước thực tế từ DB
-        java.util.List<Object[]> pkgDist = subscriptionRepository.getPackageDistributionInRange(start, end);
-        java.util.List<java.util.Map<String, Object>> packageDistributionList = new java.util.ArrayList<>();
+        List<Object[]> pkgDist = subscriptionRepository.getPackageDistributionInRange(start, end);
+        List<Map<String, Object>> packageDistributionList = new ArrayList<>();
         double totalPackages = 0;
         for (Object[] row : pkgDist) {
             totalPackages += ((Number) row[1]).doubleValue();
         }
         for (Object[] row : pkgDist) {
-            java.util.Map<String, Object> map = new java.util.HashMap<>();
+            Map<String, Object> map = new HashMap<>();
             String pkgName = (String) row[0];
             long count = ((Number) row[1]).longValue();
             map.put("package_name", pkgName);
@@ -474,42 +491,57 @@ public class UserSubscriptionService {
         }
         stats.put("package_distribution", packageDistributionList);
 
-        // Phân bổ trạng thái giao dịch thực tế từ DB
-        java.util.List<Object[]> statusDist = subscriptionRepository.getTransactionStatusDistributionInRange(start, end);
-        java.util.List<java.util.Map<String, Object>> statusDistributionList = new java.util.ArrayList<>();
-        double totalStatuses = 0;
+        // Chỉ phân bổ trạng thái thanh toán; không trộn với trạng thái vòng đời gói cước.
+        List<Object[]> statusDist = subscriptionRepository.getTransactionStatusDistributionInRange(start, end);
+        long legacyUnclassifiedPayments = subscriptionRepository.countLegacyUnclassifiedPaymentsInRange(start, end);
+        List<Map<String, Object>> statusDistributionList = new ArrayList<>();
+        double totalStatuses = legacyUnclassifiedPayments;
         for (Object[] row : statusDist) {
             totalStatuses += ((Number) row[1]).doubleValue();
         }
         for (Object[] row : statusDist) {
-            java.util.Map<String, Object> map = new java.util.HashMap<>();
-            int statusVal = ((Number) row[0]).intValue();
+            Map<String, Object> map = new HashMap<>();
+            String statusVal = String.valueOf(row[0]);
             long count = ((Number) row[1]).longValue();
-            String statusName = "Khác";
-            if (statusVal == 0) statusName = "Đang xử lý (PENDING)";
-            else if (statusVal == 1) statusName = "Thành công (SUCCESS)";
-            else if (statusVal == 3) statusName = "Bị hủy (CANCELLED)";
+            String statusName = switch (statusVal) {
+                case Constants.PAYMENT_STATUS.PENDING -> "Đang xử lý (PENDING)";
+                case Constants.PAYMENT_STATUS.SUCCESS -> "Thành công (SUCCESS)";
+                case Constants.PAYMENT_STATUS.CANCELLED -> "Bị hủy (CANCELLED)";
+                case Constants.PAYMENT_STATUS.FAILED -> "Thất bại (FAILED)";
+                default -> "Không xác định (UNKNOWN)";
+            };
             
             map.put("package_name", statusName);
+            map.put("status", statusVal);
             map.put("count", count);
             map.put("percent", totalStatuses > 0 ? Math.round((count / totalStatuses) * 1000.0) / 10.0 : 0.0);
             statusDistributionList.add(map);
         }
+        if (legacyUnclassifiedPayments > 0) {
+            Map<String, Object> legacyMap = new HashMap<>();
+            legacyMap.put("package_name", "Dữ liệu cũ chưa phân loại");
+            legacyMap.put("status", "LEGACY_UNKNOWN");
+            legacyMap.put("count", legacyUnclassifiedPayments);
+            legacyMap.put("percent", Math.round((legacyUnclassifiedPayments / totalStatuses) * 1000.0) / 10.0);
+            statusDistributionList.add(legacyMap);
+        }
         stats.put("transaction_status_distribution", statusDistributionList);
+        stats.put("unclassified_payment_records", legacyUnclassifiedPayments);
 
         long expiringCount = subscriptionRepository.countExpiringSubscriptions(
-            java.time.LocalDateTime.now(), 
-            java.time.LocalDateTime.now().plusDays(3)
+            LocalDateTime.now(),
+            LocalDateTime.now().plusDays(3)
         );
         stats.put("expiring_subscriptions_count", expiringCount);
 
         return stats;
     }
 
-    public java.util.Map<String, String> getActivePackageCodesByUserIds(java.util.List<UUID> userIds) {
-        java.util.Map<String, String> map = new java.util.HashMap<>();
+    public Map<String, String> getActivePackageCodesByUserIds(List<UUID> userIds) {
+        Map<String, String> map = new HashMap<>();
         if (userIds == null || userIds.isEmpty()) return map;
-        java.util.List<Object[]> results = subscriptionRepository.findActivePackageCodesByUserIds(userIds);
+        List<Object[]> results = subscriptionRepository.findActivePackageCodesByUserIds(
+                userIds, LocalDateTime.now());
         for (Object[] row : results) {
             map.put(row[0].toString(), (String) row[1]);
         }

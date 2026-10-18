@@ -28,7 +28,7 @@ services:
     # so several lecturers uploading at once needs more headroom than the other Java services.
     mem_limit: 1024m
     environment:
-      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx600m -XX:MaxMetaspaceSize=128m -XX:ActiveProcessorCount=2"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx600m -XX:MaxMetaspaceSize=256m -XX:ActiveProcessorCount=2"
   template-service:
     mem_limit: 512m
     environment:

@@ -30,6 +30,8 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import java.io.IOException;
@@ -218,7 +220,7 @@ public class SourceDocumentService {
             URL parsedUrl = new URL(cleanUrl);
             String path = parsedUrl.getPath();
 
-            path = java.net.URLDecoder.decode(path, java.nio.charset.StandardCharsets.UTF_8);
+            path = URLDecoder.decode(path, StandardCharsets.UTF_8);
 
             if (path.startsWith("/")) {
                 path = path.substring(1);

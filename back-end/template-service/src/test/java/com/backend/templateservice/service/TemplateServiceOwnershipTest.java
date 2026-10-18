@@ -21,8 +21,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -62,7 +61,7 @@ class TemplateServiceOwnershipTest {
 
     @Test
     void listsOnlySharedTemplatesAndCustomTemplatesOwnedByCurrentUser() {
-        when(templateRepository.searchVisibleTemplates(isNull(), eq("owner@example.com"), org.mockito.ArgumentMatchers.any(Pageable.class)))
+        when(templateRepository.searchVisibleTemplates(isNull(), eq("owner@example.com"), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
         templateService.getAllTemplates(null, 0, 10);
@@ -70,7 +69,7 @@ class TemplateServiceOwnershipTest {
         verify(templateRepository).searchVisibleTemplates(
                 isNull(),
                 eq("owner@example.com"),
-                org.mockito.ArgumentMatchers.any(Pageable.class)
+                any(Pageable.class)
         );
     }
 
@@ -88,19 +87,19 @@ class TemplateServiceOwnershipTest {
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.TEMPLATE_NOT_FOUND);
 
-        verify(layoutMatcher, never()).match(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        verify(layoutMatcher, never()).match(any(), any());
     }
 
     @Test
     void publicListExcludesEveryCustomTemplate() {
-        when(templateRepository.searchPublicTemplates(isNull(), org.mockito.ArgumentMatchers.any(Pageable.class)))
+        when(templateRepository.searchPublicTemplates(isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
         templateService.getPublicTemplates(null, 0, 10);
 
         verify(templateRepository).searchPublicTemplates(
                 isNull(),
-                org.mockito.ArgumentMatchers.any(Pageable.class)
+                any(Pageable.class)
         );
     }
 
@@ -143,7 +142,7 @@ class TemplateServiceOwnershipTest {
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.TEMPLATE_NOT_FOUND);
 
-        verify(s3Service, never()).deleteFile(org.mockito.ArgumentMatchers.anyString());
-        verify(templateRepository, never()).delete(org.mockito.ArgumentMatchers.any());
+        verify(s3Service, never()).deleteFile(anyString());
+        verify(templateRepository, never()).delete(any());
     }
 }

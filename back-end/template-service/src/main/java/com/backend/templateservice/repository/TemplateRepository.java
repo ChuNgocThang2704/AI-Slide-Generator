@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.util.UUID;
+import java.util.*;
 
 @Repository
 public interface TemplateRepository extends JpaRepository<Template, UUID> {
@@ -36,5 +36,5 @@ public interface TemplateRepository extends JpaRepository<Template, UUID> {
             """)
     Page<Template> searchPublicTemplates(@Param("search") String search, Pageable pageable);
 
-    java.util.Optional<Template> findFirstBySourceTypeAndCreatedByAndDescription(String sourceType, String createdBy, String description);
+    Optional<Template> findFirstBySourceTypeAndCreatedByAndDescription(String sourceType, String createdBy, String description);
 }

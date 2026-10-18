@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -28,9 +29,10 @@ public class InternalUserController {
         log.info("[user-service] Nhận yêu cầu nội bộ tính toán user dashboard stats tổng hợp...");
         Instant start = Instant.parse(startDateStr);
         Instant end = Instant.parse(endDateStr);
+        Instant previousStart = start.minus(Duration.between(start, end));
 
         Map<String, Long> rangeCount = new HashMap<>();
-        rangeCount.put("previous_value", userService.countUsersBefore(start));
+        rangeCount.put("previous_value", userService.countUsersBetween(previousStart, start));
         rangeCount.put("current_value", userService.countUsersBetween(start, end));
         rangeCount.put("total_value", userService.countTotalUsers());
 

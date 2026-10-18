@@ -23,7 +23,31 @@ export const adminService = {
     const response = await apiClient.get('/users', {
       params: { page, size }
     });
-    return normalizeApiResponse(response.data);
+    const usersPage = normalizeApiResponse(response.data);
+    const users = usersPage?.items || usersPage?.content || [];
+    const userIds = users.map(user => user.id).filter(Boolean);
+
+    let packageCodes = {};
+    let packageLookupSucceeded = userIds.length === 0;
+    if (userIds.length > 0) {
+      try {
+        const packageResponse = await apiClient.post('/subscription/users/admin/package-codes', userIds);
+        packageCodes = normalizeApiResponse(packageResponse.data) || {};
+        packageLookupSucceeded = true;
+      } catch (error) {
+        console.warn('[adminService] Không thể lấy gói cước hiện tại của người dùng:', error);
+      }
+    }
+
+    const enrichedUsers = users.map(user => ({
+      ...user,
+      // Người dùng chưa có subscription record sẽ được hệ thống cấp gói FREE khi sử dụng lần đầu.
+      // Nếu lời gọi subscription-service lỗi thì giữ null để không hiển thị nhầm thành FREE.
+      packageCode: packageCodes[user.id] || (packageLookupSucceeded ? 'FREE' : null)
+    }));
+
+    if (Array.isArray(usersPage?.items)) return { ...usersPage, items: enrichedUsers };
+    return { ...usersPage, content: enrichedUsers };
   },
 
   async deleteUser(userId) {

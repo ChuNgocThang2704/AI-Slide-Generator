@@ -5,11 +5,13 @@ import com.backend.templateservice.dto.request.TemplateMatchRequest;
 import com.backend.templateservice.dto.response.TemplateMatchResponse;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -339,7 +341,7 @@ class PowerPointTemplateParserTest {
         assertThat(table.getData().get("rows")).isEqualTo(List.of(List.of("Mot dong hai", "10")));
         // The look of each cell: the header's fill, white bold italic serif text, centred.
         @SuppressWarnings("unchecked")
-        List<java.util.Map<String, Object>> headerStyles = (List<java.util.Map<String, Object>>) table.getData().get("headerStyles");
+        List<Map<String, Object>> headerStyles = (List<Map<String, Object>>) table.getData().get("headerStyles");
         assertThat(headerStyles.get(0)).containsEntry("background", "#0000FF").containsEntry("color", "#FFFFFF")
                 .containsEntry("fontWeight", 700).containsEntry("fontStyle", "italic")
                 .containsEntry("fontFamily", "Times New Roman").containsEntry("textAlign", "center")
@@ -711,7 +713,7 @@ class PowerPointTemplateParserTest {
     private byte[] withPart(byte[] pptx, String partName, String xml) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         boolean replaced = false;
-        try (java.util.zip.ZipInputStream input = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(pptx));
+        try (ZipInputStream input = new ZipInputStream(new ByteArrayInputStream(pptx));
              ZipOutputStream zip = new ZipOutputStream(output)) {
             ZipEntry entry;
             while ((entry = input.getNextEntry()) != null) {

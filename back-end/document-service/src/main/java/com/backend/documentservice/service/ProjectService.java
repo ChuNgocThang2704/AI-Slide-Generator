@@ -23,6 +23,7 @@ import com.backend.documentservice.repository.ProjectExportRepository;
 import com.backend.documentservice.client.SubscriptionClient;
 import com.backend.documentservice.dto.request.InternalQuotaRequest;
 import com.backend.documentservice.dto.response.ApiResponse;
+import com.backend.documentservice.dto.response.InternalUserStatusResponse;
 import com.backend.documentservice.dto.response.QuotaCheckResponse;
 import com.backend.documentservice.mapper.ProjectMapper;
 import com.backend.documentservice.repository.ProjectRepository;
@@ -57,16 +58,15 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Iterator;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -120,7 +120,7 @@ public class ProjectService {
         // A custom template's pictures are stored as "/template/public/assets/..." and requested with
         // the API prefix and the site's own host; they are read from the template service itself.
         URI proxyTarget;
-        java.util.regex.Matcher templateAsset = TEMPLATE_ASSET_PATH.matcher(templateAssetPathOf(requestedUrl));
+        Matcher templateAsset = TEMPLATE_ASSET_PATH.matcher(templateAssetPathOf(requestedUrl));
         if (templateAsset.matches() && allowedUrls.contains("tpl:" + templateAsset.group(1))) {
             proxyTarget = URI.create(templateServiceUrl.replaceAll("/+$", "") + "/api" + templateAsset.group(1));
         } else {
@@ -194,8 +194,8 @@ public class ProjectService {
         }
     }
 
-    private static final java.util.regex.Pattern TEMPLATE_ASSET_PATH =
-            java.util.regex.Pattern.compile("^(?:/api)?(/template/public/assets/[A-Za-z0-9._/-]+)$");
+    private static final Pattern TEMPLATE_ASSET_PATH =
+            Pattern.compile("^(?:/api)?(/template/public/assets/[A-Za-z0-9._/-]+)$");
 
     /** The path of a requested picture (without host and query), or an empty string when it is not a URL. */
     private String templateAssetPathOf(String value) {
@@ -329,7 +329,7 @@ public class ProjectService {
 
     private void validateGenerationPrompt(ProjectCreateRequest request) {
         String prompt = request.getPrompt() == null ? "" : request.getPrompt().trim();
-        long meaningfulWords = java.util.Arrays.stream(prompt.split("\\s+"))
+        long meaningfulWords = Arrays.stream(prompt.split("\\s+"))
                 .map(word -> word.replaceAll("[^\\p{L}\\p{N}]", ""))
                 .filter(word -> word.length() >= 2)
                 .count();
@@ -345,9 +345,9 @@ public class ProjectService {
             );
         }
 
-        String folded = java.text.Normalizer.normalize(prompt, java.text.Normalizer.Form.NFD)
+        String folded = Normalizer.normalize(prompt, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "")
-                .toLowerCase(java.util.Locale.ROOT)
+                .toLowerCase(Locale.ROOT)
                 .replaceAll("\\s+", " ")
                 .trim();
         if (hasDocument && folded.matches(
@@ -424,7 +424,7 @@ public class ProjectService {
                 log.info("[document-service] AI sinh thành công {} slide cho project ID: {}", generatedSlides.size(), proj.getId());
 
                 ObjectMapper mapper = new ObjectMapper();
-                List<SlidePage> slidePagesToSave = new java.util.ArrayList<>();
+                List<SlidePage> slidePagesToSave = new ArrayList<>();
 
                 for (int i = 0; i < generatedSlides.size(); i++) {
                     JsonNode slideNode = generatedSlides.get(i);
@@ -634,8 +634,8 @@ public class ProjectService {
         JsonNode elements = readJsonOrNull(page.getElements());
         if (elements == null || !elements.isArray()) return false;
 
-        List<String> titleLines = new java.util.ArrayList<>();
-        List<String> otherLines = new java.util.ArrayList<>();
+        List<String> titleLines = new ArrayList<>();
+        List<String> otherLines = new ArrayList<>();
         for (JsonNode element : elements) {
             if (!"text".equals(element.path("type").asText(""))) continue;
             if ("pageNumber".equals(element.path("role").asText(""))) continue;
@@ -683,7 +683,7 @@ public class ProjectService {
                 .replaceAll("(?i)&quot;", "\"")
                 .replaceAll("(?i)&#39;", "'")
                 .replaceAll("(?i)&amp;", "&");
-        return java.util.Arrays.stream(text.split("\\r?\\n"))
+        return Arrays.stream(text.split("\\r?\\n"))
                 .map(String::trim)
                 .filter(line -> !line.isEmpty())
                 .toList();
@@ -962,7 +962,7 @@ public class ProjectService {
 
     private String resolveUserRole(UUID userId, String fallbackRole) {
         try {
-            ApiResponse<com.backend.documentservice.dto.response.InternalUserStatusResponse> response =
+            ApiResponse<InternalUserStatusResponse> response =
                     subscriptionClient.getUserStatus(userId);
             String roleName = response != null && response.getData() != null
                     ? response.getData().getRoleName()
@@ -1160,9 +1160,9 @@ public class ProjectService {
      * discarded its original layout and decoration.
      */
     private String foldSignature(String signature) {
-        return java.text.Normalizer.normalize(signature, java.text.Normalizer.Form.NFKC)
+        return Normalizer.normalize(signature, Normalizer.Form.NFKC)
                 .replaceAll("[^\\p{L}\\p{N}]", "")
-                .toLowerCase(java.util.Locale.ROOT);
+                .toLowerCase(Locale.ROOT);
     }
 
     /** Whether a revised slide's table is the table the previous page already has (both none counts). */
@@ -1208,8 +1208,8 @@ public class ProjectService {
 
         // Slides the revision left untouched keep their layout, formatting and
         // exact table/chart data; only slides whose content changed are rebuilt.
-        List<SlidePage> unmatchedPrevious = new java.util.ArrayList<>(previousPages == null ? List.of() : previousPages);
-        List<SlidePage> slidePagesToSave = new java.util.ArrayList<>();
+        List<SlidePage> unmatchedPrevious = new ArrayList<>(previousPages == null ? List.of() : previousPages);
+        List<SlidePage> slidePagesToSave = new ArrayList<>();
         for (int i = 0; i < generatedSlides.size(); i++) {
             JsonNode slideNode = generatedSlides.get(i);
 
@@ -1282,7 +1282,7 @@ public class ProjectService {
                     // changed or removed needs the slide laid out afresh.
                     SlidePage previous = previousPages.get(i);
                     if (unmatchedPrevious.contains(previous) && sameTable(slideNode.path("table"), previous)) {
-                        List<String> revisedBullets = new java.util.ArrayList<>();
+                        List<String> revisedBullets = new ArrayList<>();
                         slideNode.path("bullets").forEach(bullet -> revisedBullets.add(textOf(bullet)));
                         ImportedSlideReviser.Poured poured = new ImportedSlideReviser(objectMapper).pour(
                                 previous.getRichText(), previous.getElements(), title, revisedBullets);
@@ -1316,7 +1316,7 @@ public class ProjectService {
 
         JsonNode objectivesNode = deckNode.path("learning_objectives");
         if (objectivesNode.isArray()) {
-            List<String> objectives = new java.util.ArrayList<>();
+            List<String> objectives = new ArrayList<>();
             objectivesNode.forEach(item -> {
                 String objective = item.asText("").trim();
                 if (!objective.isEmpty()) objectives.add(objective);
@@ -1578,7 +1578,7 @@ public class ProjectService {
         getProjectDetail(projectId, userId);
 
         List<SlidePage> currentPages = slidePageRepository.findByProjectIdOrderByPageIndexAsc(projectId);
-        java.util.Map<UUID, SlidePage> currentPagesMap = currentPages.stream()
+        Map<UUID, SlidePage> currentPagesMap = currentPages.stream()
                 .collect(Collectors.toMap(SlidePage::getId, page -> page));
 
         List<UUID> requestIds = requests.stream()
@@ -1593,7 +1593,7 @@ public class ProjectService {
             slidePageRepository.deleteAll(pagesToDelete);
         }
 
-        List<SlidePage> pagesToSave = new java.util.ArrayList<>();
+        List<SlidePage> pagesToSave = new ArrayList<>();
         for (int i = 0; i < requests.size(); i++) {
             SlidePageUpdateRequest req = requests.get(i);
             SlidePage page;
@@ -1991,19 +1991,22 @@ public class ProjectService {
         return projectRepository.count();
     }
 
-    public long countProjectsBefore(java.time.Instant date) {
+    public long countProjectsBefore(Instant date) {
         return projectRepository.countProjectsBefore(date);
     }
 
-    public long countProjectsBetween(java.time.Instant startDate, java.time.Instant endDate) {
+    public long countProjectsBetween(Instant startDate, Instant endDate) {
         return projectRepository.countProjectsBetween(startDate, endDate);
     }
 
-    public java.util.List<Object[]> getTopActiveUsers(int limit) {
-        return projectRepository.findTopActiveUsers(org.springframework.data.domain.PageRequest.of(0, limit));
+    public List<Object[]> getTopActiveUsers(int limit) {
+        return projectRepository.findTopActiveUsersBetween(
+                Instant.EPOCH,
+                Instant.now().plusSeconds(1),
+                PageRequest.of(0, limit));
     }
 
-    public java.util.List<Object[]> getProjectsCountByMonth(int year, java.time.Instant startDate, java.time.Instant endDate) {
+    public List<Object[]> getProjectsCountByMonth(int year, Instant startDate, Instant endDate) {
         return projectRepository.countProjectsByMonth(year, startDate, endDate);
     }
 
@@ -2011,65 +2014,74 @@ public class ProjectService {
         return projectRepository.countDistinctOwners();
     }
 
-    public long countUserProjectsBefore(UUID ownerId, java.time.Instant date) {
+    public long countUserProjectsBefore(UUID ownerId, Instant date) {
         return projectRepository.countByOwnerIdAndCreatedAtBefore(ownerId, date);
     }
 
-    public long countUserProjectsBetween(UUID ownerId, java.time.Instant startDate, java.time.Instant endDate) {
+    public long countUserProjectsBetween(UUID ownerId, Instant startDate, Instant endDate) {
         return projectRepository.countByOwnerIdAndCreatedAtBetween(ownerId, startDate, endDate);
     }
 
-    public java.util.Map<String, Object> getProjectDashboardStats(java.time.Instant startDate, java.time.Instant endDate, int year, int topUsersLimit) {
+    public Map<String, Object> getProjectDashboardStats(Instant startDate, Instant endDate, int year, int topUsersLimit) {
         log.info("[document-service] Đang tính toán thống kê dashboard dự án slide tổng hợp...");
 
-        long prevCount = projectRepository.countProjectsBefore(startDate);
+        Duration rangeDuration = Duration.between(startDate, endDate);
+        Instant previousStart = startDate.minus(rangeDuration);
+
+        long prevCount = projectRepository.countProjectsBetween(previousStart, startDate);
         long currentCount = projectRepository.countProjectsBetween(startDate, endDate);
         long totalCount = projectRepository.count();
 
-        java.util.Map<String, Long> rangeCountMap = new java.util.HashMap<>();
+        Map<String, Long> rangeCountMap = new HashMap<>();
         rangeCountMap.put("previous_value", prevCount);
         rangeCountMap.put("current_value", currentCount);
         rangeCountMap.put("total_value", totalCount);
 
-        long distinctOwners = projectRepository.countDistinctOwners();
+        long currentDistinctOwners = projectRepository.countDistinctOwnersBetween(startDate, endDate);
+        long previousDistinctOwners = projectRepository.countDistinctOwnersBetween(previousStart, startDate);
+        Map<String, Long> ownerRangeCountMap = new HashMap<>();
+        ownerRangeCountMap.put("previous_value", previousDistinctOwners);
+        ownerRangeCountMap.put("current_value", currentDistinctOwners);
 
-        java.util.List<Object[]> monthlyCounts = projectRepository.countProjectsByMonth(year, startDate, endDate);
+        List<Object[]> monthlyCounts = projectRepository.countProjectsByMonth(year, startDate, endDate);
 
-        java.util.List<Object[]> rawTop = projectRepository.findTopActiveUsers(org.springframework.data.domain.PageRequest.of(0, topUsersLimit));
-        java.util.List<UUID> topUserIds = new java.util.ArrayList<>();
+        List<Object[]> rawTop = projectRepository.findTopActiveUsersBetween(
+                startDate, endDate, PageRequest.of(0, topUsersLimit));
+        List<UUID> topUserIds = new ArrayList<>();
         for (Object[] row : rawTop) {
             topUserIds.add((UUID) row[0]);
         }
 
-        java.util.Map<String, java.util.Map<String, Long>> topUserStats = new java.util.HashMap<>();
+        Map<String, Map<String, Long>> topUserStats = new HashMap<>();
         if (!topUserIds.isEmpty()) {
-            java.util.List<Object[]> prevCountsList = projectRepository.countProjectsBeforeForUsers(topUserIds, startDate);
-            java.util.List<Object[]> currentCountsList = projectRepository.countProjectsBetweenForUsers(topUserIds, startDate, endDate);
+            List<Object[]> prevCountsList = projectRepository.countProjectsBetweenForUsers(topUserIds, previousStart, startDate);
+            List<Object[]> currentCountsList = projectRepository.countProjectsBetweenForUsers(topUserIds, startDate, endDate);
 
-            java.util.Map<String, Long> prevCountsMap = new java.util.HashMap<>();
+            Map<String, Long> prevCountsMap = new HashMap<>();
             for (Object[] row : prevCountsList) {
                 prevCountsMap.put(row[0].toString(), ((Number) row[1]).longValue());
             }
 
-            java.util.Map<String, Long> currentCountsMap = new java.util.HashMap<>();
+            Map<String, Long> currentCountsMap = new HashMap<>();
             for (Object[] row : currentCountsList) {
                 currentCountsMap.put(row[0].toString(), ((Number) row[1]).longValue());
             }
 
             for (UUID uId : topUserIds) {
                 String uIdStr = uId.toString();
-                java.util.Map<String, Long> uMap = new java.util.HashMap<>();
+                Map<String, Long> uMap = new HashMap<>();
                 uMap.put("previous_value", prevCountsMap.getOrDefault(uIdStr, 0L));
                 uMap.put("current_value", currentCountsMap.getOrDefault(uIdStr, 0L));
                 topUserStats.put(uIdStr, uMap);
             }
         }
 
-        java.util.List<Object[]> dailyCounts = projectRepository.countProjectsByDay(startDate, endDate);
+        List<Object[]> dailyCounts = projectRepository.countProjectsByDay(startDate, endDate);
 
-        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        Map<String, Object> result = new HashMap<>();
         result.put("range_count", rangeCountMap);
-        result.put("distinct_owners_count", distinctOwners);
+        result.put("distinct_owners_count", currentDistinctOwners);
+        result.put("owner_range_count", ownerRangeCountMap);
         result.put("monthly_counts", monthlyCounts);
         result.put("top_users_stats", topUserStats);
         result.put("daily_counts", dailyCounts);

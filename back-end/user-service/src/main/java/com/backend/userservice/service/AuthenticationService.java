@@ -110,6 +110,9 @@ public class AuthenticationService {
                 .email(email)
                 .username(generateUsernameFromEmail(email))
                 .build();
+        userEntity.setProfile(UserProfileEntity.builder()
+                .fullName(createUserRequest.getFullName().trim())
+                .build());
 
         userEntity.setPassword(passwordEncoder.encode(createUserRequest.getPassword()));
 
@@ -133,7 +136,7 @@ public class AuthenticationService {
     }
 
     private void sendVerificationEmail(UserEntity userEntity) {
-        String verificationCode = String.format("%08d", new java.util.Random().nextInt(100000000));
+        String verificationCode = String.format("%08d", new Random().nextInt(100000000));
         String redisKey = "VERIFY_ACCOUNT_" + userEntity.getId() + "_" + verificationCode;
         redisTemplate.opsForValue().set(redisKey, "", 15, TimeUnit.MINUTES);
 
@@ -328,7 +331,7 @@ public class AuthenticationService {
                     .googleId(googleUserInfo.getSub())
                     .status(Status.USER_STATUS.VERIFIED)
                     .emailVerified(true)
-                    .roles(new HashSet<>(java.util.Set.of(defaultRole)))
+                    .roles(new HashSet<>(Set.of(defaultRole)))
                     .build();
             user.setProfile(UserProfileEntity.builder()
                     .fullName(googleUserInfo.getName())
@@ -466,7 +469,7 @@ public class AuthenticationService {
         UserEntity user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
 
-        String otpCode = String.format("%08d", new java.util.Random().nextInt(1000000));
+        String otpCode = String.format("%08d", new Random().nextInt(1000000));
         String redisKey = "FORGOT_PASSWORD_OTP_" + email;
         // Ghi đè mã OTP cũ nếu có và reset lại thời gian hết hạn 15 phút
         redisTemplate.opsForValue().set(redisKey, otpCode, 15, TimeUnit.MINUTES);
