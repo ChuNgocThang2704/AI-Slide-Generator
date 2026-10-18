@@ -38,6 +38,9 @@
 .e2-home-button:focus-visible { outline: 2px solid #a89fff; outline-offset: 2px; }
 .e2-top-right { display:flex; align-items:center; gap:10px; flex-shrink:0; }
 .e2-top-right { position:relative; }
+/* The actions sit one step below the deck title, not level with it. */
+.e2-top-right .btn { height:32px; padding:0 10px; gap:6px; font-size:.8rem; font-weight:600; letter-spacing:0; }
+.e2-top-right .btn svg { width:14px; height:14px; }
 .e2-export-menu {
   position:absolute;
   z-index:120;
