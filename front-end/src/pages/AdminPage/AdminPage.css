@@ -157,7 +157,19 @@ html[data-theme='light'] .admin-tab.active { background: #fff; }
 .admin-table tbody tr:hover td { background: color-mix(in srgb, #6c63ff 5%, transparent); }
 .admin-table .num-cell { white-space: nowrap; color: var(--app-text-secondary); }
 .admin-table .num-cell strong { color: var(--app-text); }
-.members-table { min-width: 860px; }
+.members-table { min-width: 980px; }
+.role-switch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--adm-soft); }
+.role-switch button {
+  min-width: 52px; height: 26px; padding: 0 9px; border: 0; border-radius: 6px; cursor: pointer;
+  color: var(--app-text-secondary); background: transparent; font: inherit; font-size: .74rem; font-weight: 650;
+}
+.role-switch button:hover:not(:disabled) { color: var(--app-text); background: color-mix(in srgb, var(--app-text) 7%, transparent); }
+.role-switch button.active { color: var(--app-text); background: var(--app-surface-raised); box-shadow: 0 1px 3px rgba(16, 24, 40, .14); cursor: default; }
+html[data-theme='light'] .role-switch button.active { background: #fff; }
+.role-switch button.active.admin,
+html[data-theme='light'] .role-switch button.active.admin { color: #fff; background: #6c63ff; }
+.role-switch button:disabled:not(.active) { cursor: not-allowed; opacity: .55; }
+.role-switch.saving { opacity: .6; }
 .members-table td:nth-child(1), .members-table td:nth-child(2) { overflow-wrap: anywhere; }
 .last-login-cell { color: var(--app-text-secondary); font-size: .8rem; white-space: nowrap; }
 .status-dot { display: inline-flex; align-items: center; gap: 7px; color: var(--app-text-secondary); font-size: .8rem; font-weight: 600; white-space: nowrap; }

@@ -66,6 +66,9 @@ const packageTone = (value) => {
   return 'free';
 };
 
+const roleNamesOf = (member) => (member?.roles || []).map((role) => role?.name || role?.code).filter(Boolean);
+const isAdminMember = (member) => roleNamesOf(member).some((name) => name === 'ADMIN' || name === 'ROLE_ADMIN');
+
 const formatLastLogin = (lastLoginAt, locale, tr) => {
   if (!lastLoginAt) return tr('Chưa đăng nhập');
   const date = new Date(lastLoginAt);
@@ -230,6 +233,37 @@ export default function AdminPage() {
     setStartDate(start);
     setEndDate(end);
     loadTabData(start, end);
+  };
+
+  const [roleSavingId, setRoleSavingId] = useState(null);
+  const adminCount = usersList.filter(isAdminMember).length;
+
+  // Admin is added to or removed from the member's roles; their plan role (USER_FREE/PRO/ULTRA) stays.
+  const handleRoleChange = async (member, makeAdmin) => {
+    if (isAdminMember(member) === makeAdmin) return;
+    const name = member.profile?.fullName || member.fullName || member.username || member.email;
+    const confirmed = await confirmDialog({
+      title: makeAdmin ? tr('Cấp quyền Admin') : tr('Chuyển về User'),
+      message: makeAdmin
+        ? tr('{{name}} sẽ vào được trang quản trị (doanh thu, danh sách và xoá thành viên). Có hiệu lực từ lần đăng nhập tiếp theo của họ.', { name })
+        : tr('{{name}} sẽ không vào được trang quản trị nữa. Có hiệu lực từ lần đăng nhập tiếp theo của họ.', { name }),
+      confirmLabel: makeAdmin ? tr('Cấp quyền Admin') : tr('Chuyển về User'),
+      danger: !makeAdmin,
+    });
+    if (!confirmed) return;
+    const others = roleNamesOf(member).filter((role) => role !== 'ADMIN' && role !== 'ROLE_ADMIN');
+    const roles = makeAdmin ? [...others, 'ADMIN'] : (others.length ? others : ['USER_FREE']);
+    setRoleSavingId(member.id);
+    try {
+      const updated = await adminService.updateUserRoles(member.id, roles);
+      const nextRoles = updated?.roles ? [...updated.roles] : roles.map((role) => ({ name: role }));
+      setUsersList((current) => current.map((item) => (item.id === member.id ? { ...item, roles: nextRoles } : item)));
+      addToast(makeAdmin ? tr('Đã cấp quyền Admin') : tr('Đã chuyển về User'), 'success');
+    } catch (err) {
+      addToast(err.message || tr('Không đổi được vai trò'), 'error');
+    } finally {
+      setRoleSavingId(null);
+    }
   };
 
   const handleDeleteUser = async (userId) => {
@@ -616,6 +650,7 @@ export default function AdminPage() {
                       <tr>
                         <th>{tr('Tên người dùng')}</th>
                         <th>Email</th>
+                        <th>{tr('Vai trò')}</th>
                         <th>{tr('Gói cước')}</th>
                         <th>{tr('Trạng thái')}</th>
                         <th>{tr('Đăng nhập gần nhất')}</th>
@@ -630,6 +665,22 @@ export default function AdminPage() {
                         <tr key={u.id}>
                           <td><strong>{u.profile?.fullName || u.fullName || u.username || 'N/A'}</strong></td>
                           <td>{u.email}</td>
+                          <td>
+                            {(() => {
+                              const admin = isAdminMember(u);
+                              const self = u.email === user?.email;
+                              const lastAdmin = admin && adminCount <= 1;
+                              const locked = roleSavingId === u.id || self || lastAdmin;
+                              const hint = self ? tr('Không thể tự đổi vai trò của chính mình')
+                                : lastAdmin ? tr('Cần giữ ít nhất một Admin') : undefined;
+                              return (
+                                <div className={`role-switch${roleSavingId === u.id ? ' saving' : ''}`} role="group" aria-label={tr('Vai trò')} title={hint}>
+                                  <button type="button" className={admin ? '' : 'active'} aria-pressed={!admin} disabled={locked || !admin} onClick={() => handleRoleChange(u, false)}>User</button>
+                                  <button type="button" className={admin ? 'active admin' : ''} aria-pressed={admin} disabled={locked || admin} onClick={() => handleRoleChange(u, true)}>Admin</button>
+                                </div>
+                              );
+                            })()}
+                          </td>
                           <td>
                             <span className={`role-badge ${packageMeta.className}`}>
                               {tr(packageMeta.label)}

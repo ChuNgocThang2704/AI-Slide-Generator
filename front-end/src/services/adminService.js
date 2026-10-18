@@ -55,6 +55,12 @@ export const adminService = {
     return normalizeApiResponse(response.data);
   },
 
+  // Replaces the user's roles (admin only on the server); the change applies from their next sign-in.
+  async updateUserRoles(userId, roles) {
+    const response = await apiClient.post(`/users/${userId}`, { roles });
+    return normalizeApiResponse(response.data);
+  },
+
   // ── STATISTIC & DASHBOARD APIS ──
   async getRevenueDashboard(startDate, endDate) {
     const response = await apiClient.get('/statistic/dashboard/revenue', {
