@@ -197,7 +197,8 @@ public class UserSubscriptionService {
         }
         subscriptionRepository.save(sub);
 
-        saveHistoryLog(sub.getUserId(), Constants.SUBSCRIPTION_ACTION.REGISTER, pack.getCode(),
+        // A paid checkout always moves the user onto a paid plan, so it is logged as an upgrade.
+        saveHistoryLog(sub.getUserId(), Constants.SUBSCRIPTION_ACTION.UPGRADE, pack.getCode(),
                 "Thanh toan " + sub.getPaymentProvider() + " thanh cong cho orderCode: " + orderCode);
         log.info("[subscription-service] Nâng cấp thành công gói {} cho userId: {}", pack.getCode(), sub.getUserId());
     }

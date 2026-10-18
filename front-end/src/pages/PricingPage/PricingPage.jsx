@@ -316,7 +316,7 @@ export default function PricingPage() {
 
             {history.length > 0 && (
               <div className="current-sub-card" style={{ gridColumn: 'span 2', marginTop: 12 }}>
-                <h3 style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: 12, marginBottom: 12 }}>{tr('Lịch sử nâng cấp')}</h3>
+                <h3 style={{ borderBottom: '1px solid var(--app-border)', paddingBottom: 12, marginBottom: 12 }}>{tr('Lịch sử nâng cấp')}</h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 200, overflowY: 'auto', paddingRight: 6 }}>
                   {history.map((h) => {
                     const actionLabels = {
@@ -326,10 +326,13 @@ export default function PricingPage() {
                       3: 'Hủy gia hạn',
                       4: 'Gia hạn/Kích hoạt lại'
                     };
+                    // A paid plan bought through checkout was once logged as "created" (0); it is an upgrade.
+                    const paidPlan = h.newPackageCode && String(h.newPackageCode).toUpperCase() !== 'FREE';
+                    const action = Number(h.action) === 0 && paidPlan ? 1 : h.action;
                     return (
-                      <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', paddingBottom: 8, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                      <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', paddingBottom: 8, borderBottom: '1px solid var(--app-border)' }}>
                         <div>
-                          <strong style={{ color: 'var(--text-primary)' }}>{tr(actionLabels[h.action] || 'Giao dịch')}</strong>
+                          <strong style={{ color: 'var(--text-primary)' }}>{tr(actionLabels[action] || 'Giao dịch')}</strong>
                           {h.newPackageCode && <span style={{ marginLeft: 8, color: '#f72585', fontSize: '0.78rem', background: 'rgba(247,37,133,0.1)', padding: '2px 8px', borderRadius: 4 }}>{h.newPackageCode}</span>}
                           {h.note && <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: 2 }}>{h.note}</div>}
                         </div>
