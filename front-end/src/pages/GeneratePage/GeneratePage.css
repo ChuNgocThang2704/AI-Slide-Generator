@@ -278,8 +278,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
+.gen2-source-heading .gen2-label,
+.gen2-library-trigger { white-space: nowrap; }
 
 .gen2-library-trigger {
   display: inline-flex;

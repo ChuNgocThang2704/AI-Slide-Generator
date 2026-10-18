@@ -1,6 +1,7 @@
 /* DashboardPage.css */
 .dashboard { padding: 40px 0 80px; }
 
+.dash-header > div { min-width: 0; max-width: 100%; }
 .dash-header {
   display: flex;
   align-items: flex-start;
@@ -10,7 +11,7 @@
   flex-wrap: wrap;
 }
 
-.dash-title { font-family:'Be Vietnam Pro',sans-serif; font-size: 2rem; font-weight: 800; }
+.dash-title { font-family:'Be Vietnam Pro',sans-serif; font-size: 2rem; font-weight: 800; overflow-wrap: anywhere; }
 .dash-subtitle { color: rgba(255,255,255,0.5); margin-top: 6px; }
 
 /* Stats */
@@ -81,7 +82,7 @@
   flex-wrap: wrap;
 }
 
-.dash-search { position: relative; flex: 1; max-width: 360px; }
+.dash-search { position: relative; flex: 1 1 220px; min-width: 0; max-width: 360px; }
 
 .search-icon {
   position: absolute;
