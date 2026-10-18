@@ -4,8 +4,8 @@ import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useUIStore } from '../../store';
 import { adminService } from '../../services/adminService';
 import { 
-  Users, ShieldAlert, Trash2, KeyRound,
-  AlertTriangle, ShieldCheck, Loader2,
+  Users, Trash2,
+  AlertTriangle, Loader2,
   TrendingUp, DollarSign, BarChart3, Activity,
   RefreshCw, Zap, AlertCircle,
   ArrowUpRight, ArrowDownRight, Sparkles, Clock, CreditCard, LayoutDashboard
@@ -80,7 +80,6 @@ const ADMIN_TABS = [
   { id: 'revenue-stats', label: 'Doanh thu & Giao dịch', icon: TrendingUp },
   { id: 'user-stats', label: 'Hoạt động & AI Usage', icon: Activity },
   { id: 'users', label: 'Quản lý thành viên', icon: Users },
-  { id: 'roles', label: 'Vai trò & Quyền hạn', icon: ShieldAlert },
 ];
 
 const SlideTrendTooltip = ({ active, payload }) => {
@@ -128,8 +127,6 @@ export default function AdminPage() {
 
   // States for management tabs
   const [usersList, setUsersList] = useState([]);
-  const [rolesList, setRolesList] = useState([]);
-  const [permsList, setPermsList] = useState([]);
   const [, setAiConfigs] = useState([
     {
       roleCode: 'USER_FREE',
@@ -198,11 +195,6 @@ export default function AdminPage() {
         } else {
           setUsersList(getMockUsers());
         }
-      } else if (activeTab === 'roles') {
-        const rolesData = await adminService.getRoles();
-        const permsData = await adminService.getPermissions();
-        setRolesList(rolesData || getMockRoles());
-        setPermsList(permsData || getMockPermissions());
       } else if (activeTab === 'configs') {
         try {
           const configs = await adminService.getAIConfigs();
@@ -216,10 +208,6 @@ export default function AdminPage() {
     } catch (err) {
       console.error(err);
       if (activeTab === 'users') setUsersList(getMockUsers());
-      if (activeTab === 'roles') {
-        setRolesList(getMockRoles());
-        setPermsList(getMockPermissions());
-      }
     } finally {
       setLoading(false);
     }
@@ -300,7 +288,7 @@ export default function AdminPage() {
           <span className="admin-heading-icon"><LayoutDashboard size={20} /></span>
           <div>
             <h1 className="admin-title">{tr('Quản trị hệ thống')}</h1>
-            <p className="admin-desc">{tr('Báo cáo doanh thu, chỉ số AI Usage, phân tích thành viên và phân quyền hệ thống')}</p>
+            <p className="admin-desc">{tr('Báo cáo doanh thu, chỉ số AI Usage và quản lý thành viên')}</p>
           </div>
         </header>
 
@@ -674,52 +662,6 @@ export default function AdminPage() {
               </div>
             )}
 
-            {/* TAB: VAI TRÒ & QUYỀN HẠN */}
-            {activeTab === 'roles' && (
-              <div className="tab-pane">
-                <div className="pane-header">
-                  <h3>{tr('Phân quyền chức năng (RBAC)')}</h3>
-                  <p>{tr('Xem và tùy chọn các quyền hạn chi tiết gắn với từng nhóm vai trò thành viên.')}</p>
-                </div>
-
-                <div className="rbac-grid">
-                  <div className="rbac-section">
-                    <h4>{tr('Danh sách Quyền (Permissions)')}</h4>
-                    <div className="rbac-list">
-                      {permsList.map(p => (
-                        <div key={p.name || p.code} className="rbac-item">
-                          <ShieldCheck size={14} className="doc-icon-color" />
-                          <div>
-                            <strong>{p.name || p.code}</strong>
-                            <span>{p.description || tr('Không có mô tả')}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="rbac-section">
-                    <h4>{tr('Vai trò (Roles)')}</h4>
-                    <div className="rbac-list">
-                      {rolesList.map(r => (
-                        <div key={r.name || r.code} className="rbac-item card-style">
-                          <div>
-                            <strong><KeyRound size={14} /> {r.name || r.code}</strong>
-                            <span>{r.description || tr('Không có mô tả')}</span>
-                            <div className="rbac-badge-list">
-                              {(r.permissions || []).map(p => (
-                                <span key={p.name || p.code} className="rbac-tag">{p.name || p.code}</span>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
           </div>
         </div>
 
@@ -734,37 +676,5 @@ function getMockUsers() {
     { id: 'u2', email: 'chuthanglsz@gmail.com', fullName: 'Chu Thắng', status: 'ACTIVE', roles: [{ code: 'USER_FREE', name: 'USER_FREE' }] },
     { id: 'u3', email: 'userpro@example.com', fullName: 'Trần Văn Pro', status: 'ACTIVE', roles: [{ code: 'USER_PRO', name: 'USER_PRO' }] },
     { id: 'u4', email: 'banneduser@example.com', fullName: 'Tài Khoản Spamer', status: 'BANNED', roles: [{ code: 'USER_FREE', name: 'USER_FREE' }] }
-  ];
-}
-
-function getMockRoles() {
-  return [
-    { 
-      code: 'ADMIN', 
-      name: 'ADMIN', 
-      description: 'Quản trị viên toàn quyền hệ thống', 
-      permissions: [{ code: 'EXPORT_PPTX' }, { code: 'EXPORT_PDF' }, { code: 'GEN_IMAGE_FLUX' }, { code: 'SYNC_AI_CONFIGS' }] 
-    },
-    { 
-      code: 'USER_PRO', 
-      name: 'USER_PRO', 
-      description: 'Thành viên gói chuyên nghiệp trả phí', 
-      permissions: [{ code: 'EXPORT_PPTX' }, { code: 'EXPORT_PDF' }, { code: 'GEN_IMAGE_FLUX' }] 
-    },
-    { 
-      code: 'USER_FREE', 
-      name: 'USER_FREE', 
-      description: 'Thành viên dùng thử miễn phí mặc định', 
-      permissions: [{ code: 'EXPORT_PDF' }] 
-    }
-  ];
-}
-
-function getMockPermissions() {
-  return [
-    { code: 'EXPORT_PPTX', name: 'Xuất slide PPTX', description: 'Cho phép xuất tệp PowerPoint vật lý về máy' },
-    { code: 'EXPORT_PDF', name: 'Xuất slide PDF', description: 'Cho phép convert slide sang file PDF' },
-    { code: 'GEN_IMAGE_FLUX', name: 'Sinh ảnh minh họa', description: 'Quyền tạo ảnh minh họa cho bài trình chiếu' },
-    { code: 'SYNC_AI_CONFIGS', name: 'Đồng bộ cấu hình', description: 'Thay đổi giới hạn tạo slide của các gói cước' }
   ];
 }

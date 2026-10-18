@@ -231,6 +231,7 @@ const ENGLISH = {
   'Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn': 'Enter a topic and AI will create the presentation for you.',
   'Bài trình chiếu gần đây': 'Recent presentations',
   'Bài gần đây': 'Recent decks',
+  'Báo cáo doanh thu, chỉ số AI Usage và quản lý thành viên': 'Revenue reports, AI usage metrics and member management',
   'Đã có phiên bản mới của LecGen. Tải lại trang để dùng bản mới nhất.': 'A new version of LecGen is available. Reload the page to use it.',
   'Đang mở bài trình chiếu...': 'Opening the presentation...',
   'Quản trị hệ thống': 'System administration',
