@@ -8,7 +8,7 @@ import { artImageToPng, dotsToPng } from '../utils/exportGraphics';
 import { hasOwnOrnaments, themeOrnaments } from '../utils/themeOrnaments';
 import { isBackdrop } from '../utils/templateArt';
 import { ICON_COMPONENTS } from '../components/slides/iconMap';
-import { withGeneratedThemes } from '../utils/generatedTheme';
+import { buildGeneratedTheme, isGeneratedTheme, withGeneratedThemes } from '../utils/generatedTheme';
 import { fitTextToBox } from '../utils/textFit';
 
 const PX_PER_INCH = 72;
@@ -35,6 +35,17 @@ const THEMES = withGeneratedThemes(BASE_THEMES, (built) => built.exportPalette);
 const cleanColor = (value, fallback = '000000') => {
   const match = String(value || '').match(/[0-9a-f]{6}/i);
   return match ? match[0].toUpperCase() : fallback;
+};
+
+// The editor's chart palette (StructuredVisual.jsx), so series keep the colours they have on screen.
+const CHART_COLORS = ['14B8A6', '6366F1', 'F59E0B', 'EC4899', '22C55E', '38BDF8', 'F97316', 'A855F7'];
+
+// `top` laid over `bottom` at `alpha`, both as six hex digits: how a translucent fill looks on the slide.
+const blend = (top, bottom, alpha) => {
+  const channels = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const a = channels(cleanColor(top));
+  const b = channels(cleanColor(bottom, 'FFFFFF'));
+  return a.map((value, i) => Math.round(value * alpha + b[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('').toUpperCase();
 };
 
 const cleanFont = (value) => String(value || 'Arial').split(',')[0].replace(/["']/g, '').trim() || 'Arial';
@@ -157,12 +168,13 @@ function textRuns(value) {
   };
   const walkList = (list, level) => {
     const ordered = list.tagName === 'OL';
+    const plain = list.classList.contains('slide-plain');
     const code = BULLET_CODES[Array.from(list.classList).find((name) => BULLET_CODES[name])];
     Array.from(list.children).forEach((item) => {
       if (item.tagName !== 'LI') return;
       addParagraph(item, {
         level,
-        bullet: ordered ? { type: 'number' } : code ? { characterCode: code, indent: 22 } : { indent: 22 },
+        ...(plain ? {} : { bullet: ordered ? { type: 'number' } : code ? { characterCode: code, indent: 22 } : { indent: 22 } }),
       });
       Array.from(item.children).forEach((nested) => {
         if (nested.tagName === 'UL' || nested.tagName === 'OL') walkList(nested, level + 1);
@@ -386,7 +398,128 @@ function boxLook(style) {
   return look;
 }
 
-function addEditableText(pptxSlide, element, theme) {
+// The canvas pads a box for its title treatment (ElementCanvas.css .decor-*), so the text clears it.
+function decorMargin(element, margin) {
+  const [left, right, bottom, top] = Array.isArray(margin) ? margin : [margin, margin, margin, margin];
+  if (element.decor === 'rule-left') return [Math.max(left, 22), right, bottom, top];
+  if (element.decor === 'underline' || element.decor === 'underline-center') return [left, right, Math.max(bottom, 16), top];
+  return margin;
+}
+
+// Card fill and outline as the canvas draws them (--card-bg / --card-border), flattened onto the slide.
+function cardLook(themeId, theme) {
+  const dark = parseInt(cleanColor(theme.bg, 'FFFFFF').slice(0, 2), 16) < 90;
+  const vars = isGeneratedTheme(themeId) ? buildGeneratedTheme(themeId).cssVars : {};
+  const flatten = (value, fallbackAlpha) => {
+    const m = /rgba\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)[,\s/]+([0-9.]+)/.exec(String(value || ''));
+    if (m) return blend([m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join(''), theme.bg, Number(m[4]));
+    return blend(dark ? 'FFFFFF' : (theme.primary || theme.accent), theme.bg, fallbackAlpha);
+  };
+  return { fill: flatten(vars['--card-bg'], 0.06), border: flatten(vars['--card-border'], 0.2) };
+}
+
+// A list shown as cards (ul.slide-cards) becomes one rounded box per item on the canvas's grid:
+// N columns, 14px gaps, 13px/16px padding, each row as tall as its tallest card.
+function addCardList(pptxSlide, element, theme, themeId) {
+  const style = element.style || {};
+  const holder = document.createElement('div');
+  holder.innerHTML = String(element.content || '');
+  const list = holder.querySelector('ul.slide-cards');
+  const items = list ? Array.from(list.children).filter((node) => node.tagName === 'LI') : [];
+  if (!items.length) return false;
+  const columns = Math.max(1, Number(style['--slide-card-cols']) || 2);
+  const gap = 14;
+  const fontSize = Math.max(5, Number(style.fontSize) || 16);
+  const lineHeight = Math.max(1, Number(style.lineHeight) || 1.4);
+  const cardWidth = (Number(element.width) - gap * (columns - 1)) / columns;
+  // Generous per-character width: PowerPoint may set the text in a wider fallback font, and a card
+  // whose text runs past its bottom edge looks broken, while a little spare room does not.
+  const charsPerLine = Math.max(8, Math.floor((cardWidth - 32) / (fontSize * 0.56)));
+  const heightOf = (item) => {
+    const text = (item.textContent || '').replace(/\s+/g, ' ').trim();
+    return (Math.ceil(text.length / charsPerLine) + 0.4) * fontSize * lineHeight + 26;
+  };
+  const look = cardLook(themeId, theme);
+  const rows = Math.ceil(items.length / columns);
+  // The rows share the box's height when the text needs no more, as the grid fills it on the canvas.
+  const roomPerRow = (Number(element.height) - gap * (rows - 1)) / rows;
+  let top = Number(element.y);
+  for (let start = 0; start < items.length; start += columns) {
+    const row = items.slice(start, start + columns);
+    const rowHeight = Math.max(...row.map(heightOf), Math.min(roomPerRow, Math.max(...row.map(heightOf)) * 1.15));
+    row.forEach((item, column) => {
+      pptxSlide.addText(textRuns(`<p>${item.innerHTML}</p>`), {
+        shape: 'roundRect',
+        rectRadius: 0.12,
+        fill: { color: look.fill },
+        line: { color: look.border, width: 0.75 },
+        x: toInches(Number(element.x) + column * (cardWidth + gap)),
+        y: toInches(top),
+        w: toInches(cardWidth),
+        h: toInches(rowHeight),
+        margin: [16, 16, 13, 13],
+        fontFace: cleanFont(style.fontFamily),
+        fontSize,
+        color: cleanColor(style.color, theme.textSub),
+        valign: 'top',
+        lineSpacingMultiple: lineHeight,
+        // No shrink-to-fit: every card keeps the list's one size, as on the canvas.
+      });
+    });
+    top += rowHeight + gap;
+  }
+  return true;
+}
+
+// A list the canvas flows into columns (--slide-cols, 40px apart) as its column groups: split at an
+// item marked .slide-column-start, otherwise balanced by length like CSS columns.
+function columnGroups(element) {
+  const columns = Math.round(Number(element.style?.['--slide-cols']) || 1);
+  if (columns < 2) return null;
+  const holder = document.createElement('div');
+  holder.innerHTML = String(element.content || '');
+  const list = holder.querySelector('ul, ol');
+  const items = list ? Array.from(list.children).filter((node) => node.tagName === 'LI') : [];
+  if (items.length < 2 || holder.children.length !== 1) return null;
+  const groups = [];
+  const marked = items.some((item) => item.classList.contains('slide-column-start'));
+  if (marked) {
+    items.forEach((item, index) => {
+      if (index === 0 || item.classList.contains('slide-column-start')) groups.push([]);
+      groups[groups.length - 1].push(item);
+    });
+  } else {
+    const lengths = items.map((item) => (item.textContent || '').length + 40);
+    const share = lengths.reduce((sum, value) => sum + value, 0) / columns;
+    let running = 0;
+    // An item opens the next column when its middle falls past the current column's share.
+    items.forEach((item, index) => {
+      const crosses = running + lengths[index] / 2 > share * groups.length;
+      if (!groups.length || (crosses && groups.length < columns && groups[groups.length - 1].length)) groups.push([]);
+      groups[groups.length - 1].push(item);
+      running += lengths[index];
+    });
+  }
+  if (groups.length < 2) return null;
+  const open = list.outerHTML.slice(0, list.outerHTML.indexOf('>') + 1);
+  const close = `</${list.tagName.toLowerCase()}>`;
+  return groups.map((group) => `${open}${group.map((item) => item.outerHTML).join('')}${close}`);
+}
+
+function addEditableText(pptxSlide, element, theme, themeId) {
+  if (/class="[^"]*slide-cards/.test(String(element.content || '')) && addCardList(pptxSlide, element, theme, themeId)) return;
+  const groups = columnGroups(element);
+  if (groups) {
+    const gap = 40;
+    const width = (Number(element.width) - gap * (groups.length - 1)) / groups.length;
+    // Each column is a plain one-column box, so the flag that split them is not carried over.
+    const style = { ...(element.style || {}) };
+    delete style['--slide-cols'];
+    groups.forEach((content, index) => addEditableText(pptxSlide, {
+      ...element, style, content, x: Number(element.x) + index * (width + gap), width,
+    }, theme, themeId));
+    return;
+  }
   addDecor(pptxSlide, element);
   const style = element.style || {};
   const content = textRuns(element.content);
@@ -405,7 +538,7 @@ function addEditableText(pptxSlide, element, theme) {
     align: ['center', 'right', 'justify'].includes(style.textAlign) ? style.textAlign : 'left',
     valign: { top: 'top', middle: 'mid', bottom: 'bottom' }[style.verticalAlign] || 'top',
     breakLine: false,
-    margin: boxMargin(style.padding),
+    margin: decorMargin(element, boxMargin(style.padding)),
     ...(style.whiteSpace === 'nowrap' ? { wrap: false } : {}),
     ...(parseFloat(style.letterSpacing) ? { charSpacing: parseFloat(style.letterSpacing) } : {}),
     fit: 'shrink',
@@ -415,7 +548,7 @@ function addEditableText(pptxSlide, element, theme) {
   });
 }
 
-function addEditableTable(pptxSlide, element, slideData, theme) {
+function addEditableTable(pptxSlide, element, slideData, theme, fontFace = 'Arial') {
   const table = element.data || slideData.table || {};
   const headers = Array.isArray(table.headers) ? table.headers : [];
   const rows = Array.isArray(table.rows) ? table.rows : [];
@@ -430,9 +563,10 @@ function addEditableTable(pptxSlide, element, slideData, theme) {
         bold: headerStyles[index]?.fontWeight ? Number(headerStyles[index].fontWeight) >= 600 : true,
         italic: headerStyles[index]?.fontStyle === 'italic',
         color: cleanColor(headerStyles[index]?.color, theme.text),
-        fill: cleanColor(headerStyles[index]?.background, theme.surface),
+        // The canvas tints the header row with the primary colour at 1/8 over the slide.
+        fill: cleanColor(headerStyles[index]?.background, blend(theme.primary || theme.accent, theme.bg, 0.125)),
         align: headerStyles[index]?.textAlign || 'center',
-        valign: { top: 'top', middle: 'mid', bottom: 'bottom' }[headerStyles[index]?.verticalAlign] || 'mid',
+        valign: { top: 'top', middle: 'middle', bottom: 'bottom' }[headerStyles[index]?.verticalAlign] || 'middle',
         ...(headerStyles[index]?.fontSize ? { fontSize: Number(headerStyles[index].fontSize) } : {}),
         ...(headerStyles[index]?.fontFamily ? { fontFace: cleanFont(headerStyles[index].fontFamily) } : {}),
       },
@@ -442,12 +576,13 @@ function addEditableTable(pptxSlide, element, slideData, theme) {
       return {
         text: String(row?.[colIndex] ?? ''),
         options: {
-          color: cleanColor(style.color, theme.textSub),
+          color: cleanColor(style.color, theme.text),
           fill: cleanColor(style.background, theme.bg),
           bold: Number(style.fontWeight) >= 600,
           italic: style.fontStyle === 'italic',
-          align: style.textAlign || 'left',
-          valign: { top: 'top', middle: 'mid', bottom: 'bottom' }[style.verticalAlign] || 'mid',
+          // A cell centres its paragraph in the box on the canvas, so short text reads centred.
+          align: style.textAlign || 'center',
+          valign: { top: 'top', middle: 'middle', bottom: 'bottom' }[style.verticalAlign] || 'middle',
           ...(style.fontSize ? { fontSize: Number(style.fontSize) } : {}),
           ...(style.fontFamily ? { fontFace: cleanFont(style.fontFamily) } : {}),
         },
@@ -483,13 +618,13 @@ function addEditableTable(pptxSlide, element, slideData, theme) {
     h: height,
     colW: rawWidths.map((value) => width * value / widthTotal),
     ...(rawHeights ? { rowH: rawHeights.map((value) => height * value / heightTotal) } : {}),
-    border: { type: 'solid', color: cleanColor(theme.textSub), pt: 0.6, transparency: 65 },
-    fontFace: 'Arial',
+    border: { type: 'solid', color: blend(theme.primary || theme.accent, theme.bg, 0.22), pt: 0.75 },
+    fontFace,
     fontSize: Math.round(cellFont * 2) / 2,
     color: theme.text,
     margin: rawHeights ? 0.03 : 0.06,
     autoFit: false,
-    valign: 'mid',
+    valign: 'middle',
   });
 }
 
@@ -517,42 +652,77 @@ function addEditableChart(pptx, pptxSlide, element, slideData, theme) {
     values: (item?.values || item?.data || []).map((value) => Number(value) || 0),
   }));
   const type = chartType(pptx, chart.chart_type || chart.type);
+  const round = type === pptx.ChartType.pie || type === pptx.ChartType.doughnut;
+  // Roughly four steps of a round size (1, 2, 2.5 or 5 × 10ⁿ) up to the largest value, like the
+  // canvas chart's axis, instead of PowerPoint's own finer ticks.
+  const largest = Math.max(0, ...series.flatMap((item) => item.values));
+  const rough = largest > 0 ? largest / 4 : 1;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((value) => value >= rough) || rough;
+  // As on the canvas: one colour per series (a single series is not a rainbow of bars), the value
+  // axis from zero, light dashed gridlines, and no title or value labels (the slide carries them).
   pptxSlide.addChart(type, series, {
     x: toInches(element.x),
     y: toInches(element.y),
     w: Math.max(0.5, toInches(element.width)),
     h: Math.max(0.5, toInches(element.height)),
-    showTitle: Boolean(chart.title),
-    title: chart.title || '',
-    showLegend: series.length > 1 || type === pptx.ChartType.pie || type === pptx.ChartType.doughnut,
-    showValue: true,
-    showCategoryName: type === pptx.ChartType.pie || type === pptx.ChartType.doughnut,
-    catAxisLabelColor: theme.textSub,
-    valAxisLabelColor: theme.textSub,
-    chartColors: ['14B8A6', '6366F1', 'F59E0B', 'EC4899', '22C55E', '38BDF8'],
-    showCatName: true,
-    showPercent: type === pptx.ChartType.pie || type === pptx.ChartType.doughnut,
-    border: { color: cleanColor(theme.textSub), transparency: 70, pt: 0.5 },
+    showTitle: false,
+    showLegend: series.length > 1 || round,
+    legendPos: 'b',
+    legendFontFace: 'Inter',
+    legendFontSize: 10,
+    legendColor: theme.textSub,
+    showValue: round,
+    showPercent: round,
+    showCategoryName: false,
+    chartColors: round ? CHART_COLORS : CHART_COLORS.slice(0, Math.max(1, series.length)),
+    ...(round ? {} : {
+      valAxisMinVal: 0,
+      ...(largest > 0 ? { valAxisMaxVal: Math.ceil(largest / step) * step, valAxisMajorUnit: step } : {}),
+      catAxisLabelColor: theme.textSub,
+      valAxisLabelColor: theme.textSub,
+      catAxisLabelFontFace: 'Inter',
+      catAxisLabelFontSize: 10,
+      valAxisLabelFontFace: 'Inter',
+      valAxisLabelFontSize: 10,
+      valAxisLineShow: false,
+      catAxisLineShow: true,
+      catAxisLineColor: blend(theme.textSub, theme.bg, 0.35),
+      valGridLine: { color: blend(theme.textSub, theme.bg, 0.25), style: 'dash', size: 0.5 },
+      catGridLine: { style: 'none' },
+      barGapWidthPct: 40,
+      lineSize: 3,
+      lineDataSymbolSize: 6,
+    }),
   });
 }
 
 // pptxgenjs writes a paragraph-properties block in front of every run of a paragraph, but the file
 // format allows one, first. Several runs in one paragraph (a bold word, a coloured one) made files
 // PowerPoint would offer to repair, so only the first block of each paragraph is kept.
-export async function withSingleParagraphProperties(bytes) {
+export async function withSingleParagraphProperties(bytes, bulletColor = null) {
   const zip = await JSZip.loadAsync(bytes);
   const blocks = /<a:pPr(?=[\s>/])[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g;
   await Promise.all(Object.keys(zip.files)
     .filter((name) => /^ppt\/(slides|notesSlides)\/[^/]+\.xml$/.test(name))
     .map(async (name) => {
       const xml = await zip.file(name).async('string');
-      const fixed = xml.replace(/<a:p>[\s\S]*?<\/a:p>/g, (paragraph) => {
+      let fixed = xml.replace(/<a:p>[\s\S]*?<\/a:p>/g, (paragraph) => {
         let seen = false;
         return paragraph.replace(blocks, (block) => {
           if (!seen) { seen = true; return block; }
           return '';
         });
       });
+      // Bullets take the accent colour, as the list markers on the canvas do (pptxgenjs has no option).
+      // A blank bullet (char " ") is only an indent and is left alone.
+      if (bulletColor) {
+        fixed = fixed.replace(/<a:pPr(?=[\s>])[^>]*>[\s\S]*?<\/a:pPr>/g, (block) => (
+          /<a:buChar char="[^" ]/.test(block) && !block.includes('<a:buClr>')
+            ? block.replace(/<a:(buSzPct|buSzPts|buFont|buChar)\b/, `<a:buClr><a:srgbClr val="${bulletColor}"/></a:buClr><a:$1`)
+            : block
+        ));
+      }
       if (fixed !== xml) zip.file(name, fixed);
     }));
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression: 'DEFLATE' });
@@ -586,11 +756,15 @@ export async function exportEditablePptx({ slides, theme = 'clean-white', fileNa
     // An uploaded template brings its own page colour, pictures and ornaments.
     const templateArt = Array.isArray(sourceSlide.richText?._decor) ? sourceSlide.richText._decor : [];
     if (sourceSlide.richText?._tplBg) pptxSlide.background = { color: cleanColor(sourceSlide.richText._tplBg, activeTheme.bg) };
-    if (!templateArt.length) {
-      pptxSlide.addShape(pptx.ShapeType.rect, {
-        x: 0.65, y: 0.55, w: 0.07, h: 0.55,
-        line: { color: activeTheme.accent, transparency: 100 },
-        fill: { color: activeTheme.accent },
+    // Soft Blue and Royal Purple put a short accent bar beside a title that sits top-left
+    // (ElementCanvas.css .element-canvas::before); no other theme has one.
+    const titleElement = elements.find((item) => item.type === 'text' && item.role === 'title');
+    const titleTopLeft = !titleElement || (Number(titleElement.x) <= 96 && Number(titleElement.y) <= 70 && !Number(titleElement.rotation));
+    if (!templateArt.length && titleTopLeft && (theme === 'soft-blue' || theme === 'royal-purple')) {
+      const barColor = theme === 'soft-blue' ? '3B96D2' : '9948FF';
+      pptxSlide.addShape(pptx.ShapeType.roundRect, {
+        x: toInches(48), y: toInches(48), w: toInches(5), h: toInches(theme === 'royal-purple' ? 44 : 40),
+        rectRadius: 0.035, fill: { color: barColor }, line: { color: barColor, width: 0 },
       });
     }
     // The theme's own decoration, drawn as real shapes unless it already lives on the slide as elements.
@@ -604,7 +778,7 @@ export async function exportEditablePptx({ slides, theme = 'clean-white', fileNa
 
     for (const element of elements) {
       if (element.type === 'text') {
-        addEditableText(pptxSlide, element, activeTheme);
+        addEditableText(pptxSlide, element, activeTheme, theme);
       } else if (element.type === 'image') {
         const data = await imageData(projectId, element, imageCache);
         if (data) {
@@ -623,7 +797,8 @@ export async function exportEditablePptx({ slides, theme = 'clean-white', fileNa
           });
         }
       } else if (element.type === 'table') {
-        addEditableTable(pptxSlide, element, sourceSlide, activeTheme);
+        const bodyFont = elements.find((item) => item.type === 'text' && item.role === 'body')?.style?.fontFamily;
+        addEditableTable(pptxSlide, element, sourceSlide, activeTheme, cleanFont(bodyFont || 'Inter'));
       } else if (element.type === 'chart') {
         addEditableChart(pptx, pptxSlide, element, sourceSlide, activeTheme);
       } else if (element.type === 'shape') {
@@ -644,7 +819,7 @@ export async function exportEditablePptx({ slides, theme = 'clean-white', fileNa
   }
 
   const bytes = await pptx.write({ outputType: 'arraybuffer', compression: true });
-  const blob = await withSingleParagraphProperties(bytes);
+  const blob = await withSingleParagraphProperties(bytes, cleanColor(activeTheme.accent, null));
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = `${safeFileName(fileName)}_editable.pptx`;

@@ -69,10 +69,26 @@ export const lectureScriptService = {
     return unwrap(await apiClient.delete(`/document/lecture-script/sets/${id}`, { timeout: 30000 }));
   },
 
-  /** The .pptx the script was made from, with each slide's lines in its speaker notes. */
-  async exportPptx(file, rows, language = 'vi') {
+  /** Keeps the .pptx a script was made from with its saved set, so it can be exported again later. */
+  async saveDeck(setId, itemId, file) {
     const form = new FormData();
     form.append('file', file);
+    return unwrap(await apiClient.put(`/document/lecture-script/sets/${setId}/decks/${encodeURIComponent(itemId)}`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000,
+    }));
+  },
+
+  /**
+   * The .pptx the script was made from, with each slide's lines in its speaker notes. `source` is the
+   * file itself, or { setId, itemId } for the deck kept with a saved set.
+   */
+  async exportPptx(source, rows, language = 'vi') {
+    const form = new FormData();
+    if (source instanceof Blob) form.append('file', source);
+    else {
+      form.append('setId', source.setId);
+      form.append('itemId', source.itemId);
+    }
     form.append('rows', JSON.stringify(rows.map((row) => ({
       scene: row.scene, slide: row.slide ?? null, script: row.script || '', note: row.note || '', alt: row.alt || '',
     }))));

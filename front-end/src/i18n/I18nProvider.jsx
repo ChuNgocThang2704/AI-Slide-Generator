@@ -591,7 +591,7 @@ const ENGLISH = {
   'Chỉ video này giới thiệu giảng viên và học phần.': 'Only this video introduces the lecturer and course.',
   'Tạo kịch bản cho {{count}} file': 'Create scripts for {{count}} files',
   'Tạo kịch bản': 'Create script',
-  'Mặc định xưng “thầy”, gọi “các em”. File slide không được lưu, chỉ lưu kịch bản.': 'Slides are not stored; only generated scripts are saved.',
+  'Mặc định xưng “thầy”, gọi “các em”. File .pptx được lưu kèm bộ kịch bản để xuất lại kèm lời thoại.': 'The .pptx is kept with the script set so it can be exported again with the narration.',
   'Bộ kịch bản đã lưu': 'Saved script sets',
   'Tìm theo tên…': 'Search by name...',
   'Tìm bộ kịch bản': 'Search script sets',

@@ -94,6 +94,8 @@ export default function ScriptPage() {
   const itemsRef = useRef([]);          // the latest items, for work that outlives a render
   const triedRef = useRef(new Set());   // row texts already sent for translation by themselves: a failure is not retried in a loop
   const filesRef = useRef(new Map());   // id -> File, kept in memory so a failed file can be retried
+  const keptDecksRef = useRef(new Set()); // ids of scripts whose .pptx is stored with the saved set
+  const savingDecksRef = useRef(new Set());
   const firstRef = useRef(new Set());   // ids of the file that opens the course
   const pptxPickerRef = useRef(null);   // asks for the deck when this script's file is no longer in memory
   const queueRef = useRef([]);          // ids waiting for a free slot
@@ -175,6 +177,7 @@ export default function ScriptPage() {
         language: item.language === 'en' ? 'en' : 'vi', rows: withKinds(item.rows),
       }));
       setIdRef.current = set.id;
+      keptDecksRef.current = new Set(Array.isArray(set.decks) ? set.decks : []);
       setSetName(set.name || '');
       setPrompt(set.prompt || '');
       setItems(opened);
@@ -313,6 +316,8 @@ export default function ScriptPage() {
     filesRef.current.clear();
     firstRef.current.clear();
     triedRef.current.clear();
+    keptDecksRef.current = new Set();
+    savingDecksRef.current = new Set();
     setIdRef.current = null;
     setSetName('');
     setSavedText('');
@@ -534,34 +539,72 @@ export default function ScriptPage() {
 
   // The script written into the speaker notes of the deck it was made from. The deck is the one picked
   // at the start when it is still in memory; a script reopened from the list asks for it again.
+  // The .pptx of each finished script is stored with the saved set once the set exists, so the
+  // narrated deck can be exported again after the page is reopened. A PDF source has no deck to keep.
+  const keepDeck = useCallback(async (itemId, file) => {
+    const setId = setIdRef.current;
+    if (!setId || !file || !/\.pptx$/i.test(file.name)) return;
+    if (keptDecksRef.current.has(itemId) || savingDecksRef.current.has(itemId)) return;
+    savingDecksRef.current.add(itemId);
+    try {
+      await lectureScriptService.saveDeck(setId, itemId, file);
+      if (setIdRef.current === setId) keptDecksRef.current.add(itemId);
+    } catch {
+      // Only a convenience: the export still works by choosing the file again.
+    } finally {
+      savingDecksRef.current.delete(itemId);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!savedText) return;
+    done.forEach((item) => keepDeck(item.id, filesRef.current.get(item.id)));
+  }, [savedText, done, keepDeck]);
+
+  // `source` is the file the user has (or just picked), or nothing to use the deck kept with the set.
   const exportPptx = async (item, file) => {
-    if (!item || !file || exporting) return;
-    if (!/\.pptx$/i.test(file.name)) {
+    if (!item || exporting) return;
+    if (file && !/\.pptx$/i.test(file.name)) {
       addToast('Chỉ ghi được lời thoại vào file .pptx', 'error');
       return;
     }
+    const setId = setIdRef.current;
+    if (!file && !(setId && keptDecksRef.current.has(item.id))) return;
     setExporting(true);
     try {
-      const blob = await lectureScriptService.exportPptx(file, item.rows, item.language);
+      const source = file || { setId, itemId: item.id };
+      const blob = await lectureScriptService.exportPptx(source, item.rows, item.language);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${file.name.replace(/\.pptx$/i, '')} - lời thoại.pptx`;
+      const base = file ? file.name.replace(/\.pptx$/i, '') : (item.fileName || item.sheet || 'slides').replace(/\.(pptx|pdf)$/i, '');
+      link.download = `${base} - lời thoại.pptx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
-      filesRef.current.set(item.id, file);
+      if (file) {
+        filesRef.current.set(item.id, file);
+        keepDeck(item.id, file);
+      }
       addToast('Đã xuất file PPTX: lời thoại nằm trong phần ghi chú của từng slide', 'success');
     } catch (error) {
-      addToast(error.message || 'Không xuất được file PPTX', 'error');
+      // The kept deck may be gone; then the file is asked for, as before.
+      if (!file && error.status === 404) {
+        keptDecksRef.current.delete(item.id);
+        pptxPickerRef.current?.click();
+      } else {
+        addToast(error.message || 'Không xuất được file PPTX', 'error');
+      }
     } finally {
       setExporting(false);
     }
   };
   const startPptxExport = () => {
-    const file = active && filesRef.current.get(active.id);
+    if (!active) return;
+    const file = filesRef.current.get(active.id);
     if (file && /\.pptx$/i.test(file.name)) exportPptx(active, file);
+    else if (setIdRef.current && keptDecksRef.current.has(active.id)) exportPptx(active, null);
     else pptxPickerRef.current?.click();
   };
 
@@ -655,7 +698,7 @@ export default function ScriptPage() {
             <button type="button" className="btn btn-primary btn-lg sp-go" disabled={!picked.length} onClick={startAll}>
               <Sparkles size={18} /> {picked.length > 1 ? tr('Tạo kịch bản cho {{count}} file', { count: picked.length }) : tr('Tạo kịch bản')}
             </button>
-            <p className="sp-note">{tr('Mặc định xưng “thầy”, gọi “các em”. File slide không được lưu, chỉ lưu kịch bản.')}</p>
+            <p className="sp-note">{tr('Mặc định xưng “thầy”, gọi “các em”. File .pptx được lưu kèm bộ kịch bản để xuất lại kèm lời thoại.')}</p>
           </section>
         )}
 

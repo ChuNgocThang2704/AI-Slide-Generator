@@ -9,16 +9,45 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
+import java.io.IOException;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
-/** Saved sets of lecture scripts: listed, reopened, edited and exported again without the AI. */
+/**
+ * Saved sets of lecture scripts: listed, reopened, edited and exported again without the AI.
+ * The .pptx each script was written from is kept beside its set (S3, one object per script), so
+ * "PPTX with narration" works on a reopened set without asking for the file again.
+ */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ScriptSetService {
+
+    private static final long MAX_DECK_BYTES = 50L * 1024 * 1024;
+    private static final Pattern ITEM_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+    private static final String PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
     private static final int WORDS_PER_MINUTE = 140;
     private static final int MAX_ITEMS = 20;
@@ -27,6 +56,13 @@ public class ScriptSetService {
 
     private final ScriptSetRepository repository;
     private final ObjectMapper objectMapper;
+    private final S3Client s3Client;
+
+    @Value("${aws.s3.bucket}")
+    private String bucketName;
+
+    /** A slide deck kept for one script: its bytes and the name it was uploaded under. */
+    public record Deck(byte[] bytes, String fileName) {}
 
     @Transactional(readOnly = true)
     public JsonNode list(UUID userId) {
@@ -46,7 +82,10 @@ public class ScriptSetService {
 
     @Transactional(readOnly = true)
     public JsonNode get(UUID id, UUID userId) {
-        return detail(owned(id, userId));
+        ObjectNode node = (ObjectNode) detail(owned(id, userId));
+        ArrayNode decks = node.putArray("decks");
+        deckItemIds(userId, id).forEach(decks::add);
+        return node;
     }
 
     @Transactional
@@ -73,6 +112,88 @@ public class ScriptSetService {
     @Transactional
     public void delete(UUID id, UUID userId) {
         repository.delete(owned(id, userId));
+        deleteDecks(userId, id);
+    }
+
+    /** Keeps the deck a script was written from, replacing an earlier one for the same script. */
+    public void saveDeck(UUID id, UUID userId, String itemId, MultipartFile file) {
+        owned(id, userId);
+        String name = file == null || file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        if (file == null || file.isEmpty() || !name.toLowerCase().endsWith(".pptx")) {
+            throw new AppException(ErrorCode.INVALID_KEY, "Chỉ lưu được file .pptx");
+        }
+        if (file.getSize() > MAX_DECK_BYTES) {
+            throw new AppException(ErrorCode.INVALID_KEY, "File slide tối đa 50 MB");
+        }
+        try {
+            s3Client.putObject(PutObjectRequest.builder()
+                            .bucket(bucketName.trim())
+                            .key(deckKey(userId, id, itemId))
+                            .contentType(PPTX)
+                            .metadata(Map.of("filename", URLEncoder.encode(name, StandardCharsets.UTF_8)))
+                            .build(),
+                    RequestBody.fromBytes(file.getBytes()));
+        } catch (IOException exception) {
+            throw new AppException(ErrorCode.INVALID_KEY, "Không đọc được file tải lên");
+        }
+    }
+
+    /** The deck kept for a script, or null when none was kept (an older set, or a PDF source). */
+    public Deck findDeck(UUID id, UUID userId, String itemId) {
+        owned(id, userId);
+        try {
+            var response = s3Client.getObjectAsBytes(GetObjectRequest.builder()
+                    .bucket(bucketName.trim()).key(deckKey(userId, id, itemId)).build());
+            String encoded = response.response().metadata().getOrDefault("filename", "slides.pptx");
+            return new Deck(response.asByteArray(), URLDecoder.decode(encoded, StandardCharsets.UTF_8));
+        } catch (NoSuchKeyException exception) {
+            return null;
+        }
+    }
+
+    /** Which scripts of a set have their deck kept. */
+    private List<String> deckItemIds(UUID userId, UUID id) {
+        try {
+            return listDecks(userId, id).stream()
+                    .map(S3Object::key)
+                    .map(key -> key.substring(key.lastIndexOf('/') + 1).replaceFirst("\\.pptx$", ""))
+                    .toList();
+        } catch (Exception exception) {
+            log.warn("[document-service] Could not list the decks of script set {}: {}", id, exception.getMessage());
+            return List.of();
+        }
+    }
+
+    private void deleteDecks(UUID userId, UUID id) {
+        try {
+            List<ObjectIdentifier> keys = listDecks(userId, id).stream()
+                    .map(object -> ObjectIdentifier.builder().key(object.key()).build())
+                    .toList();
+            if (!keys.isEmpty()) {
+                s3Client.deleteObjects(DeleteObjectsRequest.builder()
+                        .bucket(bucketName.trim()).delete(Delete.builder().objects(keys).build()).build());
+            }
+        } catch (Exception exception) {
+            // The set itself is gone; a leftover deck only costs storage.
+            log.warn("[document-service] Could not delete the decks of script set {}: {}", id, exception.getMessage());
+        }
+    }
+
+    private List<S3Object> listDecks(UUID userId, UUID id) {
+        return s3Client.listObjectsV2Paginator(ListObjectsV2Request.builder()
+                        .bucket(bucketName.trim()).prefix(deckPrefix(userId, id)).build())
+                .contents().stream().toList();
+    }
+
+    private static String deckPrefix(UUID userId, UUID id) {
+        return "lecture-scripts/" + userId + "/" + id + "/";
+    }
+
+    private static String deckKey(UUID userId, UUID id, String itemId) {
+        if (itemId == null || !ITEM_ID.matcher(itemId).matches()) {
+            throw new AppException(ErrorCode.INVALID_KEY, "Mã kịch bản không hợp lệ");
+        }
+        return deckPrefix(userId, id) + itemId + ".pptx";
     }
 
     private ScriptSet owned(UUID id, UUID userId) {

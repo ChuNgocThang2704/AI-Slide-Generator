@@ -114,13 +114,18 @@ public class LectureScriptService {
         if (file == null || file.isEmpty()) {
             throw new AppException(ErrorCode.INVALID_KEY, "Hãy chọn file .pptx đã dùng để tạo kịch bản");
         }
-        final String filename = file.getOriginalFilename() == null ? "slides.pptx" : file.getOriginalFilename();
         byte[] bytes;
         try {
             bytes = file.getBytes();
         } catch (IOException exception) {
             throw new AppException(ErrorCode.INVALID_KEY, "Không đọc được file tải lên");
         }
+        return exportPptx(bytes, file.getOriginalFilename(), rows, language, subtitles);
+    }
+
+    /** The same, for a deck already kept with a saved script set. */
+    public byte[] exportPptx(byte[] bytes, String originalName, String rows, String language, boolean subtitles) {
+        final String filename = originalName == null || originalName.isBlank() ? "slides.pptx" : originalName;
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
