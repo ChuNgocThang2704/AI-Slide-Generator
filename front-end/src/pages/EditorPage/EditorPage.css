@@ -1342,3 +1342,8 @@ body.editor-panel-resizing * { cursor: col-resize !important; }
   .e2-formatbar .floating-toolbar.docked .ft-select:not(.ft-line-height) { max-width: 104px; }
   .e2-actions .btn { padding: 0 7px; }
 }
+
+/* Room above the slide for the element tools, aligned with the slide's right edge. */
+.e2-canvas-actions-host { display: flex; justify-content: flex-end; min-height: 40px; margin-bottom: 8px; }
+.e2-canvas-actions-host:empty { display: none; }
+.e2-canvas-actions-host .ea-anchor { position: relative; }

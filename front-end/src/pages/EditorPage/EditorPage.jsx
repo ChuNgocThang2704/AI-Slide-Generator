@@ -1846,6 +1846,8 @@ export default function EditorPage() {
             </button>
 
             <div className="e2-stage" style={{ width: 960 * scale }}>
+              {/* The slide's element tools (text, image, copy, layer, lock, delete) sit here, above the slide. */}
+              <div id="element-canvas-actions-host" className="e2-canvas-actions-host" />
               <div className="e2-canvas-frame" style={{ width: 960 * scale, height: 540 * scale }}>
                 <div style={{ width: 960, height: 540, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
                   <div ref={slideRef} style={{ width: 960, height: 540 }}>

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { GraphicInspector } from './GraphicTools';
 import { ArtGlyph, IconGlyph, ShapeGlyph } from './ElementGlyphs';
@@ -194,6 +195,13 @@ export default function ElementCanvas({
   const [editingId, setEditingId] = useState(null);
   const [hasClipboard, setHasClipboard] = useState(Boolean(getClipboard()));
   const [guides, setGuides] = useState({ x: null, y: null });
+  const [actionsHost, setActionsHost] = useState(null);
+  // The host is committed in the same pass as the canvas, so it is looked up just after.
+  useLayoutEffect(() => {
+    if (readonly) return undefined;
+    const frame = requestAnimationFrame(() => setActionsHost(document.getElementById('element-canvas-actions-host')));
+    return () => cancelAnimationFrame(frame);
+  }, [readonly]);
   const [formatOpen, setFormatOpen] = useState(false);
   const [alignOpen, setAlignOpen] = useState(false);
   // A panel opened for one slide does not follow the user to the next one.
@@ -741,24 +749,10 @@ export default function ElementCanvas({
     window.addEventListener('pointerup', up, { once: true });
   };
 
-  return (
-    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
-      {preserveTemplate ? (
-        <div className="element-canvas-template">
-          <EditableSlide slide={{ ...slide, elements: [] }} theme={theme} readonly />
-        </div>
-      ) : THEMES[theme] && !slide?.richText?._noOrnaments ? (
-        // Custom (uploaded) templates have no built-in ornaments; the fallback
-        // decoration would stamp a stray indigo bar on every one of them.
-        <BgDecorations theme={theme} />
-      ) : null}
-      {Array.isArray(slide?.richText?._decor) && slide.richText._decor.length > 0 && (
-        <TemplateArt
-          art={slide.richText._noOrnaments ? slide.richText._decor.filter(isBackdrop) : slide.richText._decor}
-          onPick={readonly || !onAdoptArt ? undefined : onAdoptArt}
-        />
-      )}
-      {!readonly && <div className={`element-canvas-actions${formatOpen || alignOpen ? ' open' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
+  // The editor gives the main canvas a place for its tools above the slide (see EditorPage), so the
+  // bar never covers the content; anywhere else it floats over the slide's top-right corner.
+  const actionBar = (
+<div className={`element-canvas-actions${formatOpen || alignOpen ? ' open' : ''}${actionsHost ? ' docked' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={handleImageUpload}/>
         <button type="button" onClick={addText} title={tr('Thêm ô chữ')}><Plus size={15}/> {tr('Chữ')}</button>
         {(selectedElement?.type === 'shape' || selectedElement?.type === 'icon') && (
@@ -883,7 +877,27 @@ export default function ElementCanvas({
           {selectedElement?.locked ? <Unlock size={15}/> : <Lock size={15}/>}
         </button>
         <button type="button" className="danger" onClick={removeSelected} disabled={!selectedId || selectedElement?.locked} title={tr('Xóa (Delete)')}><Trash2 size={15}/></button>
-      </div>}
+      </div>
+  );
+
+  return (
+    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
+      {preserveTemplate ? (
+        <div className="element-canvas-template">
+          <EditableSlide slide={{ ...slide, elements: [] }} theme={theme} readonly />
+        </div>
+      ) : THEMES[theme] && !slide?.richText?._noOrnaments ? (
+        // Custom (uploaded) templates have no built-in ornaments; the fallback
+        // decoration would stamp a stray indigo bar on every one of them.
+        <BgDecorations theme={theme} />
+      ) : null}
+      {Array.isArray(slide?.richText?._decor) && slide.richText._decor.length > 0 && (
+        <TemplateArt
+          art={slide.richText._noOrnaments ? slide.richText._decor.filter(isBackdrop) : slide.richText._decor}
+          onPick={readonly || !onAdoptArt ? undefined : onAdoptArt}
+        />
+      )}
+      {!readonly && (actionsHost ? createPortal(actionBar, actionsHost) : actionBar)}
 
       {isMulti && selectionBounds && (
         <div
