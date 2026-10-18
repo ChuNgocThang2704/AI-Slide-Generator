@@ -186,8 +186,8 @@ function GoogleCallback() {
       alignItems: 'center',
       justifyContent: 'center',
       height: '100vh',
-      background: '#0d0d1a',
-      color: 'white',
+      background: 'var(--app-canvas)',
+      color: 'var(--app-text)',
       fontFamily: 'sans-serif'
     }}>
       {error ? (
@@ -199,7 +199,7 @@ function GoogleCallback() {
         <>
           <div className="spinner" style={{ marginBottom: 20, width: 50, height: 50, borderWidth: 4 }}></div>
           <h2>{tr('Đang xử lý đăng nhập Google...')}</h2>
-          <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 8 }}>{tr('Vui lòng đợi trong giây lát')}</p>
+          <p style={{ color: 'var(--app-text-secondary)', marginTop: 8 }}>{tr('Vui lòng đợi trong giây lát')}</p>
         </>
       )}
     </div>

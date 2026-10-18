@@ -105,7 +105,6 @@ html[data-theme='light'] .pricing-header p,
 html[data-theme='light'] .docs-desc,
 html[data-theme='light'] .gen2-desc,
 html[data-theme='light'] .sp-desc,
-html[data-theme='light'] .admin-desc,
 html[data-theme='light'] .settings-heading p,
 html[data-theme='light'] .payment-result-panel p { color: var(--app-text-secondary); }
 html[data-theme='light'] .hero-badge { color: #554bd1; background: rgba(108, 99, 255, 0.08); }
@@ -160,13 +159,7 @@ html[data-theme='light'] .sp-card,
 html[data-theme='light'] .gen2-form-card,
 html[data-theme='light'] .settings-form,
 html[data-theme='light'] .payment-result-panel,
-html[data-theme='light'] .forgot-password-panel,
-html[data-theme='light'] .admin-sidebar,
-html[data-theme='light'] .admin-content-card,
-html[data-theme='light'] .panel-card,
-html[data-theme='light'] .glass-panel,
-html[data-theme='light'] .trend-panel,
-html[data-theme='light'] .config-card {
+html[data-theme='light'] .forgot-password-panel {
   color: var(--app-text);
   background-color: var(--app-surface);
   border-color: var(--app-border);
@@ -351,19 +344,6 @@ html[data-theme='light'] .settings-page,
 html[data-theme='light'] .payment-result-page { background: var(--app-canvas); color: var(--app-text); }
 html[data-theme='light'] .settings-section { border-bottom-color: var(--app-border); }
 html[data-theme='light'] .settings-eyebrow { color: #554bd1; }
-html[data-theme='light'] .admin-page { color: var(--app-text); }
-html[data-theme='light'] .admin-page :is(.admin-title, .sidebar-group-title, .admin-menu-btn, .pane-header h3, .pane-header p, .pane-header-with-filter h3, .pane-header-with-filter p, .kpi-label, .kpi-value, .kpi-subtext, .panel-title, .dist-header, .dist-count, .tx-status-name, .tx-status-count, .tx-status-sub, .trend-empty-state, .trend-tooltip, .trend-tooltip strong, .admin-table th, .admin-table td, .last-login-cell, .rbac-section h4, .rbac-item, .rbac-item strong, .rbac-item span) {
-  color: #344056;
-}
-html[data-theme='light'] .admin-menu-btn.active { color: #5148c9; }
-html[data-theme='light'] .admin-table th,
-html[data-theme='light'] .admin-table tr:hover td { background: #f2f4f9; }
-html[data-theme='light'] .admin-table th,
-html[data-theme='light'] .admin-table td { border-bottom-color: var(--app-border); }
-html[data-theme='light'] .date-input,
-html[data-theme='light'] .preset-btn,
-html[data-theme='light'] .refresh-btn { color: #45516a; background: #fff; border-color: var(--app-border-strong); }
-html[data-theme='light'] .role-badge.free { color: #647087; background: #eef1f6; border-color: #d8deea; }
 
 /* Sign-in and recovery screens */
 html[data-theme='light'] .auth-left {

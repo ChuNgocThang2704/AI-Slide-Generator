@@ -1609,7 +1609,7 @@ export default function EditorPage() {
   // ── Render ──
   const project = projects.find((p) => p.id === id);
   if (!project) {
-    return <div className="editor-loading"><div className="spinner" /></div>;
+    return <div className="editor-loading"><div className="spinner" /><span>{tr('Đang mở bài trình chiếu...')}</span></div>;
   }
 
   const { name: title, templateId = 'soft-blue' } = project;
