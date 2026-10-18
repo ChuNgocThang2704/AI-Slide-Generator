@@ -586,3 +586,25 @@ html[data-theme='light'] .editor2-page .e2-layout-field > span:first-child { col
 html[data-theme='light'] .pricing-page .qpi-bar-bg { background: #e3e7ef; }
 html[data-theme='light'] .pricing-page .qpi-caption { color: #6b768c; }
 html[data-theme='light'] .pricing-page :is(.current-sub-card, .quotas-card) { background: #fff; border-color: var(--app-border); }
+
+/* Fields that sit on a dark floating toolbar or popover keep light ink on the light theme too
+   (the generic light rule for inputs above would otherwise make them dark on dark). */
+html[data-theme='light'] :is(.sv-data-actions, .graphic-inspector, .element-canvas-actions, .sv-chart-data-editor) :is(input, select, textarea) { color: #fff; }
+
+/* Template tuner in the editor's side panel. */
+html[data-theme='light'] .theme-tuner { background: #f8f9fc; border-color: var(--app-border); }
+html[data-theme='light'] .tt-head { color: #263149; }
+html[data-theme='light'] .tt-label { color: #5f6b80; }
+html[data-theme='light'] .tt-reset { color: #45516a; border-color: var(--app-border-strong); }
+html[data-theme='light'] .tt-reset:hover:not(:disabled) { color: #263149; border-color: #9aa3b5; }
+html[data-theme='light'] .tt-seg { background: #e6eaf1; }
+html[data-theme='light'] .tt-seg button { color: #5d6980; }
+html[data-theme='light'] .tt-seg button:hover:not(:disabled) { color: #263149; }
+html[data-theme='light'] .tt-seg button.active { color: #fff; background: #6c63ff; }
+html[data-theme='light'] .tt-swatch { border-color: rgba(47, 58, 78, .2); }
+html[data-theme='light'] .tt-dot { border-color: rgba(47, 58, 78, .2); }
+html[data-theme='light'] .tt-dot:hover:not(:disabled) { border-color: #263149; }
+html[data-theme='light'] .tt-fonts button { color: #263149; background: #fff; border-color: var(--app-border); }
+html[data-theme='light'] .tt-fonts button small { color: #6b768c; }
+html[data-theme='light'] .tt-fonts button:hover:not(:disabled) { border-color: #9aa3b5; }
+html[data-theme='light'] .tt-fonts button.active { border-color: #6c63ff; background: #eeedff; }

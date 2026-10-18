@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Shapes, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import { GraphicInspector, ShapePicker } from './GraphicTools';
+import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { GraphicInspector } from './GraphicTools';
 import { ArtGlyph, IconGlyph, ShapeGlyph } from './ElementGlyphs';
-import { createIconElement, createShapeElement } from '../../utils/shapeLibrary';
 import {
   alignPatches, applyPatches, boundsOf, cloneSelection, distributePatches, expandToGroups, groupElements, hasGroup,
   marqueeSelect, moveWithinSlide, newElementId, reorderLayers, selectable, snapBox, toggleInSelection, ungroupElements,
@@ -195,7 +194,6 @@ export default function ElementCanvas({
   const [editingId, setEditingId] = useState(null);
   const [hasClipboard, setHasClipboard] = useState(Boolean(getClipboard()));
   const [guides, setGuides] = useState({ x: null, y: null });
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   const [alignOpen, setAlignOpen] = useState(false);
   // A panel opened for one slide does not follow the user to the next one.
@@ -203,7 +201,7 @@ export default function ElementCanvas({
   const [panelSlideKey, setPanelSlideKey] = useState(slideKey);
   if (panelSlideKey !== slideKey) {
     setPanelSlideKey(slideKey);
-    setPickerOpen(false); setFormatOpen(false); setAlignOpen(false);
+    setFormatOpen(false); setAlignOpen(false);
   }
   const [multi, setMulti] = useState([]);
   const [marquee, setMarquee] = useState(null);
@@ -254,22 +252,6 @@ export default function ElementCanvas({
     const element = createTextElement();
     commit([...latest.current.elements, element]);
     setSelectedId(element.id);
-  };
-
-  const accentColor = themeData.accent || themeData.primary || '#6c63ff';
-
-  const addShape = (shape) => {
-    const element = createShapeElement(shape, { accent: accentColor });
-    commit([...latest.current.elements, element]);
-    setSelectedId(element.id);
-    setPickerOpen(false);
-  };
-
-  const addIcon = (icon) => {
-    const element = createIconElement(icon, { accent: accentColor });
-    commit([...latest.current.elements, element]);
-    setSelectedId(element.id);
-    setPickerOpen(false);
   };
 
   const cloneElementList = (list) => list.map((item) => ({ ...item, style: item.style ? { ...item.style } : undefined }));
@@ -392,7 +374,6 @@ export default function ElementCanvas({
 
   // Dragging on empty canvas draws a selection rectangle.
   const startMarquee = (event) => {
-    setPickerOpen(false);
     setFormatOpen(false);
     setAlignOpen(false);
     if (event.button !== undefined && event.button !== 0) return;
@@ -777,27 +758,15 @@ export default function ElementCanvas({
           onPick={readonly || !onAdoptArt ? undefined : onAdoptArt}
         />
       )}
-      {!readonly && <div className={`element-canvas-actions${pickerOpen || formatOpen || alignOpen ? ' open' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
+      {!readonly && <div className={`element-canvas-actions${formatOpen || alignOpen ? ' open' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={handleImageUpload}/>
         <button type="button" onClick={addText} title={tr('Thêm ô chữ')}><Plus size={15}/> {tr('Chữ')}</button>
-        <span className="ea-anchor">
-          <button
-            type="button"
-            className={pickerOpen ? 'active' : ''}
-            onClick={() => { setPickerOpen((open) => !open); setFormatOpen(false); setAlignOpen(false); }}
-            title={tr('Thêm hình khối hoặc biểu tượng')}
-            aria-expanded={pickerOpen}
-          >
-            <Shapes size={15}/> {tr('Hình')}
-          </button>
-          {pickerOpen && <ShapePicker color={accentColor} onAddShape={addShape} onAddIcon={addIcon} />}
-        </span>
         {(selectedElement?.type === 'shape' || selectedElement?.type === 'icon') && (
           <span className="ea-anchor">
             <button
               type="button"
               className={formatOpen ? 'active' : ''}
-              onClick={() => { setFormatOpen((open) => !open); setPickerOpen(false); setAlignOpen(false); }}
+              onClick={() => { setFormatOpen((open) => !open); setAlignOpen(false); }}
               disabled={selectedElement?.locked}
               title={tr('Định dạng hình: màu, viền, độ mờ')}
               aria-expanded={formatOpen}
@@ -890,7 +859,7 @@ export default function ElementCanvas({
           <button
             type="button"
             className={alignOpen ? 'active' : ''}
-            onClick={() => { setAlignOpen((open) => !open); setPickerOpen(false); setFormatOpen(false); }}
+            onClick={() => { setAlignOpen((open) => !open); setFormatOpen(false); }}
             disabled={!selectionIds.length}
             title={tr('Căn chỉnh, phân bố và gộp nhóm')}
             aria-expanded={alignOpen}
