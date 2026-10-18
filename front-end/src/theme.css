@@ -581,3 +581,8 @@ html[data-theme='light'] .editor2-page .e2-template-empty { border-color: var(--
 html[data-theme='light'] .editor2-page .e2-tmpl-card { border-color: var(--app-border); background: #fff; }
 html[data-theme='light'] .editor2-page .e2-tmpl-name { color: #344056; background: #f5f6fa; border-top: 1px solid var(--app-border); }
 html[data-theme='light'] .editor2-page .e2-layout-field > span:first-child { color: #536078; }
+
+/* Pricing quota bars: the track was a white tint, invisible on the white card. */
+html[data-theme='light'] .pricing-page .qpi-bar-bg { background: #e3e7ef; }
+html[data-theme='light'] .pricing-page .qpi-caption { color: #6b768c; }
+html[data-theme='light'] .pricing-page :is(.current-sub-card, .quotas-card) { background: #fff; border-color: var(--app-border); }

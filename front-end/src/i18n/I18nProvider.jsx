@@ -403,7 +403,7 @@ const ENGLISH = {
   'Tối đa 15 hình ảnh mỗi bài': 'Up to 15 images per presentation',
   'Tối đa 35 hình ảnh mỗi bài': 'Up to 35 images per presentation',
   'Giới hạn 10.000 ký tự nội dung': '10,000 content characters',
-  'Giới hạn 50.000 ký tự nội dung': '50,000 content characters',
+  'Giới hạn 350.000 ký tự nội dung': '350,000 content characters',
   'Giới hạn 100.000 ký tự nội dung': '100,000 content characters',
   '2 lượt chỉnh sửa bằng AI mỗi ngày': '2 AI edits per day',
   '10 lượt chỉnh sửa bằng AI mỗi ngày': '10 AI edits per day',
