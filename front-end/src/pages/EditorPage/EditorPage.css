@@ -39,8 +39,7 @@
 .e2-top-right { display:flex; align-items:center; gap:10px; flex-shrink:0; }
 .e2-top-right { position:relative; }
 /* The actions sit one step below the deck title, not level with it. */
-.e2-top-right .btn { height:32px; padding:0 10px; gap:6px; font-size:.8rem; font-weight:600; letter-spacing:0; }
-.e2-top-right .btn svg { width:14px; height:14px; }
+
 .e2-export-menu {
   position:absolute;
   z-index:120;
@@ -106,18 +105,59 @@
   height: 42px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 4px 12px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px 4px 12px;
   background: rgba(13,13,26,0.98);
+  container-type: inline-size;
   border-bottom: 1px solid rgba(255,255,255,0.07);
   box-shadow: 0 6px 18px rgba(0,0,0,0.18);
 }
 
 #editor-format-toolbar-host {
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 32px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#editor-format-toolbar-host::-webkit-scrollbar { display: none; }
+
+/* The deck actions sit on the second row, beside the text format bar, below the deck title. */
+.e2-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; padding-left: 10px; border-left: 1px solid rgba(255,255,255,.08); }
+.e2-actions .btn { height: 32px; padding: 0 10px; gap: 6px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.e2-actions .btn svg { width: 14px; height: 14px; flex: none; }
+.e2-export-anchor { position: relative; display: inline-flex; }
+.e2-export-anchor .e2-export-menu { right: 0; }
+/* Not enough room for words next to the format bar: icons only (each has a tooltip), export kept named. */
+.e2-actions-group { display: flex; align-items: center; gap: 4px; }
+.e2-more-anchor { position: relative; display: none; }
+.e2-more-anchor .e2-more-menu { right: 0; width: 210px; }
+.e2-more-menu button strong { display: inline-flex; align-items: center; gap: 8px; }
+.e2-more-menu button:disabled { opacity: .45; cursor: default; }
+/* Less room beside the format bar: icons only (each has a tooltip). */
+@container (max-width: 1420px) {
+  .e2-actions .e2-action-label { display: none; }
+  .e2-actions .btn-ghost { padding: 0 9px; }
+}
+/* Still less: the view and save actions fold into "⋯" so the format bar keeps every tool. */
+@container (max-width: 1180px) {
+  .e2-actions-group { display: none; }
+  .e2-more-anchor { display: inline-flex; }
+}
+.e2-more-menu .e2-more-export { display: none; }
+@container (max-width: 1100px) {
+  .e2-actions .e2-export-label { display: none; }
+}
+/* Narrowest: everything but the format bar goes into "⋯". */
+@container (max-width: 800px) {
+  .e2-actions .e2-export-item { display: none; }
+  .e2-actions { padding-left: 6px; }
+  .e2-more-menu .e2-more-export { display: flex; }
+  .e2-more-anchor .e2-more-menu { width: 260px; }
 }
 
 #editor-format-toolbar-host:empty::after {

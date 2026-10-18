@@ -32,7 +32,7 @@ import {
   LayoutTemplate, Check, Loader2, Maximize2, Minimize2,
   Info, Palette, Save, Sparkles, X, FileText, Play, Presentation, Cloud, CloudOff,
   Undo2, Redo2, Copy, Trash2, GripVertical, Plus, ZoomIn, ZoomOut, UploadCloud,
-  ImagePlus, Scissors, Type, BarChart3, ChevronDown, MonitorPlay, Hash, AlertCircle
+  ImagePlus, Scissors, Type, BarChart3, ChevronDown, MonitorPlay, Hash, AlertCircle, MoreHorizontal
 } from 'lucide-react';
 import './EditorPage.css';
 
@@ -187,6 +187,18 @@ export default function EditorPage() {
   const [selectedSlideIndexes, setSelectedSlideIndexes] = useState(() => new Set([0]));
   const [exporting, setExporting] = useState(false);
   const [showPptxMenu, setShowPptxMenu] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  // The export and "more" menus close when the pointer goes down anywhere outside them.
+  useEffect(() => {
+    if (!showPptxMenu && !showMoreMenu) return undefined;
+    const close = (event) => {
+      if (!event.target.closest?.('.e2-export-anchor')) setShowPptxMenu(false);
+      if (!event.target.closest?.('.e2-more-anchor')) setShowMoreMenu(false);
+    };
+    // Capture phase: the slide canvas stops pointerdown from bubbling.
+    document.addEventListener('pointerdown', close, true);
+    return () => document.removeEventListener('pointerdown', close, true);
+  }, [showPptxMenu, showMoreMenu]);
   const [saving, setSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saveState, setSaveState] = useState('saved');
@@ -1690,42 +1702,6 @@ export default function EditorPage() {
             {saveState === 'saved' && <><Cloud size={13}/> {tr('Đã lưu')}</>}
             {saveState === 'error' && <><CloudOff size={13}/> {tr('Lưu lỗi')}</>}
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => setFullscreen(!fullscreen)}>
-            {fullscreen ? <><Minimize2 size={14}/> {tr('Thu nhỏ editor')}</> : <><Maximize2 size={14}/> {tr('Mở rộng editor')}</>}
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={() => startPresentation()} disabled={!slides.length}>
-            <Play size={14}/> {tr('Trình chiếu')}
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={startPresenterView} disabled={!slides.length} title={tr('Mở cửa sổ ghi chú, slide kế tiếp và đồng hồ cho người thuyết trình')}>
-            <MonitorPlay size={14}/> {tr('Chế độ diễn giả')}
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={handleSave} disabled={saving || slides.length === 0 || !hasUnsavedChanges}>
-            {saving ? <><Loader2 size={14} className="spin"/> {tr('Đang lưu...')}</> : <><Save size={14}/> {tr('Lưu thay đổi')}</>}
-          </button>
-          <button 
-            id="export-pptx-btn" 
-            className="btn btn-primary btn-sm flex items-center gap-1" 
-            onClick={() => setShowPptxMenu((open) => !open)}
-            disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}
-            style={{ background: '#27ae60', border: '1px solid #219653', color: 'white', height: 32 }}
-          >
-            {exporting ? <><Loader2 size={14} className="spin"/> {tr('Đang xuất...')}</> : <><Download size={14}/> {tr('Xuất PPTX')}</>}
-          </button>
-          {showPptxMenu && (
-            <div className="e2-export-menu">
-              <button type="button" onClick={handleExportEditablePPTX}>
-                <strong>{tr('Chỉnh sửa được')}</strong>
-                <span>{tr('Chữ, ảnh, bảng, biểu đồ và hình khối là object; biểu tượng là ảnh')}</span>
-              </button>
-              <button type="button" onClick={handleExportPPTX}>
-                <strong>{tr('Giữ nguyên giao diện')}</strong>
-                <span>{tr('Giống editor nhất, mỗi slide là ảnh')}</span>
-              </button>
-            </div>
-          )}
-          <button className="btn btn-ghost btn-sm" onClick={handleExportPDF} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
-            <FileText size={14}/> {tr('Xuất PDF')}
-          </button>
         </div>
       </div>
 
@@ -1738,6 +1714,80 @@ export default function EditorPage() {
         }}
       >
         <div id="editor-format-toolbar-host" />
+        <div className="e2-actions">
+          <span className="e2-actions-group">
+            <button className="btn btn-ghost btn-sm" onClick={() => setFullscreen(!fullscreen)} title={tr(fullscreen ? 'Thu nhỏ editor' : 'Mở rộng editor')}>
+              {fullscreen ? <><Minimize2 size={14}/> <span className="e2-action-label">{tr('Thu nhỏ editor')}</span></> : <><Maximize2 size={14}/> <span className="e2-action-label">{tr('Mở rộng editor')}</span></>}
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={() => startPresentation()} disabled={!slides.length} title={tr('Trình chiếu')}>
+              <Play size={14}/> <span className="e2-action-label">{tr('Trình chiếu')}</span>
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={startPresenterView} disabled={!slides.length} title={tr('Mở cửa sổ ghi chú, slide kế tiếp và đồng hồ cho người thuyết trình')}>
+              <MonitorPlay size={14}/> <span className="e2-action-label">{tr('Chế độ diễn giả')}</span>
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={handleSave} disabled={saving || slides.length === 0 || !hasUnsavedChanges} title={tr('Lưu thay đổi')}>
+              {saving ? <><Loader2 size={14} className="spin"/> {tr('Đang lưu...')}</> : <><Save size={14}/> <span className="e2-action-label">{tr('Lưu thay đổi')}</span></>}
+            </button>
+          </span>
+          <span className="e2-more-anchor">
+            <button type="button" className="btn btn-ghost btn-sm e2-more-btn" onClick={() => setShowMoreMenu((open) => !open)} title={tr('Thêm thao tác')} aria-label={tr('Thêm thao tác')} aria-expanded={showMoreMenu}>
+              <MoreHorizontal size={16}/>
+            </button>
+            {showMoreMenu && (
+              <div className="e2-export-menu e2-more-menu" onClick={() => setShowMoreMenu(false)}>
+                <button type="button" onClick={() => setFullscreen(!fullscreen)}>
+                  <strong>{fullscreen ? <><Minimize2 size={14}/> {tr('Thu nhỏ editor')}</> : <><Maximize2 size={14}/> {tr('Mở rộng editor')}</>}</strong>
+                </button>
+                <button type="button" onClick={() => startPresentation()} disabled={!slides.length}>
+                  <strong><Play size={14}/> {tr('Trình chiếu')}</strong>
+                </button>
+                <button type="button" onClick={startPresenterView} disabled={!slides.length}>
+                  <strong><MonitorPlay size={14}/> {tr('Chế độ diễn giả')}</strong>
+                </button>
+                <button type="button" onClick={handleSave} disabled={saving || slides.length === 0 || !hasUnsavedChanges}>
+                  <strong><Save size={14}/> {tr('Lưu thay đổi')}</strong>
+                </button>
+                {/* On the narrowest bar the exports live here too. */}
+                <button type="button" className="e2-more-export" onClick={handleExportEditablePPTX} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
+                  <strong><Download size={14}/> {tr('Xuất PPTX')} · {tr('Chỉnh sửa được')}</strong>
+                </button>
+                <button type="button" className="e2-more-export" onClick={handleExportPPTX} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
+                  <strong><Download size={14}/> {tr('Xuất PPTX')} · {tr('Giữ nguyên giao diện')}</strong>
+                </button>
+                <button type="button" className="e2-more-export" onClick={handleExportPDF} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
+                  <strong><FileText size={14}/> {tr('Xuất PDF')}</strong>
+                </button>
+              </div>
+            )}
+          </span>
+          <span className="e2-export-anchor e2-export-item">
+            <button 
+              id="export-pptx-btn"
+              title={tr('Xuất PPTX')}
+              className="btn btn-primary btn-sm flex items-center gap-1" 
+              onClick={() => setShowPptxMenu((open) => !open)}
+              disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}
+              style={{ background: '#27ae60', border: '1px solid #219653', color: 'white', height: 32 }}
+            >
+              {exporting ? <><Loader2 size={14} className="spin"/> {tr('Đang xuất...')}</> : <><Download size={14}/> <span className="e2-export-label">{tr('Xuất PPTX')}</span></>}
+            </button>
+            {showPptxMenu && (
+              <div className="e2-export-menu">
+                <button type="button" onClick={handleExportEditablePPTX}>
+                  <strong>{tr('Chỉnh sửa được')}</strong>
+                  <span>{tr('Chữ, ảnh, bảng, biểu đồ và hình khối là object; biểu tượng là ảnh')}</span>
+                </button>
+                <button type="button" onClick={handleExportPPTX}>
+                  <strong>{tr('Giữ nguyên giao diện')}</strong>
+                  <span>{tr('Giống editor nhất, mỗi slide là ảnh')}</span>
+                </button>
+              </div>
+            )}
+          </span>
+          <button className="btn btn-ghost btn-sm e2-export-item" title={tr('Xuất PDF')} onClick={handleExportPDF} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
+            <FileText size={14}/> <span className="e2-action-label">{tr('Xuất PDF')}</span>
+          </button>
+        </div>
       </div>
 
       <div className="editor2-body">
