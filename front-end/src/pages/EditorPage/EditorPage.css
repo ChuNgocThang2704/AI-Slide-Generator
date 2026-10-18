@@ -105,7 +105,8 @@
 .e2-formatbar {
   position: absolute;
   top: 52px;
-  z-index: 30;
+  /* Above everything in the slide area, so the export menu opens over the slide's tools. */
+  z-index: 1200;
   height: 42px;
   display: flex;
   align-items: center;

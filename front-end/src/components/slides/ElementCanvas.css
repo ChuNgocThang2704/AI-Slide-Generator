@@ -376,6 +376,6 @@
 
 /* Docked above the slide by the editor: always shown, never over the content, and themed. */
 .element-canvas-actions.docked {
-  position: static; opacity: 1; backdrop-filter: none;
+  position: relative; z-index: 5; opacity: 1; backdrop-filter: none;
   box-shadow: 0 4px 14px rgba(0,0,0,.22);
 }
