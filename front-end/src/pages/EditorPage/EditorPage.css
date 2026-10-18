@@ -148,7 +148,6 @@
   .e2-actions { gap: 2px; padding-left: 6px; }
   .e2-actions .btn { padding: 0 8px; }
 }
-}
 
 #editor-format-toolbar-host:empty::after {
   content: var(--formatbar-empty-label, 'Chọn văn bản trên slide để định dạng');
