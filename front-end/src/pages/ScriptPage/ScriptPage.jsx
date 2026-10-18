@@ -7,6 +7,7 @@ import {
 import { useUIStore } from '../../store';
 import { confirmDialog } from '../../services/dialogService';
 import { lectureScriptService } from '../../services/lectureScriptService';
+import { useI18n } from '../../i18n/I18nContext';
 import {
   applyTranslations, byFileName, countWords, estimatedMinutes, firstShownNumber, normalizeRow, renumberRows, rowsToTranslate,
   rowsWithScript, safeFileName, sheetNameFromFile, suggestedSetName, totalWords, translationStatus,
@@ -60,11 +61,6 @@ const rememberSetId = (id) => {
 const savedItems = (items) => items.map(({ id, fileName, sheet, title, language, rows, slides, missing }) => ({
   id, fileName, sheet, title, language: language === 'en' ? 'en' : 'vi', rows, slides, missing: missing || [],
 }));
-const formatDate = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
-};
-
 function ScriptCell({ value, onChange, label, className = 'sp-script', placeholder = '' }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -78,6 +74,7 @@ function ScriptCell({ value, onChange, label, className = 'sp-script', placehold
 
 export default function ScriptPage() {
   const { addToast } = useUIStore();
+  const { tr, locale } = useI18n();
   const [picked, setPicked] = useState([]);                 // files chosen, not yet started
   const [prompt, setPrompt] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -569,18 +566,18 @@ export default function ScriptPage() {
       <div className="container sp-container">
         <header className="sp-header">
           <div>
-            <h1 className="sp-title"><Clapperboard size={26} /> Kịch bản <span className="gradient-text">bài giảng</span></h1>
-            <p className="sp-desc">Tải slide lên, AI viết lời thoại cho từng slide. Xem và sửa xong thì xuất Excel.</p>
+            <h1 className="sp-title"><Clapperboard size={26} /> {tr('Kịch bản')} <span className="gradient-text">{tr('bài giảng')}</span></h1>
+            <p className="sp-desc">{tr('Tải slide lên, AI viết lời thoại cho từng slide. Xem và sửa xong thì xuất Excel.')}</p>
           </div>
           {started && !opening && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={backToList}>
-              <ArrowLeft size={14} /> Danh sách kịch bản
+              <ArrowLeft size={14} /> {tr('Danh sách kịch bản')}
             </button>
           )}
         </header>
 
         {opening && (
-          <section className="sp-card sp-wait"><Loader2 size={28} className="spin" /><p>Đang mở bộ kịch bản…</p></section>
+          <section className="sp-card sp-wait"><Loader2 size={28} className="spin" /><p>{tr('Đang mở bộ kịch bản…')}</p></section>
         )}
 
         {!started && (
@@ -597,8 +594,8 @@ export default function ScriptPage() {
             >
               <input ref={inputRef} type="file" accept=".pptx,.pdf" multiple hidden onChange={(event) => { choose(event.target.files); event.target.value = ''; }} />
               <FileUp size={30} />
-              <strong>{picked.length ? 'Kéo thả hoặc bấm để thêm file' : 'Kéo thả hoặc bấm để chọn file slide'}</strong>
-              <span>.pptx hoặc .pdf, tối đa {MAX_FILES} file mỗi lần</span>
+              <strong>{tr(picked.length ? 'Kéo thả hoặc bấm để thêm file' : 'Kéo thả hoặc bấm để chọn file slide')}</strong>
+              <span>{tr('.pptx hoặc .pdf, tối đa {{count}} file mỗi lần', { count: MAX_FILES })}</span>
             </div>
 
             {picked.length > 0 && (
@@ -607,13 +604,13 @@ export default function ScriptPage() {
                   <li key={file.name}>
                     <span title={file.name}>{file.name}</span>
                     <small>{(file.size / 1024 / 1024).toFixed(1)} MB</small>
-                    <button type="button" title="Bỏ file này" onClick={() => setPicked((current) => current.filter((item) => item !== file))}><X size={14} /></button>
+                    <button type="button" title={tr('Bỏ file này')} onClick={() => setPicked((current) => current.filter((item) => item !== file))}><X size={14} /></button>
                   </li>
                 ))}
               </ul>
             )}
 
-            <label className="sp-label" htmlFor="sp-prompt">Mô tả thêm <em>(không bắt buộc)</em></label>
+            <label className="sp-label" htmlFor="sp-prompt">{tr('Mô tả thêm')} <em>{tr('(không bắt buộc)')}</em></label>
             <textarea
               id="sp-prompt"
               className="sp-prompt"
@@ -621,56 +618,56 @@ export default function ScriptPage() {
               maxLength={1500}
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder="Môn học, chương, cách xưng hô…"
+              placeholder={tr('Môn học, chương, cách xưng hô…')}
             />
             <div className="sp-hints">
               {PROMPT_HINTS.map((hint) => (
-                <button key={hint} type="button" onClick={() => setPrompt((current) => (current.trim() ? `${current.trim()}. ${hint}` : hint))}>
-                  + {hint}
+                <button key={hint} type="button" onClick={() => setPrompt((current) => (current.trim() ? `${current.trim()}. ${tr(hint)}` : tr(hint)))}>
+                  + {tr(hint)}
                 </button>
               ))}
             </div>
             <label className="sp-switch">
               <input type="checkbox" checked={firstVideo} onChange={(event) => setFirstVideo(event.target.checked)} />
               <span>
-                <strong>File đầu là video mở đầu học phần</strong>
-                <small>Chỉ video này giới thiệu giảng viên và học phần.</small>
+                <strong>{tr('File đầu là video mở đầu học phần')}</strong>
+                <small>{tr('Chỉ video này giới thiệu giảng viên và học phần.')}</small>
               </span>
             </label>
 
             <button type="button" className="btn btn-primary btn-lg sp-go" disabled={!picked.length} onClick={startAll}>
-              <Sparkles size={18} /> {picked.length > 1 ? `Tạo kịch bản cho ${picked.length} file` : 'Tạo kịch bản'}
+              <Sparkles size={18} /> {picked.length > 1 ? tr('Tạo kịch bản cho {{count}} file', { count: picked.length }) : tr('Tạo kịch bản')}
             </button>
-            <p className="sp-note">Mặc định xưng “thầy”, gọi “các em”. File slide không được lưu, chỉ lưu kịch bản.</p>
+            <p className="sp-note">{tr('Mặc định xưng “thầy”, gọi “các em”. File slide không được lưu, chỉ lưu kịch bản.')}</p>
           </section>
         )}
 
         {!started && (
           <section className="sp-card sp-sets">
             <div className="sp-sets-head">
-              <h2><FolderOpen size={18} /> Bộ kịch bản đã lưu {sets.length > 0 && <small>{sets.length}</small>}</h2>
+              <h2><FolderOpen size={18} /> {tr('Bộ kịch bản đã lưu')} {sets.length > 0 && <small>{sets.length}</small>}</h2>
               {sets.length > 4 && (
                 <label className="sp-search">
                   <Search size={14} />
-                  <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo tên…" aria-label="Tìm bộ kịch bản" />
+                  <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm theo tên…')} aria-label={tr('Tìm bộ kịch bản')} />
                 </label>
               )}
             </div>
-            {setsLoading && <p className="sp-sets-empty"><Loader2 size={16} className="spin" /> Đang tải…</p>}
+            {setsLoading && <p className="sp-sets-empty"><Loader2 size={16} className="spin" /> {tr('Đang tải…')}</p>}
             {!setsLoading && sets.length === 0 && (
-              <p className="sp-sets-empty">Chưa có bộ nào. Kịch bản tạo xong sẽ tự lưu ở đây.</p>
+              <p className="sp-sets-empty">{tr('Chưa có bộ nào. Kịch bản tạo xong sẽ tự lưu ở đây.')}</p>
             )}
             {!setsLoading && sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">Không có bộ nào khớp “{search}”.</p>}
             {!setsLoading && shownSets.length > 0 && (
               <ul className="sp-setlist">
                 {shownSets.map((set) => (
                   <li key={set.id}>
-                    <button type="button" className="sp-set" onClick={() => { setOpening(true); openSet(set.id); }} title="Mở bộ này">
+                    <button type="button" className="sp-set" onClick={() => { setOpening(true); openSet(set.id); }} title={tr('Mở bộ này')}>
                       <strong>{set.name}</strong>
-                      <span>{set.itemCount} kịch bản · ≈ {set.totalMinutes} phút · {Number(set.totalWords || 0).toLocaleString('vi-VN')} từ</span>
-                      <small>Sửa lần cuối {formatDate(set.updatedAt)}</small>
+                      <span>{set.itemCount} {tr('kịch bản')} · ≈ {set.totalMinutes} {tr('phút')} · {Number(set.totalWords || 0).toLocaleString(locale)} {tr('từ')}</span>
+                      <small>{tr('Sửa lần cuối')} {new Date(set.updatedAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</small>
                     </button>
-                    <button type="button" className="sp-set-del" title="Xoá bộ này" onClick={() => deleteSet(set)}><Trash2 size={15} /></button>
+                    <button type="button" className="sp-set-del" title={tr('Xoá bộ này')} onClick={() => deleteSet(set)}><Trash2 size={15} /></button>
                   </li>
                 ))}
               </ul>
@@ -681,7 +678,7 @@ export default function ScriptPage() {
         {started && !opening && (
           <>
             <section className="sp-setbar">
-              <label htmlFor="sp-setname">Tên bộ</label>
+              <label htmlFor="sp-setname">{tr('Tên bộ')}</label>
               <input
                 id="sp-setname"
                 value={setName}
@@ -690,17 +687,17 @@ export default function ScriptPage() {
                 onChange={(event) => setSetName(event.target.value)}
               />
               <span className={`sp-save${saveFailed ? ' failed' : ''}`}>
-                {!done.length && 'Sẽ tự lưu khi có kịch bản đầu tiên'}
-                {done.length > 0 && saving && <><Loader2 size={13} className="spin" /> Đang lưu…</>}
+                {!done.length && tr('Sẽ tự lưu khi có kịch bản đầu tiên')}
+                {done.length > 0 && saving && <><Loader2 size={13} className="spin" /> {tr('Đang lưu…')}</>}
                 {done.length > 0 && !saving && saveFailed && (
-                  <button type="button" onClick={() => saveNow(payload, payloadText)}><CloudOff size={13} /> Lưu lỗi · bấm để thử lại</button>
+                  <button type="button" onClick={() => saveNow(payload, payloadText)}><CloudOff size={13} /> {tr('Lưu lỗi · bấm để thử lại')}</button>
                 )}
-                {done.length > 0 && !saving && !saveFailed && unsaved && <><Cloud size={13} /> Chưa lưu</>}
-                {done.length > 0 && !saving && !saveFailed && !unsaved && <><Cloud size={13} /> Đã lưu</>}
+                {done.length > 0 && !saving && !saveFailed && unsaved && <><Cloud size={13} /> {tr('Chưa lưu')}</>}
+                {done.length > 0 && !saving && !saveFailed && !unsaved && <><Cloud size={13} /> {tr('Đã lưu')}</>}
               </span>
             </section>
 
-            <nav className="sp-tabs" aria-label="Các file">
+            <nav className="sp-tabs" aria-label={tr('Các file')}>
               {items.map((item) => (
                 <button
                   key={item.id}
@@ -718,8 +715,8 @@ export default function ScriptPage() {
                 </button>
               ))}
               {items.length < MAX_FILES && (
-                <button type="button" className="sp-tab add" onClick={() => addInputRef.current?.click()} title="Thêm file slide">
-                  <Plus size={14} /> Thêm file
+                <button type="button" className="sp-tab add" onClick={() => addInputRef.current?.click()} title={tr('Thêm file slide')}>
+                  <Plus size={14} /> {tr('Thêm file')}
                 </button>
               )}
               <input ref={addInputRef} type="file" accept=".pptx,.pdf" multiple hidden onChange={(event) => { addMore(event.target.files); event.target.value = ''; }} />
@@ -733,17 +730,17 @@ export default function ScriptPage() {
                     <strong>{active.fileName}</strong>
                     <p>{active.error}</p>
                     <div className="sp-wait-actions">
-                      {active.canRetry && <button type="button" className="btn btn-secondary btn-sm" onClick={() => retry(active.id)}><RotateCw size={14} /> Thử lại</button>}
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeItem(active.id)}><Trash2 size={14} /> Bỏ file này</button>
+                      {active.canRetry && <button type="button" className="btn btn-secondary btn-sm" onClick={() => retry(active.id)}><RotateCw size={14} /> {tr('Thử lại')}</button>}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeItem(active.id)}><Trash2 size={14} /> {tr('Bỏ file này')}</button>
                     </div>
                   </>
                 ) : (
                   <>
                     <Loader2 size={28} className="spin" />
                     <strong>{active.fileName}</strong>
-                    <p>{active.status === 'queued' ? 'Đang chờ tới lượt…' : `Đang viết kịch bản… ${active.progress}%`}</p>
+                    <p>{active.status === 'queued' ? tr('Đang chờ tới lượt…') : `${tr('Đang viết kịch bản…')} ${active.progress}%`}</p>
                     <div className="sp-bar"><i style={{ width: `${Math.max(4, active.progress)}%` }} /></div>
-                    {done.length > 0 && <small>File đã xong mở được ở thanh phía trên.</small>}
+                    {done.length > 0 && <small>{tr('File đã xong mở được ở thanh phía trên.')}</small>}
                   </>
                 )}
               </section>
@@ -753,15 +750,15 @@ export default function ScriptPage() {
               <>
                 <section className="sp-card sp-meta">
                   <div className="sp-field sp-field-title">
-                    <label htmlFor="sp-title">Tên video / bài giảng</label>
+                    <label htmlFor="sp-title">{tr('Tên video / bài giảng')}</label>
                     <input id="sp-title" value={active.title} maxLength={200} onChange={(event) => patchItem(active.id, { title: event.target.value })} />
                   </div>
                   <div className="sp-field sp-field-sheet">
-                    <label htmlFor="sp-sheet">Tên sheet</label>
+                    <label htmlFor="sp-sheet">{tr('Tên sheet')}</label>
                     <input id="sp-sheet" value={active.sheet} maxLength={31} onChange={(event) => patchItem(active.id, { sheet: event.target.value.replace(/[[\]:*?/\\]/g, '') })} />
                   </div>
                   <div className="sp-field sp-field-num">
-                    <label htmlFor="sp-first">Slide bắt đầu từ số</label>
+                    <label htmlFor="sp-first">{tr('Slide bắt đầu từ số')}</label>
                     <input
                       id="sp-first"
                       type="number"
@@ -769,7 +766,7 @@ export default function ScriptPage() {
                       max={999}
                       value={firstNumber ?? ''}
                       disabled={firstNumber === null}
-                      title="Dùng khi video là một phần của bộ slide dài (ví dụ video này bắt đầu từ Slide 27)"
+                      title={tr('Dùng khi video là một phần của bộ slide dài (ví dụ video này bắt đầu từ Slide 27)')}
                       onChange={(event) => {
                         const next = Number.parseInt(event.target.value, 10);
                         if (Number.isInteger(next) && next >= 1) setRows((current) => renumberRows(current, next));
@@ -777,10 +774,10 @@ export default function ScriptPage() {
                     />
                   </div>
                   <div className="sp-stats">
-                    <span><b>{rows.length}</b> phân cảnh</span>
-                    <span><b>{words.toLocaleString('vi-VN')}</b> từ</span>
-                    <span>≈ <b>{minutes}</b> phút</span>
-                    <button type="button" title="Bỏ file này khỏi danh sách" onClick={() => removeItem(active.id)}><Trash2 size={14} /></button>
+                    <span><b>{rows.length}</b> {tr('phân cảnh')}</span>
+                    <span><b>{words.toLocaleString(locale)}</b> {tr('từ')}</span>
+                    <span>≈ <b>{minutes}</b> {tr('phút')}</span>
+                    <button type="button" title={tr('Bỏ file này khỏi danh sách')} onClick={() => removeItem(active.id)}><Trash2 size={14} /></button>
                   </div>
                 </section>
 
@@ -797,10 +794,10 @@ export default function ScriptPage() {
                     onChange={(event) => setRevisePrompt(event.target.value)}
                     onKeyDown={(event) => { if (event.key === 'Enter') reviseActive(); }}
                     placeholder={`Cần chỉnh gì ở “${active.sheet}”? Ví dụ: ngắn hơn, thêm ví dụ, đổi xưng hô`}
-                    aria-label="Yêu cầu chỉnh sửa kịch bản"
+                    aria-label={tr('Yêu cầu chỉnh sửa kịch bản')}
                   />
                   <button type="button" className="btn btn-secondary btn-sm" disabled={!revisePrompt.trim() || active.revising} onClick={reviseActive}>
-                    {active.revising ? <><Loader2 size={14} className="spin" /> {active.progress}%</> : 'Viết lại theo yêu cầu'}
+                    {active.revising ? <><Loader2 size={14} className="spin" /> {active.progress}%</> : tr('Viết lại theo yêu cầu')}
                   </button>
                 </section>
 
@@ -812,25 +809,25 @@ export default function ScriptPage() {
                     <section className="sp-card sp-en">
                       <Languages size={18} />
                       <div className="sp-en-text">
-                        <strong>Phụ đề {other}</strong>
+                        <strong>{tr('Phụ đề')} {other}</strong>
                         <small>
-                          {active.syncing && 'Đang cập nhật bản dịch theo lời thoại vừa sửa…'}
-                          {!active.syncing && status.translated === 0 && 'Chưa dịch.'}
-                          {!active.syncing && status.translated > 0 && need === 0 && 'Khớp với lời thoại. Sửa lời thoại thì bản dịch tự cập nhật.'}
-                          {!active.syncing && status.translated > 0 && need > 0 && `${need} dòng chưa khớp với lời thoại.`}
+                          {active.syncing && tr('Đang cập nhật bản dịch theo lời thoại vừa sửa…')}
+                          {!active.syncing && status.translated === 0 && tr('Chưa dịch.')}
+                          {!active.syncing && status.translated > 0 && need === 0 && tr('Khớp với lời thoại. Sửa lời thoại thì bản dịch tự cập nhật.')}
+                          {!active.syncing && status.translated > 0 && need > 0 && tr('{{count}} dòng chưa khớp với lời thoại.', { count: need })}
                         </small>
                       </div>
                       <div className="sp-en-actions">
                         {need > 0 && (
                           <button type="button" className="btn btn-secondary btn-sm" disabled={activeBusy} onClick={translateActive}>
-                            {active.translating ? <><Loader2 size={14} className="spin" /> {active.progress}%</> : `Dịch ${need} dòng`}
+                            {active.translating ? <><Loader2 size={14} className="spin" /> {active.progress}%</> : tr('Dịch {{count}} dòng', { count: need })}
                           </button>
                         )}
                         <button type="button" className="btn btn-ghost btn-sm" disabled={activeBusy || status.translated + status.missing === 0} onClick={retranslateActive}>
-                          {active.translating && need === 0 ? <><Loader2 size={14} className="spin" /> {active.progress}%</> : <><RefreshCw size={13} /> Dịch lại toàn bộ</>}
+                          {active.translating && need === 0 ? <><Loader2 size={14} className="spin" /> {active.progress}%</> : <><RefreshCw size={13} /> {tr('Dịch lại toàn bộ')}</>}
                         </button>
                         {done.length > 1 && (
-                          <button type="button" className="btn btn-ghost btn-sm" disabled={working} onClick={translateAll}>Dịch cả {done.length} file</button>
+                          <button type="button" className="btn btn-ghost btn-sm" disabled={working} onClick={translateAll}>{tr('Dịch cả {{count}} file', { count: done.length })}</button>
                         )}
                       </div>
                     </section>
@@ -839,19 +836,19 @@ export default function ScriptPage() {
 
                 <section className={`sp-card sp-table${active.revising || active.translating ? ' dim' : ''}`}>
                   <div className="sp-row sp-head">
-                    <div>PHÂN CẢNH</div>
-                    <div>{active.language === 'en' ? 'LỜI THOẠI (ENGLISH)' : 'LỜI THOẠI'}</div>
-                    <div>{active.language === 'en' ? 'LỜI THOẠI (TIẾNG VIỆT)' : 'LỜI THOẠI (ENGLISH)'}</div>
-                    <div>LƯU Ý DỰNG</div>
+                    <div>{tr('PHÂN CẢNH')}</div>
+                    <div>{active.language === 'en' ? tr('LỜI THOẠI (ENGLISH)') : tr('LỜI THOẠI')}</div>
+                    <div>{active.language === 'en' ? tr('LỜI THOẠI (TIẾNG VIỆT)') : tr('LỜI THOẠI (ENGLISH)')}</div>
+                    <div>{tr('LƯU Ý DỰNG')}</div>
                     <div />
                   </div>
                   {rows.map((row, index) => (
                     <div className="sp-row" key={`${active.id}-${keyOf(row)}-${index}`}>
                       <div>
-                        <input className="sp-scene" value={row.scene} maxLength={60} aria-label="Phân cảnh" onChange={(event) => updateRow(index, { scene: event.target.value })} />
-                        <small className={countWords(row.script) ? '' : 'warn'}>{countWords(row.script) ? `${countWords(row.script)} từ` : 'Chưa có lời thoại'}</small>
+                        <input className="sp-scene" value={row.scene} maxLength={60} aria-label={tr('Phân cảnh')} onChange={(event) => updateRow(index, { scene: event.target.value })} />
+                        <small className={countWords(row.script) ? '' : 'warn'}>{countWords(row.script) ? `${countWords(row.script)} ${tr('từ')}` : tr('Chưa có lời thoại')}</small>
                         {row.kind === 'slide' && active.slides?.find((slide) => slide.number === row.slide)?.figure && (
-                          <small className="fig" title={active.slides.find((slide) => slide.number === row.slide).figure}>Đã xem hình trong slide</small>
+                          <small className="fig" title={active.slides.find((slide) => slide.number === row.slide).figure}>{tr('Đã xem hình trong slide')}</small>
                         )}
                       </div>
                       <div>
@@ -868,20 +865,20 @@ export default function ScriptPage() {
                         {String(row.script || '').trim() && (
                           <small className="sp-rowsync">
                             {String(row.alt || '').trim() && row.altFor !== String(row.script || '').trim() && (
-                              <span className="warn">{active.syncing ? 'Đang cập nhật…' : 'Lời thoại đã đổi'}</span>
+                              <span className="warn">{tr(active.syncing ? 'Đang cập nhật…' : 'Lời thoại đã đổi')}</span>
                             )}
-                            <button type="button" disabled={activeBusy} onClick={() => retranslateRow(index)} title="Dịch lại riêng dòng này từ lời thoại bên trái">
-                              <RefreshCw size={11} /> Dịch lại
+                            <button type="button" disabled={activeBusy} onClick={() => retranslateRow(index)} title={tr('Dịch lại riêng dòng này từ lời thoại bên trái')}>
+                              <RefreshCw size={11} /> {tr('Dịch lại')}
                             </button>
                           </small>
                         )}
                       </div>
                       <div>
-                        <input className="sp-notecell" value={row.note || ''} maxLength={200} aria-label="Lưu ý dựng" placeholder="—" onChange={(event) => updateRow(index, { note: event.target.value })} />
+                        <input className="sp-notecell" value={row.note || ''} maxLength={200} aria-label={tr('Lưu ý dựng')} placeholder="—" onChange={(event) => updateRow(index, { note: event.target.value })} />
                       </div>
                       <div className="sp-rowtools">
-                        <button type="button" title="Thêm phân cảnh bên dưới" onClick={() => addRowAfter(index)}><Plus size={14} /></button>
-                        <button type="button" title="Xoá phân cảnh này" disabled={rows.length <= 1} onClick={() => removeRow(index)}><Trash2 size={14} /></button>
+                        <button type="button" title={tr('Thêm phân cảnh bên dưới')} onClick={() => addRowAfter(index)}><Plus size={14} /></button>
+                        <button type="button" title={tr('Xoá phân cảnh này')} disabled={rows.length <= 1} onClick={() => removeRow(index)}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   ))}
@@ -926,11 +923,11 @@ export default function ScriptPage() {
                     </>
                   )}
                   {done.length > 1 && active?.status === 'done' && (
-                    <button type="button" className="btn btn-ghost" disabled={exporting} onClick={() => exportXlsx([active])}>Chỉ sheet này</button>
+                    <button type="button" className="btn btn-ghost" disabled={exporting} onClick={() => exportXlsx([active])}>{tr('Chỉ sheet này')}</button>
                   )}
                   <button type="button" className="btn btn-primary btn-lg" disabled={exporting} onClick={() => exportXlsx(done)}>
                     {exporting ? <Loader2 size={18} className="spin" /> : <Download size={18} />}
-                    {done.length > 1 ? `Xuất Excel (${done.length} sheet)` : 'Xuất Excel'}
+                    {done.length > 1 ? tr('Xuất Excel ({{count}} sheet)', { count: done.length }) : tr('Xuất Excel')}
                   </button>
                 </div>
               </footer>

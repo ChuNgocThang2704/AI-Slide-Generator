@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore, useUIStore } from '../../store';
 import { authService } from '../../services/authService';
+import { useI18n } from '../../i18n/I18nContext';
 import { Sparkles, Mail, Lock, User, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import './AuthPage.css';
 
@@ -15,6 +16,7 @@ export default function AuthPage({ mode = 'login' }) {
   const { login, setPendingEmail } = useAuthStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
+  const { tr } = useI18n();
 
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -26,14 +28,14 @@ export default function AuthPage({ mode = 'login' }) {
 
   const handleGoogleCallback = async (authCode) => {
     setLoading(true);
-    addToast('Đang đăng nhập bằng tài khoản Google...', 'info');
+    addToast(tr('Đang đăng nhập bằng tài khoản Google...'), 'info');
     try {
       const result = await authService.loginWithGoogle(authCode);
       login(result.user, result.token, result.refreshToken);
-      addToast('Đăng nhập Google thành công! 👋', 'success');
+      addToast(tr('Đăng nhập Google thành công! 👋'), 'success');
       navigate('/dashboard');
     } catch (err) {
-      addToast(err.message || 'Đăng nhập Google thất bại', 'error');
+      addToast(err.message || tr('Đăng nhập Google thất bại'), 'error');
     } finally {
       setLoading(false);
     }
@@ -46,10 +48,10 @@ export default function AuthPage({ mode = 'login' }) {
       if (data && data.url) {
         window.location.href = data.url;
       } else {
-        addToast('Không lấy được URL đăng nhập Google', 'error');
+        addToast(tr('Không lấy được URL đăng nhập Google'), 'error');
       }
     } catch (err) {
-      addToast(err.message || 'Lỗi kết nối Google Auth', 'error');
+      addToast(err.message || tr('Lỗi kết nối Google Auth'), 'error');
     } finally {
       setLoading(false);
     }
@@ -69,16 +71,16 @@ export default function AuthPage({ mode = 'login' }) {
       if (isLogin) {
         result = await authService.login(form.email, form.password);
         login(result.user, result.token, result.refreshToken);
-        addToast('Đăng nhập thành công! Chào mừng bạn 👋', 'success');
+        addToast(tr('Đăng nhập thành công! Chào mừng bạn 👋'), 'success');
         navigate('/dashboard');
       } else {
         await authService.register(form.name, form.email, form.password);
         setPendingEmail(form.email);
-        addToast('Đăng ký thành công! Vui lòng kiểm tra email để lấy mã xác thực.', 'success');
+        addToast(tr('Đăng ký thành công! Vui lòng kiểm tra email để lấy mã xác thực.'), 'success');
         navigate('/verify-code');
       }
     } catch (err) {
-      addToast(err.message || 'Có lỗi xảy ra, vui lòng thử lại', 'error');
+      addToast(err.message || tr('Có lỗi xảy ra, vui lòng thử lại'), 'error');
     } finally {
       setLoading(false);
     }
@@ -100,16 +102,16 @@ export default function AuthPage({ mode = 'login' }) {
           </Link>
 
           <div className="auth-left-content">
-            <h2>Tạo slide thuyết trình<br /><span className="gradient-text">chuyên nghiệp</span><br />với AI</h2>
-            <p style={{ color: 'rgba(255,255,255,0.55)', marginTop: 16, lineHeight: 1.7 }}>
-              Nhập chủ đề, chọn template yêu thích và để AI làm phần còn lại. Slide đẹp trong vài giây.
+            <h2>{tr('Tạo slide thuyết trình')}<br /><span className="gradient-text">{tr('chuyên nghiệp')}</span><br />{tr('với AI')}</h2>
+            <p style={{ color: 'var(--text-secondary)', marginTop: 16, lineHeight: 1.7 }}>
+              {tr('Nhập chủ đề, chọn template yêu thích và để AI làm phần còn lại. Slide đẹp trong vài giây.')}
             </p>
 
             <div className="auth-features">
               {['Miễn phí 3 bài mỗi ngày', '12 template thiết kế đẹp', 'Xuất PDF chất lượng cao', 'Không cần kỹ năng thiết kế'].map((f) => (
                 <div key={f} className="auth-feat-item">
                   <div className="auth-feat-dot" />
-                  <span>{f}</span>
+                  <span>{tr(f)}</span>
                 </div>
               ))}
             </div>
@@ -119,7 +121,7 @@ export default function AuthPage({ mode = 'login' }) {
             <div className="asp-slide" style={{ background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)' }}>
               <div className="asp-deco" />
               <div className="asp-badge">✦ AI Presentation</div>
-              <div className="asp-title">Slide thuyết trình<br/>chuyên nghiệp</div>
+              <div className="asp-title">{tr('Slide thuyết trình')}<br/>{tr('chuyên nghiệp')}</div>
               <div className="asp-bar" />
             </div>
           </div>
@@ -134,27 +136,27 @@ export default function AuthPage({ mode = 'login' }) {
                 className={`auth-tab ${isLogin ? 'active' : ''}`}
                 onClick={() => setIsLogin(true)}
               >
-                Đăng nhập
+                {tr('Đăng nhập')}
               </button>
               <button
                 className={`auth-tab ${!isLogin ? 'active' : ''}`}
                 onClick={() => setIsLogin(false)}
               >
-                Đăng ký
+                {tr('Đăng ký')}
               </button>
             </div>
 
             <div className="auth-form-header">
-              <h3>{isLogin ? 'Chào mừng trở lại!' : 'Tạo tài khoản mới'}</h3>
-              <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.875rem', marginTop: 6 }}>
-                {isLogin ? 'Đăng nhập để tiếp tục tạo slide' : 'Bắt đầu miễn phí, không cần thẻ tín dụng'}
+              <h3>{isLogin ? tr('Chào mừng trở lại!') : tr('Tạo tài khoản mới')}</h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginTop: 6 }}>
+                {isLogin ? tr('Đăng nhập để tiếp tục tạo slide') : tr('Bắt đầu miễn phí, không cần thẻ tín dụng')}
               </p>
             </div>
 
             <form className="auth-form" onSubmit={handleSubmit}>
               {!isLogin && (
                 <div className="form-group">
-                  <label className="form-label">Họ và tên</label>
+                  <label className="form-label">{tr('Họ và tên')}</label>
                   <div className="input-wrap">
                     <User size={16} className="input-icon" />
                     <input
@@ -190,14 +192,14 @@ export default function AuthPage({ mode = 'login' }) {
 
               <div className="form-group">
                 <div className="flex justify-between items-center">
-                  <label className="form-label">Mật khẩu</label>
+                  <label className="form-label">{tr('Mật khẩu')}</label>
                   {isLogin && (
                     <button
                       type="button"
                       className="forgot-link"
                       onClick={() => navigate('/forgot-password')}
                     >
-                      Quên mật khẩu?
+                      {tr('Quên mật khẩu?')}
                     </button>
                   )}
                 </div>
@@ -208,7 +210,7 @@ export default function AuthPage({ mode = 'login' }) {
                     name="password"
                     type={showPass ? 'text' : 'password'}
                     className="input auth-input"
-                    placeholder="Tối thiểu 6 ký tự"
+                    placeholder={tr('Tối thiểu 6 ký tự')}
                     value={form.password}
                     onChange={handleChange}
                     minLength={isLogin ? undefined : 6}
@@ -224,11 +226,11 @@ export default function AuthPage({ mode = 'login' }) {
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <span className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} />
-                    Đang xử lý...
+                    {tr('Đang xử lý...')}
                   </span>
                 ) : (
                   <span className="flex items-center gap-2">
-                    {isLogin ? 'Đăng nhập' : 'Tạo tài khoản'}
+                    {isLogin ? tr('Đăng nhập') : tr('Tạo tài khoản')}
                     <ArrowRight size={16} />
                   </span>
                 )}
@@ -236,7 +238,7 @@ export default function AuthPage({ mode = 'login' }) {
             </form>
 
             <div className="auth-divider">
-              <span>Hoặc</span>
+              <span>{tr('Hoặc')}</span>
             </div>
 
             <button
@@ -252,12 +254,12 @@ export default function AuthPage({ mode = 'login' }) {
                 <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l3.66-2.85z"/>
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.85c.87-2.6 3.3-4.53 6.16-4.53z"/>
               </svg>
-              Đăng nhập bằng Google
+              {tr('Đăng nhập bằng Google')}
             </button>
 
             {import.meta.env.DEV && (
             <div className="auth-demo" style={{ flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.4)' }}>Dùng thử nhanh tài khoản:</span>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{tr('Dùng thử nhanh tài khoản:')}</span>
               <div style={{ display: 'flex', gap: '16px', marginTop: 4 }}>
                 <button
                   type="button"
@@ -267,7 +269,7 @@ export default function AuthPage({ mode = 'login' }) {
                     setTimeout(() => document.getElementById('auth-submit')?.click(), 100);
                   }}
                 >
-                  Thành viên <ArrowRight size={13} />
+                  {tr('Thành viên')} <ArrowRight size={13} />
                 </button>
                 <button
                   type="button"
@@ -278,16 +280,16 @@ export default function AuthPage({ mode = 'login' }) {
                   }}
                   style={{ color: '#ff6584' }}
                 >
-                  Quản trị Admin <ArrowRight size={13} />
+                  {tr('Quản trị Admin')} <ArrowRight size={13} />
                 </button>
               </div>
             </div>
             )}
 
             <p className="auth-switch">
-              {isLogin ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}
+              {isLogin ? tr('Chưa có tài khoản? ') : tr('Đã có tài khoản? ')}
               <button className="auth-switch-btn" onClick={() => setIsLogin(!isLogin)}>
-                {isLogin ? 'Đăng ký ngay' : 'Đăng nhập'}
+                {isLogin ? tr('Đăng ký ngay') : tr('Đăng nhập')}
               </button>
             </p>
           </div>

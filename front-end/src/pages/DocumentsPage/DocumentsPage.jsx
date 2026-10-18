@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { confirmDialog } from '../../services/dialogService';
 import { useDocumentStore, useUIStore } from '../../store';
 import { documentService } from '../../services/documentService';
+import { useI18n } from '../../i18n/I18nContext';
 import { 
   FileText, Trash2, Eye, Plus, Sparkles, 
   Search, Clock, HardDrive, Loader2
@@ -13,6 +14,7 @@ export default function DocumentsPage() {
   const { documents, setDocuments, addDocument, deleteDocument } = useDocumentStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
+  const { tr, locale } = useI18n();
 
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -35,7 +37,7 @@ export default function DocumentsPage() {
       }
     } catch (err) {
       console.error(err);
-      addToast(err.message || 'Không thể tải danh sách tài liệu', 'error');
+      addToast(err.message || tr('Không thể tải danh sách tài liệu'), 'error');
     } finally {
       setLoading(false);
     }
@@ -49,27 +51,27 @@ export default function DocumentsPage() {
     const fileExtension = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
 
     if (!allowedExtensions.includes(fileExtension)) {
-      addToast('Chỉ hỗ trợ định dạng tài liệu PDF hoặc DOCX', 'error');
+      addToast(tr('Chỉ hỗ trợ định dạng tài liệu PDF hoặc DOCX'), 'error');
       e.target.value = '';
       return;
     }
     if (file.size > 50 * 1024 * 1024) {
-      addToast('Dung lượng tài liệu tối đa là 50 MB', 'error');
+      addToast(tr('Dung lượng tài liệu tối đa là 50 MB'), 'error');
       e.target.value = '';
       return;
     }
 
     setUploading(true);
-    addToast('Đang tải tệp tin lên...', 'info');
+    addToast(tr('Đang tải tệp tin lên...'), 'info');
 
     try {
       const data = await documentService.upload(file);
       if (data) {
         addDocument(data);
-        addToast('🎉 Tải tài liệu lên thành công!', 'success');
+        addToast(tr('Tải tài liệu lên thành công!'), 'success');
       }
     } catch (err) {
-      addToast(err.message || 'Lỗi khi tải tài liệu lên', 'error');
+      addToast(err.message || tr('Lỗi khi tải tài liệu lên'), 'error');
     } finally {
       setUploading(false);
       e.target.value = '';
@@ -78,15 +80,15 @@ export default function DocumentsPage() {
 
   const handleDelete = async (id, e) => {
     e.stopPropagation();
-    if (!(await confirmDialog({ title: 'Xóa tài liệu', message: 'Bạn có chắc chắn muốn xóa tài liệu này? Điều này có thể ảnh hưởng đến slide được tạo từ nó.', confirmLabel: 'Xóa', danger: true }))) return;
+    if (!(await confirmDialog({ title: tr('Xóa tài liệu'), message: tr('Bạn có chắc chắn muốn xóa tài liệu này? Điều này có thể ảnh hưởng đến slide được tạo từ nó.'), confirmLabel: tr('Xóa'), danger: true }))) return;
 
     setDeletingId(id);
     try {
       await documentService.deleteMultiple([id]);
       deleteDocument(id);
-      addToast('Đã xóa tài liệu thành công', 'success');
+      addToast(tr('Đã xóa tài liệu thành công'), 'success');
     } catch (err) {
-      addToast(err.message || 'Xóa tài liệu thất bại', 'error');
+      addToast(err.message || tr('Xóa tài liệu thất bại'), 'error');
     } finally {
       setDeletingId(null);
     }
@@ -94,16 +96,16 @@ export default function DocumentsPage() {
 
   const handleView = async (id, e) => {
     e.stopPropagation();
-    addToast('Đang lấy link xem trước từ S3...', 'info');
+    addToast(tr('Đang lấy liên kết xem trước...'), 'info');
     try {
       const url = await documentService.getViewUrl(id);
       if (url) {
         window.open(url, '_blank');
       } else {
-        addToast('Không thể tạo link xem trước', 'error');
+        addToast(tr('Không thể tạo liên kết xem trước'), 'error');
       }
     } catch (err) {
-      addToast(err.message || 'Không thể xem tài liệu lúc này', 'error');
+      addToast(err.message || tr('Không thể xem tài liệu lúc này'), 'error');
     }
   };
 
@@ -125,7 +127,7 @@ export default function DocumentsPage() {
   const formatDate = (d) => {
     if (!d) return '';
     const date = new Date(d);
-    return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return date.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
   };
 
   const formatSize = (bytes) => {
@@ -148,9 +150,9 @@ export default function DocumentsPage() {
         <div className="docs-header">
           <div>
             <h1 className="docs-title">
-              📚 Thư viện <span className="gradient-text">Tài liệu</span>
+              {tr('Thư viện')} <span className="gradient-text">{tr('Tài liệu')}</span>
             </h1>
-            <p className="docs-desc">Quản lý các tài liệu PDF/DOCX bạn đã tải lên để sinh slide</p>
+            <p className="docs-desc">{tr('Quản lý các tài liệu PDF/DOCX bạn đã tải lên để sinh slide')}</p>
           </div>
 
           <div className="upload-btn-wrap">
@@ -164,7 +166,7 @@ export default function DocumentsPage() {
             />
             <label htmlFor="library-upload" className={`btn btn-primary ${uploading ? 'disabled' : ''}`}>
               {uploading ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
-              Tải tài liệu lên
+              {tr('Tải tài liệu lên')}
             </label>
           </div>
         </div>
@@ -175,7 +177,7 @@ export default function DocumentsPage() {
             <div className="dsc-icon"><HardDrive size={18} /></div>
             <div>
               <div className="dsc-value">{loading ? '-' : documents.length}</div>
-              <div className="dsc-label">Tài liệu đã tải lên</div>
+              <div className="dsc-label">{tr('Tài liệu đã tải lên')}</div>
             </div>
           </div>
         </div>
@@ -186,7 +188,7 @@ export default function DocumentsPage() {
             <Search size={15} className="search-icon" />
             <input 
               className="input search-input" 
-              placeholder="Tìm kiếm tài liệu theo tên..." 
+              placeholder={tr('Tìm kiếm tài liệu theo tên...')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -197,23 +199,23 @@ export default function DocumentsPage() {
         {loading ? (
           <div className="docs-empty">
             <div className="spinner-large" />
-            <h3>Đang tải tài liệu...</h3>
+            <h3>{tr('Đang tải tài liệu...')}</h3>
           </div>
         ) : filtered.length === 0 ? (
           <div className="docs-empty">
             <div className="empty-icon">📁</div>
-            <h3>Không tìm thấy tài liệu nào</h3>
+            <h3>{tr('Không tìm thấy tài liệu nào')}</h3>
             <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.9rem', marginTop: 8 }}>
-              {search ? 'Thử tìm kiếm với từ khóa khác' : 'Tải lên tài liệu PDF hoặc DOCX đầu tiên để bắt đầu tạo slide'}
+              {tr(search ? 'Thử tìm kiếm với từ khóa khác' : 'Tải lên tài liệu PDF hoặc DOCX đầu tiên để bắt đầu tạo slide')}
             </p>
           </div>
         ) : (
           <div className="docs-list-card">
             <div className="docs-table-header">
-              <div className="col-name">Tên tài liệu</div>
-              <div className="col-size">Dung lượng</div>
-              <div className="col-date">Ngày tải</div>
-              <div className="col-actions">Thao tác</div>
+              <div className="col-name">{tr('Tên tài liệu')}</div>
+              <div className="col-size">{tr('Dung lượng')}</div>
+              <div className="col-date">{tr('Ngày tải')}</div>
+              <div className="col-actions">{tr('Thao tác')}</div>
             </div>
             
             <div className="docs-table-body">
@@ -232,15 +234,15 @@ export default function DocumentsPage() {
                     <button 
                       className="btn btn-ghost btn-xs" 
                       onClick={(e) => handleCreateSlide(doc, e)}
-                      title="Tạo Slide từ file này"
+                      title={tr('Tạo slide từ tệp này')}
                     >
                       <Sparkles size={13} style={{ color: '#a89fff' }} />
-                      <span className="hide-mobile"> Tạo slide</span>
+                      <span className="hide-mobile"> {tr('Tạo slide')}</span>
                     </button>
                     <button 
                       className="btn btn-ghost btn-xs" 
                       onClick={(e) => handleView(doc.id, e)}
-                      title="Xem trước"
+                      title={tr('Xem trước')}
                     >
                       <Eye size={13} />
                     </button>
@@ -248,7 +250,7 @@ export default function DocumentsPage() {
                       className="btn btn-ghost btn-xs danger-hover" 
                       onClick={(e) => handleDelete(doc.id, e)}
                       disabled={deletingId === doc.id}
-                      title="Xóa"
+                      title={tr('Xóa')}
                     >
                       <Trash2 size={13} />
                     </button>

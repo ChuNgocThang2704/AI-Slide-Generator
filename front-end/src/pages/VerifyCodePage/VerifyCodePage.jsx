@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore, useUIStore } from '../../store';
 import { authService } from '../../services/authService';
+import { useI18n } from '../../i18n/I18nContext';
 import { Sparkles, Mail, Code, ArrowRight, ArrowLeft, Clock } from 'lucide-react';
 import './VerifyCodePage.css';
 
@@ -9,6 +10,7 @@ export default function VerifyCodePage() {
   const { pendingEmail, clearPendingEmail } = useAuthStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
+  const { tr } = useI18n();
 
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -30,18 +32,18 @@ export default function VerifyCodePage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!code.trim()) {
-      addToast('Vui lòng nhập mã xác thực', 'error');
+      addToast(tr('Vui lòng nhập mã xác thực'), 'error');
       return;
     }
 
     setLoading(true);
     try {
       await authService.verifyCode(pendingEmail, code);
-      addToast('Xác thực thành công! Bạn có thể đăng nhập ngay bây giờ.', 'success');
+      addToast(tr('Xác thực thành công! Bạn có thể đăng nhập ngay bây giờ.'), 'success');
       clearPendingEmail();
       navigate('/login');
     } catch (err) {
-      addToast(err.message || 'Mã xác thực không đúng hoặc đã hết hạn', 'error');
+      addToast(err.message || tr('Mã xác thực không đúng hoặc đã hết hạn'), 'error');
     } finally {
       setLoading(false);
     }
@@ -52,10 +54,10 @@ export default function VerifyCodePage() {
     try {
       // Gọi register lại để gửi mã mới
       await authService.resendVerification(pendingEmail);
-      addToast('Mã xác thực đã được gửi lại. Kiểm tra email của bạn.', 'success');
+      addToast(tr('Mã xác thực đã được gửi lại. Kiểm tra email của bạn.'), 'success');
       setResendCountdown(60);
     } catch {
-      addToast('Không thể gửi lại mã. Vui lòng thử lại sau.', 'error');
+      addToast(tr('Không thể gửi lại mã. Vui lòng thử lại sau.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -77,9 +79,9 @@ export default function VerifyCodePage() {
           </Link>
 
           <div className="verify-left-content">
-            <h2>Xác thực<br /><span className="gradient-text">tài khoản của bạn</span></h2>
+            <h2>{tr('Xác thực')}<br /><span className="gradient-text">{tr('tài khoản của bạn')}</span></h2>
             <p style={{ color: 'rgba(255,255,255,0.55)', marginTop: 16, lineHeight: 1.7 }}>
-              Chúng tôi đã gửi mã xác thực 8 chữ số đến email của bạn. Nhập mã để hoàn tất đăng ký.
+              {tr('Chúng tôi đã gửi mã xác thực 8 chữ số đến email của bạn. Nhập mã để hoàn tất đăng ký.')}
             </p>
 
             <div className="verify-info-box">
@@ -94,7 +96,7 @@ export default function VerifyCodePage() {
             <div className="asp-slide" style={{ background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)' }}>
               <div className="asp-deco" />
               <div className="asp-badge">✓ Email Verified</div>
-              <div className="asp-title">Tài khoản<br/>đã xác thực</div>
+              <div className="asp-title">{tr('Tài khoản')}<br/>{tr('đã xác thực')}</div>
               <div className="asp-bar" />
             </div>
           </div>
@@ -104,22 +106,22 @@ export default function VerifyCodePage() {
         <div className="verify-right">
           <div className="verify-form-box">
             <div className="verify-form-header">
-              <h3>Nhập mã xác thực</h3>
+              <h3>{tr('Nhập mã xác thực')}</h3>
               <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.875rem', marginTop: 6 }}>
-                Kiểm tra hộp thư đến hoặc thư spam
+                {tr('Kiểm tra hộp thư đến hoặc thư spam')}
               </p>
             </div>
 
             <form className="verify-form" onSubmit={handleSubmit}>
               <div className="form-group">
-                <label className="form-label">Mã xác thực (8 chữ số)</label>
+                <label className="form-label">{tr('Mã xác thực (8 chữ số)')}</label>
                 <div className="input-wrap">
                   <Code size={16} className="input-icon" />
                   <input
                     id="verify-code"
                     type="text"
                     className="input verify-input"
-                    placeholder="Ví dụ: 12345678"
+                    placeholder={tr('Ví dụ: 12345678')}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
                     maxLength="8"
@@ -138,11 +140,11 @@ export default function VerifyCodePage() {
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <span className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} />
-                    Đang xác thực...
+                    {tr('Đang xác thực...')}
                   </span>
                 ) : (
                   <span className="flex items-center gap-2">
-                    Xác thực
+                    {tr('Xác thực')}
                     <ArrowRight size={16} />
                   </span>
                 )}
@@ -152,7 +154,7 @@ export default function VerifyCodePage() {
             {/* Resend section */}
             <div className="verify-resend">
               <p style={{ fontSize: '0.875rem', color: 'rgba(255,255,255,0.6)', marginBottom: 12 }}>
-                Không nhận được mã?
+                {tr('Không nhận được mã?')}
               </p>
               <button
                 className="resend-btn"
@@ -162,12 +164,12 @@ export default function VerifyCodePage() {
                 {resendCountdown > 0 ? (
                   <>
                     <Clock size={14} />
-                    Gửi lại trong {resendCountdown}s
+                    {tr('Gửi lại trong')} {resendCountdown}s
                   </>
                 ) : (
                   <>
                     <ArrowRight size={14} />
-                    Gửi lại mã
+                    {tr('Gửi lại mã')}
                   </>
                 )}
               </button>
@@ -181,7 +183,7 @@ export default function VerifyCodePage() {
                 navigate('/register');
               }}
             >
-              <ArrowLeft size={14} /> Quay lại đăng ký
+              <ArrowLeft size={14} /> {tr('Quay lại đăng ký')}
             </button>
           </div>
         </div>

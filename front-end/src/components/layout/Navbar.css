@@ -275,3 +275,13 @@
   .mobile-menu { display: flex; }
   .user-name { display: none; }
 }
+
+@media (max-width: 480px) {
+  .navbar-inner { height: 58px; padding: 0 14px; gap: 10px; }
+  .navbar-actions { gap: 7px; }
+  .navbar-actions > .flex { display: none; }
+  .navbar-actions .interface-switchers { gap: 4px; }
+  .navbar-actions .language-switcher { width: 52px; height: 34px; }
+  .navbar-actions .theme-switcher { width: 34px; height: 34px; }
+  .mobile-menu { padding-right: 14px; padding-left: 14px; }
+}

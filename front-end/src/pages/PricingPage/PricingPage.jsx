@@ -4,6 +4,7 @@ import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useUIStore } from '../../store';
 import { Check, Sparkles, Zap, Crown, Loader2 } from 'lucide-react';
 import { subscriptionService } from '../../services/subscriptionService';
+import { useI18n } from '../../i18n/I18nContext';
 import './PricingPage.css';
 
 const PLANS = [
@@ -74,6 +75,7 @@ export default function PricingPage() {
   const { isAuthenticated, user, updateUser } = useAuthStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
+  const { tr, locale, language } = useI18n();
 
   const [loadingPlan, setLoadingPlan] = useState(null);
   const [subDetail, setSubDetail] = useState(null);
@@ -137,12 +139,12 @@ export default function PricingPage() {
       setLoadingPlan('free');
       try {
         await subscriptionService.upgrade('FREE');
-        addToast('Đã quay lại gói Free thành công', 'success');
+        addToast(tr('Đã quay lại gói Free thành công'), 'success');
         updateUser({ plan: 'free' });
         await loadSubscription();
       } catch (err) {
         console.error(err);
-        addToast(err.message || 'Thao tác thất bại', 'error');
+        addToast(err.message || tr('Thao tác thất bại'), 'error');
       } finally {
         setLoadingPlan(null);
       }
@@ -161,34 +163,34 @@ export default function PricingPage() {
     
     try {
       const pkgCode = selectedPlanId.toUpperCase(); // 'PRO' or 'ULTRA'
-      addToast('Đang khởi tạo liên kết thanh toán...', 'info');
+      addToast(tr('Đang khởi tạo liên kết thanh toán...'), 'info');
       
       const response = await subscriptionService.upgrade(pkgCode, paymentProvider, billingCycle);
       
       if (response && response.paymentRedirectUrl) {
-        addToast('Đang chuyển hướng sang trang thanh toán...', 'success');
+        addToast(tr('Đang chuyển hướng sang trang thanh toán...'), 'success');
         window.location.href = response.paymentRedirectUrl;
       } else {
-        addToast('Khởi tạo liên kết thanh toán thành công, vui lòng chờ xử lý.', 'success');
+        addToast(tr('Khởi tạo liên kết thanh toán thành công, vui lòng chờ xử lý.'), 'success');
         await loadSubscription();
       }
     } catch (err) {
       console.error(err);
-      addToast(err.message || 'Khởi tạo thanh toán thất bại', 'error');
+      addToast(err.message || tr('Khởi tạo thanh toán thất bại'), 'error');
     } finally {
       setLoadingPlan(null);
     }
   };
 
   const handleCancel = async () => {
-    if (!(await confirmDialog({ title: 'Hủy gia hạn', message: 'Bạn có chắc muốn hủy tự động gia hạn gói cước này? Gói vẫn sẽ hoạt động đến ngày hết hạn.', confirmLabel: 'Hủy gia hạn', cancelLabel: 'Giữ nguyên', danger: true }))) return;
+    if (!(await confirmDialog({ title: tr('Hủy gia hạn'), message: tr('Bạn có chắc muốn hủy tự động gia hạn gói cước này? Gói vẫn sẽ hoạt động đến ngày hết hạn.'), confirmLabel: tr('Hủy gia hạn'), cancelLabel: tr('Giữ nguyên'), danger: true }))) return;
     setActionLoading(true);
     try {
       await subscriptionService.cancel();
-      addToast('Đã hủy tự động gia hạn thành công', 'success');
+      addToast(tr('Đã hủy tự động gia hạn thành công'), 'success');
       await loadSubscription();
     } catch (err) {
-      addToast(err.message || 'Không thể hủy gia hạn', 'error');
+      addToast(err.message || tr('Không thể hủy gia hạn'), 'error');
     } finally {
       setActionLoading(false);
     }
@@ -198,10 +200,10 @@ export default function PricingPage() {
     setActionLoading(true);
     try {
       await subscriptionService.reactivate();
-      addToast('Kích hoạt lại gói cước thành công!', 'success');
+      addToast(tr('Kích hoạt lại gói cước thành công!'), 'success');
       await loadSubscription();
     } catch (err) {
-      addToast(err.message || 'Không thể kích hoạt lại gói cước', 'error');
+      addToast(err.message || tr('Không thể kích hoạt lại gói cước'), 'error');
     } finally {
       setActionLoading(false);
     }
@@ -212,10 +214,10 @@ export default function PricingPage() {
       <div className="pricing-glow" />
       <div className="container">
         <div className="pricing-header">
-          <div className="section-badge">Bảng giá</div>
-          <h1>Chọn gói phù hợp<br /><span className="gradient-text">với bạn</span></h1>
-          <p style={{ color: 'rgba(255,255,255,0.5)', maxWidth: 480, margin: '0 auto' }}>
-            Bắt đầu miễn phí, nâng cấp bất cứ lúc nào. Không có phí ẩn.
+          <div className="section-badge">{tr('Bảng giá')}</div>
+          <h1>{tr('Chọn gói phù hợp')}<br /><span className="gradient-text">{tr('với bạn')}</span></h1>
+          <p style={{ color: 'var(--text-secondary)', maxWidth: 480, margin: '0 auto' }}>
+            {tr('Bắt đầu miễn phí, nâng cấp bất cứ lúc nào. Không có phí ẩn.')}
           </p>
         </div>
 
@@ -228,28 +230,28 @@ export default function PricingPage() {
           <div className="sub-management-grid">
             <div className="current-sub-card">
               <div className="csc-header">
-                <h3>Gói cước hiện tại</h3>
+                <h3>{tr('Gói cước hiện tại')}</h3>
                 <span className={`sub-status-badge status-${subDetail.status}`}>
-                  {subDetail.status === 1 ? '🟢 Đang hoạt động' : subDetail.status === 3 ? '🟡 Đã hủy gia hạn' : '⚪ Hết hạn'}
+                  {tr(subDetail.status === 1 ? 'Đang hoạt động' : subDetail.status === 3 ? 'Đã hủy gia hạn' : 'Hết hạn')}
                 </span>
               </div>
               <div className="csc-body">
                 <div className="csc-info-item">
-                  <span className="csc-label">Gói:</span>
+                  <span className="csc-label">{tr('Gói:')}</span>
                   <strong className="csc-val" style={{ color: PLANS.find(p=>p.id === String(subDetail.packageCode || '').toLowerCase())?.color || '#a855f7' }}>
-                    {subDetail.packageName || subDetail.packageCode}
+                    {tr(subDetail.packageName || subDetail.packageCode)}
                   </strong>
                 </div>
                 {subDetail.startDate && (
                   <div className="csc-info-item">
-                    <span className="csc-label">Ngày bắt đầu:</span>
-                    <span className="csc-val">{new Date(subDetail.startDate).toLocaleDateString('vi-VN')}</span>
+                    <span className="csc-label">{tr('Ngày bắt đầu:')}</span>
+                    <span className="csc-val">{new Date(subDetail.startDate).toLocaleDateString(locale)}</span>
                   </div>
                 )}
                 {subDetail.expireDate && (
                   <div className="csc-info-item">
-                    <span className="csc-label">Ngày hết hạn:</span>
-                    <span className="csc-val">{new Date(subDetail.expireDate).toLocaleDateString('vi-VN')}</span>
+                    <span className="csc-label">{tr('Ngày hết hạn:')}</span>
+                    <span className="csc-val">{new Date(subDetail.expireDate).toLocaleDateString(locale)}</span>
                   </div>
                 )}
                 
@@ -257,11 +259,11 @@ export default function PricingPage() {
                   <div className="csc-actions">
                     {subDetail.status === 1 ? (
                       <button className="btn btn-ghost btn-sm danger-hover" onClick={handleCancel} disabled={actionLoading} style={{ marginTop: 12 }}>
-                        {actionLoading ? <Loader2 size={13} className="spin" /> : null} Hủy gia hạn
+                        {actionLoading ? <Loader2 size={13} className="spin" /> : null} {tr('Hủy gia hạn')}
                       </button>
                     ) : subDetail.status === 3 ? (
                       <button className="btn btn-primary btn-sm" onClick={handleReactivate} disabled={actionLoading} style={{ marginTop: 12 }}>
-                        {actionLoading ? <Loader2 size={13} className="spin" /> : null} Kích hoạt lại
+                        {actionLoading ? <Loader2 size={13} className="spin" /> : null} {tr('Kích hoạt lại')}
                       </button>
                     ) : null}
                   </div>
@@ -271,7 +273,7 @@ export default function PricingPage() {
 
             {quotas.length > 0 && (
               <div className="quotas-card">
-                <h3>Hạn mức sử dụng của bạn</h3>
+                <h3>{tr('Hạn mức sử dụng của bạn')}</h3>
                 <div className="quotas-list">
                   {quotas.map((q) => {
                     const isPerPresentationLimit = q.featureKey === 'MAX_IMAGES_PER_SLIDE';
@@ -280,14 +282,14 @@ export default function PricingPage() {
                       ? 0
                       : Math.min(100, (q.currentUsage / q.limitValue) * 100);
                     const valueLabel = isPerPresentationLimit
-                      ? `Tối đa ${q.limitValue} ảnh / bài`
+                      ? (language === 'en' ? `Up to ${q.limitValue} images / presentation` : `Tối đa ${q.limitValue} ảnh / bài`)
                       : isUnlimited
-                        ? `${q.currentUsage} đã sử dụng / Không giới hạn`
+                        ? (language === 'en' ? `${q.currentUsage} used / Unlimited` : `${q.currentUsage} đã sử dụng / Không giới hạn`)
                         : `${q.currentUsage} / ${q.limitValue}`;
                     return (
                       <div key={q.featureKey} className="quota-progress-item">
                         <div className="qpi-label-wrap">
-                          <span className="qpi-title">{q.displayName || q.featureKey}</span>
+                          <span className="qpi-title">{tr(q.displayName || q.featureKey)}</span>
                           <span className="qpi-value">{valueLabel}</span>
                         </div>
                         {!isPerPresentationLimit && !isUnlimited && (
@@ -296,10 +298,10 @@ export default function PricingPage() {
                           </div>
                         )}
                         {isPerPresentationLimit && (
-                          <span className="qpi-caption">Áp dụng riêng cho từng bài, không cộng dồn</span>
+                          <span className="qpi-caption">{tr('Áp dụng riêng cho từng bài, không cộng dồn')}</span>
                         )}
                         {!isPerPresentationLimit && isUnlimited && (
-                          <span className="qpi-caption">Gói hiện tại không giới hạn hạn mức này</span>
+                          <span className="qpi-caption">{tr('Gói hiện tại không giới hạn hạn mức này')}</span>
                         )}
                       </div>
                     );
@@ -310,7 +312,7 @@ export default function PricingPage() {
 
             {history.length > 0 && (
               <div className="current-sub-card" style={{ gridColumn: 'span 2', marginTop: 12 }}>
-                <h3 style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: 12, marginBottom: 12 }}>Lịch sử nâng cấp</h3>
+                <h3 style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: 12, marginBottom: 12 }}>{tr('Lịch sử nâng cấp')}</h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 200, overflowY: 'auto', paddingRight: 6 }}>
                   {history.map((h) => {
                     const actionLabels = {
@@ -323,11 +325,11 @@ export default function PricingPage() {
                     return (
                       <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', paddingBottom: 8, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                         <div>
-                          <strong style={{ color: 'white' }}>{actionLabels[h.action] || 'Giao dịch'}</strong>
+                          <strong style={{ color: 'var(--text-primary)' }}>{tr(actionLabels[h.action] || 'Giao dịch')}</strong>
                           {h.newPackageCode && <span style={{ marginLeft: 8, color: '#f72585', fontSize: '0.78rem', background: 'rgba(247,37,133,0.1)', padding: '2px 8px', borderRadius: 4 }}>{h.newPackageCode}</span>}
-                          {h.note && <div style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.75rem', marginTop: 2 }}>{h.note}</div>}
+                          {h.note && <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: 2 }}>{h.note}</div>}
                         </div>
-                        <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: '0.8rem' }}>{new Date(h.createdAt).toLocaleString('vi-VN')}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>{new Date(h.createdAt).toLocaleString(locale)}</span>
                       </div>
                     );
                   })}
@@ -343,7 +345,7 @@ export default function PricingPage() {
             return (
               <div key={plan.id} className={`plan-card ${plan.popular ? 'popular' : ''}`}>
                 {plan.popular && (
-                  <div className="plan-popular-badge">🔥 Phổ biến nhất</div>
+                  <div className="plan-popular-badge">{tr('Phổ biến nhất')}</div>
                 )}
                 <div className="plan-icon" style={{ background: plan.color + '18', color: plan.color }}>
                   {plan.icon}
@@ -351,22 +353,22 @@ export default function PricingPage() {
                 <div className="plan-name" style={{ color: plan.color }}>{plan.name}</div>
                 <div className="plan-price">
                   <span className="price-amount">{plan.price}</span>
-                  <span className="price-period">/{plan.period}</span>
+                  <span className="price-period">/{tr(plan.period)}</span>
                 </div>
-                <p className="plan-desc">{plan.desc}</p>
+                <p className="plan-desc">{tr(plan.desc)}</p>
                 <div className="plan-divider" style={{ background: plan.color + '40' }} />
 
                 <ul className="plan-features">
                   {plan.features.map((f) => (
                     <li key={f} className="feature-item included">
                       <Check size={14} style={{ color: plan.color, flexShrink: 0 }} />
-                      <span>{f}</span>
+                      <span>{tr(f)}</span>
                     </li>
                   ))}
                   {plan.notIncluded?.map((f) => (
                     <li key={f} className="feature-item not-included">
                       <span className="feature-cross">×</span>
-                      <span>{f}</span>
+                      <span>{tr(f)}</span>
                     </li>
                   ))}
                 </ul>
@@ -380,11 +382,11 @@ export default function PricingPage() {
                   {loadingPlan === plan.id ? (
                     <Loader2 size={15} className="spin" style={{ margin: '0 auto' }} />
                   ) : isCurrent ? (
-                    '✓ Gói hiện tại'
+                    tr('Gói hiện tại')
                   ) : plan.id === 'free' ? (
-                    'Bắt đầu miễn phí'
+                    tr('Bắt đầu miễn phí')
                   ) : (
-                    `Chọn gói ${plan.name}`
+                    `${tr('Chọn gói')} ${plan.name}`
                   )}
                 </button>
               </div>
@@ -397,33 +399,33 @@ export default function PricingPage() {
           <div className="payment-modal-overlay">
             <div className="payment-modal-card">
               <div className="pmc-header">
-                <h3>Nâng cấp gói {selectedPlanId.toUpperCase()}</h3>
+                <h3>{tr('Nâng cấp gói')} {selectedPlanId.toUpperCase()}</h3>
                 <button className="pmc-close-btn" onClick={() => setShowPaymentModal(false)}>×</button>
               </div>
               
               <div className="pmc-body">
                 {/* Billing Cycle Selection */}
                 <div className="pmc-section">
-                  <span className="pmc-section-title">Chu kỳ thanh toán</span>
+                  <span className="pmc-section-title">{tr('Chu kỳ thanh toán')}</span>
                   <div className="pmc-options">
                     <button 
                       className={`pmc-option-btn ${billingCycle === 0 ? 'active' : ''}`}
                       onClick={() => setBillingCycle(0)}
                     >
-                      Hằng tháng
+                      {tr('Hằng tháng')}
                     </button>
                     <button 
                       className={`pmc-option-btn ${billingCycle === 1 ? 'active' : ''}`}
                       onClick={() => setBillingCycle(1)}
                     >
-                      Hằng năm (Tiết kiệm)
+                      {tr('Hằng năm (Tiết kiệm)')}
                     </button>
                   </div>
                 </div>
 
                 {/* Payment Provider Selection */}
                 <div className="pmc-section">
-                  <span className="pmc-section-title">Phương thức thanh toán</span>
+                  <span className="pmc-section-title">{tr('Phương thức thanh toán')}</span>
                   <div className="pmc-provider-list">
                     <div 
                       className={`pmc-provider-item ${paymentProvider === 'PAYOS' ? 'active' : ''}`}
@@ -432,7 +434,7 @@ export default function PricingPage() {
                       <div className="pmc-provider-dot" />
                       <div className="pmc-provider-details">
                         <strong>VietQR / PayOS (VNĐ)</strong>
-                        <span>Chuyển khoản nhanh qua app Ngân hàng Việt Nam</span>
+                        <span>{tr('Chuyển khoản nhanh qua app Ngân hàng Việt Nam')}</span>
                       </div>
                     </div>
                     
@@ -442,8 +444,8 @@ export default function PricingPage() {
                     >
                       <div className="pmc-provider-dot" />
                       <div className="pmc-provider-details">
-                        <strong>Thẻ Quốc tế / Stripe (USD)</strong>
-                        <span>Thanh toán Visa, Mastercard, JCB quốc tế</span>
+                        <strong>{tr('Thẻ Quốc tế / Stripe (USD)')}</strong>
+                        <span>{tr('Thanh toán Visa, Mastercard, JCB quốc tế')}</span>
                       </div>
                     </div>
                   </div>
@@ -451,19 +453,19 @@ export default function PricingPage() {
 
                 {/* Price Details */}
                 <div className="pmc-price-box">
-                  <span className="pmc-price-label">Số tiền cần thanh toán:</span>
+                  <span className="pmc-price-label">{tr('Số tiền cần thanh toán:')}</span>
                   <span className="pmc-price-value">
                     {selectedPlanId === 'pro' ? (
                       paymentProvider === 'PAYOS' ? (
-                        billingCycle === 0 ? '199.000 VNĐ / tháng' : '1.990.000 VNĐ / năm'
+                        billingCycle === 0 ? `199.000 VNĐ / ${tr('tháng')}` : `1.990.000 VNĐ / ${tr('năm')}`
                       ) : (
-                        billingCycle === 0 ? '$10 USD / tháng' : '$100 USD / năm'
+                        billingCycle === 0 ? `$10 USD / ${tr('tháng')}` : `$100 USD / ${tr('năm')}`
                       )
                     ) : (
                       paymentProvider === 'PAYOS' ? (
-                        billingCycle === 0 ? '499.000 VNĐ / tháng' : '4.990.000 VNĐ / năm'
+                        billingCycle === 0 ? `499.000 VNĐ / ${tr('tháng')}` : `4.990.000 VNĐ / ${tr('năm')}`
                       ) : (
-                        billingCycle === 0 ? '$20 USD / tháng' : '$200 USD / năm'
+                        billingCycle === 0 ? `$20 USD / ${tr('tháng')}` : `$200 USD / ${tr('năm')}`
                       )
                     )}
                   </span>
@@ -472,7 +474,7 @@ export default function PricingPage() {
 
               <div className="pmc-footer">
                 <button className="btn btn-secondary" onClick={() => setShowPaymentModal(false)}>
-                  Hủy bỏ
+                  {tr('Hủy bỏ')}
                 </button>
                 <button className="btn btn-primary" onClick={handlePaymentSubmit} style={{
                   background: selectedPlanId === 'pro' ? '#f72585' : '#fbbf24',
@@ -483,7 +485,7 @@ export default function PricingPage() {
                   padding: '10px 20px',
                   cursor: 'pointer'
                 }}>
-                  Thanh toán ngay
+                  {tr('Thanh toán ngay')}
                 </button>
               </div>
             </div>
@@ -492,7 +494,7 @@ export default function PricingPage() {
 
         {/* FAQ */}
         <div className="pricing-faq">
-          <h2 style={{ textAlign: 'center', marginBottom: 40 }}>Câu hỏi thường gặp</h2>
+          <h2 style={{ textAlign: 'center', marginBottom: 40 }}>{tr('Câu hỏi thường gặp')}</h2>
           <div className="faq-grid">
             {[
               { q: 'Tôi có thể hủy bất cứ lúc nào không?', a: 'Có, bạn có thể hủy gói bất cứ lúc nào. Gói sẽ vẫn hoạt động đến hết chu kỳ thanh toán.' },
@@ -501,8 +503,8 @@ export default function PricingPage() {
               { q: 'Có giới hạn nào trong gói Free không?', a: 'Gói Free cho phép tạo 3 bài trình chiếu mỗi ngày, tối đa 10 slide và 5 ảnh cho mỗi bài, và 2 lượt chỉnh sửa bằng AI mỗi ngày. Các tính năng chỉnh sửa, template và xuất tệp đều dùng được ở mọi gói.' },
             ].map((faq, i) => (
               <div key={i} className="faq-card">
-                <h4 className="faq-q">{faq.q}</h4>
-                <p className="faq-a">{faq.a}</p>
+                <h4 className="faq-q">{tr(faq.q)}</h4>
+                <p className="faq-a">{tr(faq.a)}</p>
               </div>
             ))}
           </div>

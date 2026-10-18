@@ -1,4 +1,4 @@
-.settings-page { min-height:calc(100vh - 72px); padding:38px 20px 64px; background:#0b0b18; color:#fff; }
+.settings-page { min-height:100vh; padding:38px 20px 64px; background:#0b0b18; color:#fff; }
 .settings-shell { width:min(920px,100%); margin:0 auto; }
 .settings-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:24px; }
 .settings-heading h1 { margin:5px 0 7px; font-size:30px; letter-spacing:0; }
