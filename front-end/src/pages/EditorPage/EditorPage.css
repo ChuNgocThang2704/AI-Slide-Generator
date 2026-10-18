@@ -21,6 +21,10 @@
 }
 
 .e2-top-left  { display:flex; align-items:center; gap:12px; min-width:0; }
+/* Title, then undo/redo and the save state right beside it (as in Canva). */
+.e2-top-divider { width:1px; height:20px; flex:none; background:rgba(255,255,255,.12); }
+.e2-top-left .e2-history-actions { flex:none; }
+.e2-top-left .e2-save-state { flex:none; }
 .e2-home-button {
   width: 34px;
   height: 34px;
@@ -134,30 +138,16 @@
 .e2-export-anchor .e2-export-menu { right: 0; }
 /* Not enough room for words next to the format bar: icons only (each has a tooltip), export kept named. */
 .e2-actions-group { display: flex; align-items: center; gap: 4px; }
-.e2-more-anchor { position: relative; display: none; }
-.e2-more-anchor .e2-more-menu { right: 0; width: 210px; }
-.e2-more-menu button strong { display: inline-flex; align-items: center; gap: 8px; }
-.e2-more-menu button:disabled { opacity: .45; cursor: default; }
-/* Less room beside the format bar: icons only (each has a tooltip). */
 @container (max-width: 1420px) {
   .e2-actions .e2-action-label { display: none; }
   .e2-actions .btn-ghost { padding: 0 9px; }
 }
-/* Still less: the view and save actions fold into "⋯" so the format bar keeps every tool. */
-@container (max-width: 1180px) {
-  .e2-actions-group { display: none; }
-  .e2-more-anchor { display: inline-flex; }
-}
-.e2-more-menu .e2-more-export { display: none; }
+/* Narrowest: the export button keeps only its icon too; nothing is hidden behind a menu. */
 @container (max-width: 1100px) {
   .e2-actions .e2-export-label { display: none; }
+  .e2-actions { gap: 2px; padding-left: 6px; }
+  .e2-actions .btn { padding: 0 8px; }
 }
-/* Narrowest: everything but the format bar goes into "⋯". */
-@container (max-width: 800px) {
-  .e2-actions .e2-export-item { display: none; }
-  .e2-actions { padding-left: 6px; }
-  .e2-more-menu .e2-more-export { display: flex; }
-  .e2-more-anchor .e2-more-menu { width: 260px; }
 }
 
 #editor-format-toolbar-host:empty::after {
@@ -1344,3 +1334,12 @@ body.editor-panel-resizing * { cursor: col-resize !important; }
 .e2-set-block { flex-direction:column; align-items:stretch; gap:8px; }
 .e2-seg { width:100%; }
 .e2-seg button { flex:1; padding:0 4px; }
+
+/* A narrow second row tightens the text tools and the actions instead of hiding any of them. */
+@container (max-width: 1100px) {
+  .e2-formatbar .floating-toolbar.docked { gap: 1px; padding: 1px 0; }
+  .e2-formatbar .floating-toolbar.docked .ft-btn { width: 24px; }
+  .e2-formatbar .floating-toolbar.docked .ft-divider { margin: 0 2px; }
+  .e2-formatbar .floating-toolbar.docked .ft-select:not(.ft-line-height) { max-width: 104px; }
+  .e2-actions .btn { padding: 0 7px; }
+}

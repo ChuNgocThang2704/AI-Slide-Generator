@@ -609,3 +609,6 @@ html[data-theme='light'] .tt-fonts button small { color: #6b768c; }
 html[data-theme='light'] .tt-fonts button:hover:not(:disabled) { border-color: #9aa3b5; }
 html[data-theme='light'] .tt-fonts button.active { border-color: #6c63ff; background: #eeedff; }
 html[data-theme='light'] .editor2-page .e2-actions { border-left-color: var(--app-border); }
+html[data-theme='light'] .editor2-page .e2-top-divider { background: var(--app-border-strong); }
+/* Drop-down lists (font, line height, chart type…) open light on the light theme. */
+html[data-theme='light'] select option { background: #fff; color: #172033; }
