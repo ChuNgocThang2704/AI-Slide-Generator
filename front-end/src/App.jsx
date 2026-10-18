@@ -9,6 +9,7 @@ import AppSidebar from './components/layout/AppSidebar';
 import ToastContainer from './components/common/Toast';
 import DialogHost from './components/common/DialogHost';
 import InterfaceSwitchers from './components/common/InterfaceSwitchers';
+import UpdateNotice from './components/common/UpdateNotice';
 import { useI18n } from './i18n/I18nContext';
 
 import LandingPage from './pages/LandingPage/LandingPage';
@@ -59,6 +60,7 @@ function Layout({ children, hideNav, hideSwitchers = false, sidebar = false }) {
       )}
       <ToastContainer />
       <DialogHost />
+      <UpdateNotice />
     </>
   );
 }

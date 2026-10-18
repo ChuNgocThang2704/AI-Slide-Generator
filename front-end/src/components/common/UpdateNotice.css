@@ -1,0 +1,19 @@
+.update-notice {
+  position: fixed; left: 50%; bottom: 20px; z-index: 9999; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 32px);
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px;
+  color: var(--app-text); font-size: .86rem; line-height: 1.4;
+  background: var(--app-surface); border: 1px solid rgba(108, 99, 255, .45); border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, .25);
+}
+.update-notice > svg { flex: none; color: #6c63ff; }
+.update-notice-reload {
+  flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 8px; cursor: pointer;
+  color: #fff; background: #6c63ff; font: inherit; font-weight: 650;
+}
+.update-notice-reload:hover { background: #5b52da; }
+.update-notice-close {
+  flex: none; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; cursor: pointer;
+  color: var(--app-text-muted); border: 0; border-radius: 7px; background: transparent;
+}
+.update-notice-close:hover { color: var(--app-text); background: color-mix(in srgb, var(--app-text) 8%, transparent); }
