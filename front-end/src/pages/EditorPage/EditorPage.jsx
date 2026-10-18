@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import ElementCanvas from '../../components/slides/ElementCanvas';
+import TemplatePreview from '../../components/slides/TemplatePreview';
 import { projectService } from '../../services/documentService';
 import { confirmDialog, promptDialog } from '../../services/dialogService';
 import { parseDeckMaster, serializeDeckMaster } from '../../utils/deckMaster';
@@ -139,12 +140,17 @@ function TemplateCard({ template, selected, disabled, deleting, onSelect, onDele
         aria-pressed={selected}
       >
         {selected && <span className="e2-tmpl-check"><Check size={11} /></span>}
-        <span className="e2-tmpl-thumb" style={{ background: template.preview }}>
-          <span className="e2-tmpl-th-title" style={{ color: template.isLight ? '#1a1a1a' : 'white' }}>
-            {template.name}
+        {template.isDynamic || template.isGenerative ? (
+          <span className="e2-tmpl-thumb" style={{ background: template.preview }}>
+            <span className="e2-tmpl-th-title" style={{ color: template.isLight ? '#1a1a1a' : 'white' }}>
+              {template.name}
+            </span>
+            <span className="e2-tmpl-th-bar" style={{ background: template.colors.primary }} />
           </span>
-          <span className="e2-tmpl-th-bar" style={{ background: template.colors.primary }} />
-        </span>
+        ) : (
+          // The real cover of this template, drawn like the slides it will produce.
+          <TemplatePreview theme={template.id} title={tr('Tiêu đề bài trình chiếu')} fallback={template.preview} />
+        )}
         <span className="e2-tmpl-name" title={template.name}>{template.name}</span>
         {template.isDynamic && <span className="e2-tmpl-custom-tag">{tr('Linh hoạt')}</span>}
         {template.isGenerative && <span className="e2-tmpl-custom-tag">{tr('Sinh mới')}</span>}

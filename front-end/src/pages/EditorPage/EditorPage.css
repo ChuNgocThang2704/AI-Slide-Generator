@@ -294,7 +294,7 @@ body.editor-panel-resizing * { cursor: col-resize !important; }
 .thumb2.active { background:rgba(108,99,255,0.12); }
 .thumb2.dragging { opacity:.45; }
 
-.thumb2-num { font-size:0.65rem; color:rgba(255,255,255,0.3); width:16px; text-align:center; flex-shrink:0; }
+.thumb2-num { font-size:0.65rem; color:rgba(255,255,255,0.5); width:16px; text-align:center; flex-shrink:0; }
 
 .thumb2-preview {
   width: auto;

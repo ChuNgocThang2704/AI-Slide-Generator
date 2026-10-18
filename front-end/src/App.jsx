@@ -263,7 +263,7 @@ export default function App() {
         <Route path="/present/:id" element={
           <PrivateRoute><PresentPage /></PrivateRoute>
         } />
-        <Route path="/script" element={
+        <Route path="/script/*" element={
           <PrivateRoute>
             <Layout sidebar><ScriptPage /></Layout>
           </PrivateRoute>

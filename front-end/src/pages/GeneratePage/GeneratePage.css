@@ -6,7 +6,7 @@
   background: radial-gradient(ellipse, rgba(108,99,255,0.12) 0%, transparent 65%);
   pointer-events: none; z-index: 0;
 }
-.gen2-page > :not(.gen2-bg):not(.gen2-progress-overlay) { position: relative; z-index: 1; }
+.gen2-page > :not(.gen2-bg):not(.gen2-progress-overlay):not(.gen2-library-overlay) { position: relative; z-index: 1; }
 
 /* ── Input workspace: recent decks | prompt and source | template ── */
 .gen2-header { width:min(calc(100% - 48px), 1480px); margin:0 auto 30px; text-align:center; }

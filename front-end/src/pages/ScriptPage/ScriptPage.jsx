@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, Clapperboard, Cloud, CloudOff, Download, FileUp, FolderOpen, Languages, Loader2, Plus, RefreshCw,
   Presentation, RotateCw,
@@ -17,7 +18,6 @@ import './ScriptPage.css';
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_FILES = 20;
 const PARALLEL_FILES = 2;       // files written at the same time; the rest wait their turn
-const OPEN_SET_KEY = 'lecgen:lecture-script-open-set';
 const SAVE_DELAY_MS = 1200;
 const SYNC_DELAY_MS = 2500;      // how long after the last keystroke the translation of an edited row is brought up to date
 const PROMPT_HINTS = [
@@ -42,21 +42,14 @@ const languageName = (code) => (code === 'vi' ? 'tiếng Việt' : 'tiếng Anh'
 const keyOf = (row) => (row.kind === 'slide' ? `slide-${row.slide}` : row.kind);
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-// The set being worked on is reopened after a reload of the tab.
-const rememberedSetId = () => {
-  try {
-    return sessionStorage.getItem(OPEN_SET_KEY) || null;
-  } catch {
-    return null;
-  }
-};
-const rememberSetId = (id) => {
-  try {
-    if (id) sessionStorage.setItem(OPEN_SET_KEY, id);
-    else sessionStorage.removeItem(OPEN_SET_KEY);
-  } catch {
-    // storage is a convenience only
-  }
+// The page has three screens, each with its own address: the list of saved sets (the home of
+// this section), a new set being set up, and one set opened by its id.
+const SCRIPT_HOME = '/script';
+const screenOf = (pathname) => {
+  const rest = pathname.replace(/^\/script\/?/, '').split('/')[0];
+  if (!rest) return { view: 'list', setId: null };
+  if (rest === 'new') return { view: 'new', setId: null };
+  return { view: 'set', setId: decodeURIComponent(rest) };
 };
 const savedItems = (items) => items.map(({ id, fileName, sheet, title, language, rows, slides, missing }) => ({
   id, fileName, sheet, title, language: language === 'en' ? 'en' : 'vi', rows, slides, missing: missing || [],
@@ -75,6 +68,9 @@ function ScriptCell({ value, onChange, label, className = 'sp-script', placehold
 export default function ScriptPage() {
   const { addToast } = useUIStore();
   const { tr, locale } = useI18n();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { view, setId: routeSetId } = screenOf(pathname);
   const [picked, setPicked] = useState([]);                 // files chosen, not yet started
   const [prompt, setPrompt] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -87,7 +83,7 @@ export default function ScriptPage() {
   const [sets, setSets] = useState([]);
   const [setsLoading, setSetsLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [opening, setOpening] = useState(() => Boolean(rememberedSetId()));
+  const [opening, setOpening] = useState(false);
   const [setName, setSetName] = useState('');
   const [savedText, setSavedText] = useState('');           // what the server holds, as sent
   const [saving, setSaving] = useState(false);
@@ -145,8 +141,10 @@ export default function ScriptPage() {
     try {
       const row = await lectureScriptService.saveSet(setIdRef.current, body);
       if (sessionRef.current !== session) return true;
-      setIdRef.current = row.id;
-      rememberSetId(row.id);
+      if (setIdRef.current !== row.id) {
+        setIdRef.current = row.id;
+        navigate(`${SCRIPT_HOME}/${encodeURIComponent(row.id)}`, { replace: true });
+      }
       setSavedText(text);
       setSaveFailed(false);
       return true;
@@ -157,7 +155,7 @@ export default function ScriptPage() {
       savingRef.current = false;
       if (sessionRef.current === session) setSaving(false);
     }
-  }, []);
+  }, [navigate]);
 
   // Changes are saved by themselves a moment after the last one.
   useEffect(() => {
@@ -177,7 +175,6 @@ export default function ScriptPage() {
         language: item.language === 'en' ? 'en' : 'vi', rows: withKinds(item.rows),
       }));
       setIdRef.current = set.id;
-      rememberSetId(set.id);
       setSetName(set.name || '');
       setPrompt(set.prompt || '');
       setItems(opened);
@@ -187,23 +184,12 @@ export default function ScriptPage() {
       setSaveFailed(false);
     } catch (error) {
       if (sessionRef.current !== session) return;
-      rememberSetId(null);
       addToast(error.message || 'Không mở được bộ kịch bản', 'error');
-      refreshSets();
+      navigate(SCRIPT_HOME, { replace: true });
     } finally {
       if (sessionRef.current === session) setOpening(false);
     }
-  }, [addToast, refreshSets]);
-
-  // On arrival: the set that was open before a reload comes back, otherwise the list is shown.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const remembered = rememberedSetId();
-      if (remembered) openSet(remembered);
-      else refreshSets();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [openSet, refreshSets]);
+  }, [addToast, navigate]);
 
   const patchItem = useCallback((id, patch) => {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...(typeof patch === 'function' ? patch(item) : patch) } : item)));
@@ -318,13 +304,8 @@ export default function ScriptPage() {
     if (id === active?.id) setActiveId(next[0]?.id || null);
   };
 
-  const backToList = async () => {
-    if (working && !(await confirmDialog({
-      title: 'Về danh sách',
-      message: 'Còn file đang viết dở. Về danh sách bây giờ thì các file đó bị bỏ; các file đã xong vẫn được lưu.',
-      confirmLabel: 'Về danh sách',
-    }))) return;
-    if (unsaved) await saveNow(payload, payloadText);
+  // Drops the work in progress (the finished scripts are already saved) so another screen starts clean.
+  const resetWork = () => {
     sessionRef.current += 1;
     queueRef.current = [];
     runningRef.current = 0;
@@ -333,7 +314,6 @@ export default function ScriptPage() {
     firstRef.current.clear();
     triedRef.current.clear();
     setIdRef.current = null;
-    rememberSetId(null);
     setSetName('');
     setSavedText('');
     setSaving(false);
@@ -343,9 +323,42 @@ export default function ScriptPage() {
     setPicked([]);
     setPrompt('');
     setRevisePrompt('');
-    setSetsLoading(true);
-    refreshSets();
   };
+
+
+  const backToList = async () => {
+    if (working && !(await confirmDialog({
+      title: 'Về danh sách',
+      message: 'Còn file đang viết dở. Về danh sách bây giờ thì các file đó bị bỏ; các file đã xong vẫn được lưu.',
+      confirmLabel: 'Về danh sách',
+    }))) return;
+    if (unsaved) await saveNow(payload, payloadText);
+    navigate(SCRIPT_HOME);
+  };
+
+  // Each screen follows the address: the list is always fresh, a set's address opens that set,
+  // and leaving a set (also with the browser's back button) clears it.
+  const screenRef = useRef('');
+  useEffect(() => {
+    const key = `${view}:${routeSetId || ''}`;
+    if (screenRef.current === key) return undefined;
+    const timer = setTimeout(() => {
+      const previous = screenRef.current;
+      screenRef.current = key;
+      if (view === 'list') {
+        if (previous) resetWork();
+        setSetsLoading(true);
+        refreshSets();
+      } else if (view === 'new') {
+        if (setIdRef.current || itemsRef.current.length) resetWork();
+      } else if (routeSetId !== setIdRef.current) {
+        resetWork();
+        setOpening(true);
+        openSet(routeSetId);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [view, routeSetId, openSet, refreshSets]);
 
   const deleteSet = async (set) => {
     if (!(await confirmDialog({
@@ -569,18 +582,22 @@ export default function ScriptPage() {
             <h1 className="sp-title"><Clapperboard size={26} /> {tr('Kịch bản')} <span className="gradient-text">{tr('bài giảng')}</span></h1>
             <p className="sp-desc">{tr('Tải slide lên, AI viết lời thoại cho từng slide. Xem và sửa xong thì xuất Excel.')}</p>
           </div>
-          {started && !opening && (
+          {view === 'list' ? (
+            <button type="button" className="btn btn-primary sp-new" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
+              <Plus size={17} /> {tr('Tạo kịch bản mới')}
+            </button>
+          ) : !opening && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={backToList}>
               <ArrowLeft size={14} /> {tr('Danh sách kịch bản')}
             </button>
           )}
         </header>
 
-        {opening && (
+        {view === 'set' && (opening || !started) && (
           <section className="sp-card sp-wait"><Loader2 size={28} className="spin" /><p>{tr('Đang mở bộ kịch bản…')}</p></section>
         )}
 
-        {!started && (
+        {view === 'new' && !started && (
           <section className="sp-card sp-upload">
             <div
               className={`sp-drop${dragging ? ' dragging' : ''}${picked.length ? ' chosen' : ''}`}
@@ -642,32 +659,48 @@ export default function ScriptPage() {
           </section>
         )}
 
-        {!started && (
-          <section className="sp-card sp-sets">
-            <div className="sp-sets-head">
-              <h2><FolderOpen size={18} /> {tr('Bộ kịch bản đã lưu')} {sets.length > 0 && <small>{sets.length}</small>}</h2>
-              {sets.length > 4 && (
+        {view === 'list' && (
+          <section className="sp-library" aria-labelledby="sp-library-title">
+            <div className="sp-library-bar">
+              <h2 id="sp-library-title"><FolderOpen size={18} /> {tr('Bộ kịch bản đã lưu')} {sets.length > 0 && <small>{sets.length}</small>}</h2>
+              {sets.length > 0 && (
                 <label className="sp-search">
                   <Search size={14} />
                   <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm theo tên…')} aria-label={tr('Tìm bộ kịch bản')} />
                 </label>
               )}
             </div>
-            {setsLoading && <p className="sp-sets-empty"><Loader2 size={16} className="spin" /> {tr('Đang tải…')}</p>}
-            {!setsLoading && sets.length === 0 && (
-              <p className="sp-sets-empty">{tr('Chưa có bộ nào. Kịch bản tạo xong sẽ tự lưu ở đây.')}</p>
+            {setsLoading && (
+              <div className="sp-grid" aria-label={tr('Đang tải…')}>
+                {[0, 1, 2].map((key) => <div className="sp-set-skeleton" key={key} />)}
+              </div>
             )}
-            {!setsLoading && sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">Không có bộ nào khớp “{search}”.</p>}
+            {!setsLoading && sets.length === 0 && (
+              <div className="sp-card sp-empty">
+                <span className="sp-empty-icon"><Clapperboard size={26} /></span>
+                <h3>{tr('Chưa có bộ kịch bản nào')}</h3>
+                <p>{tr('Tải file slide lên, AI viết lời thoại cho từng slide. Kịch bản tạo xong sẽ tự lưu ở đây.')}</p>
+                <button type="button" className="btn btn-primary" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
+                  <Plus size={16} /> {tr('Tạo kịch bản mới')}
+                </button>
+              </div>
+            )}
+            {!setsLoading && sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">{tr('Không có bộ nào khớp “{{query}}”.', { query: search })}</p>}
             {!setsLoading && shownSets.length > 0 && (
-              <ul className="sp-setlist">
+              <ul className="sp-grid">
                 {shownSets.map((set) => (
-                  <li key={set.id}>
-                    <button type="button" className="sp-set" onClick={() => { setOpening(true); openSet(set.id); }} title={tr('Mở bộ này')}>
+                  <li key={set.id} className="sp-set-card">
+                    <button type="button" className="sp-set-open" onClick={() => navigate(`${SCRIPT_HOME}/${encodeURIComponent(set.id)}`)} title={tr('Mở bộ này')}>
+                      <span className="sp-set-icon"><Clapperboard size={18} /></span>
                       <strong>{set.name}</strong>
-                      <span>{set.itemCount} {tr('kịch bản')} · ≈ {set.totalMinutes} {tr('phút')} · {Number(set.totalWords || 0).toLocaleString(locale)} {tr('từ')}</span>
+                      <span className="sp-set-stats">
+                        <span><b>{set.itemCount}</b> {tr('kịch bản')}</span>
+                        <span>≈ <b>{set.totalMinutes}</b> {tr('phút')}</span>
+                        <span><b>{Number(set.totalWords || 0).toLocaleString(locale)}</b> {tr('từ')}</span>
+                      </span>
                       <small>{tr('Sửa lần cuối')} {new Date(set.updatedAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</small>
                     </button>
-                    <button type="button" className="sp-set-del" title={tr('Xoá bộ này')} onClick={() => deleteSet(set)}><Trash2 size={15} /></button>
+                    <button type="button" className="sp-set-del" title={tr('Xoá bộ này')} aria-label={`${tr('Xoá bộ này')}: ${set.name}`} onClick={() => deleteSet(set)}><Trash2 size={15} /></button>
                   </li>
                 ))}
               </ul>
@@ -675,7 +708,7 @@ export default function ScriptPage() {
           </section>
         )}
 
-        {started && !opening && (
+        {view !== 'list' && started && !opening && (
           <>
             <section className="sp-setbar">
               <label htmlFor="sp-setname">{tr('Tên bộ')}</label>
