@@ -30,9 +30,14 @@ public class UserController {
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     ApiResponse<UserPagination> getUsers(@RequestParam(defaultValue = "0", required = false) int page,
-                                         @RequestParam(defaultValue = "10", required = false) int size) {
+                                         @RequestParam(defaultValue = "10", required = false) int size,
+                                         @RequestParam(required = false) String search,
+                                         @RequestParam(required = false) Integer status,
+                                         @RequestParam(required = false) String role,
+                                         @RequestParam(defaultValue = "username", required = false) String sortBy,
+                                         @RequestParam(defaultValue = "asc", required = false) String sortDirection) {
         return ApiResponse.<UserPagination>builder()
-                .data(userService.getAllUsers(page, size))
+                .data(userService.getAllUsers(page, size, search, status, role, sortBy, sortDirection))
                 .build();
     }
 

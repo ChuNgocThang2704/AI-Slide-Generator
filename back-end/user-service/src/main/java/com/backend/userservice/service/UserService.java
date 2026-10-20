@@ -21,12 +21,15 @@ import com.backend.userservice.repository.RoleRepository;
 import com.backend.userservice.repository.UserProfileRepository;
 import com.backend.userservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -43,6 +46,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -203,11 +207,40 @@ public class UserService {
         log.info("[user-service] xóa user thành công: {}", userId);
     }
 
-    public UserPagination getAllUsers(int page, int size) {
-        log.info("[user-service] lấy danh sách user, trang: {}, kích thước: {}", page, size);
-        Pageable pageable = PageRequest.of(page, size, Sort.by("username").ascending());
+    public UserPagination getAllUsers(
+            int page,
+            int size,
+            String search,
+            Integer status,
+            String role,
+            String sortBy,
+            String sortDirection
+    ) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Sort.Direction direction = "desc".equalsIgnoreCase(sortDirection)
+                ? Sort.Direction.DESC
+                : Sort.Direction.ASC;
+        String sortProperty = resolveUserSortProperty(sortBy);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, sortProperty));
 
-        Page<UserResponse> result = userRepository.findAll(pageable).map(this::toUserResponse);
+        String normalizedSearch = trimToNull(search);
+        String normalizedRole = role == null ? null : trimToNull(role.toUpperCase(Locale.ROOT));
+        Specification<UserEntity> specification = buildUserSearchSpecification(
+                normalizedSearch,
+                status,
+                normalizedRole
+        );
+
+        log.info(
+                "[user-service] lấy danh sách user, trang: {}, kích thước: {}, tìm kiếm: {}, trạng thái: {}, vai trò: {}",
+                safePage,
+                safeSize,
+                normalizedSearch,
+                status,
+                normalizedRole
+        );
+        Page<UserResponse> result = userRepository.findAll(specification, pageable).map(this::toUserResponse);
 
         return UserPagination.builder()
                 .content(result.getContent())
@@ -216,6 +249,59 @@ public class UserService {
                 .totalElements(result.getTotalElements())
                 .totalPages(result.getTotalPages())
                 .build();
+    }
+
+    private Specification<UserEntity> buildUserSearchSpecification(
+            String search,
+            Integer status,
+            String role
+    ) {
+        return (root, query, criteriaBuilder) -> {
+            List<Predicate> predicates = new ArrayList<>();
+
+            if (search != null) {
+                String pattern = "%" + search.toLowerCase(Locale.ROOT) + "%";
+                var profile = root.join("profile", JoinType.LEFT);
+                predicates.add(criteriaBuilder.or(
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("email")), pattern),
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("username")), pattern),
+                        criteriaBuilder.like(criteriaBuilder.lower(profile.get("fullName")), pattern)
+                ));
+            }
+            if (status != null) {
+                predicates.add(criteriaBuilder.equal(root.get("status"), status));
+            }
+            if (role != null) {
+                if ("USER".equals(role)) {
+                    var adminSubquery = query.subquery(UUID.class);
+                    var adminUser = adminSubquery.from(UserEntity.class);
+                    var adminRole = adminUser.join("roles");
+                    adminSubquery.select(adminUser.get("id"))
+                            .where(
+                                    criteriaBuilder.equal(adminUser.get("id"), root.get("id")),
+                                    criteriaBuilder.equal(adminRole.get("name"), RoleEnum.ADMIN.name())
+                            );
+                    predicates.add(criteriaBuilder.not(criteriaBuilder.exists(adminSubquery)));
+                } else {
+                    var roles = root.join("roles");
+                    predicates.add(criteriaBuilder.equal(roles.get("name"), role));
+                    query.distinct(true);
+                }
+            }
+
+            return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private String resolveUserSortProperty(String sortBy) {
+        if (sortBy == null) {
+            return "username";
+        }
+        return switch (sortBy) {
+            case "email", "status", "lastLoginAt", "createdAt", "username" -> sortBy;
+            case "fullName" -> "profile.fullName";
+            default -> "username";
+        };
     }
 
     public UserResponse getUser(String id) {
