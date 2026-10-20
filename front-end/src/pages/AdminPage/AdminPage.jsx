@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useUIStore } from '../../store';
 import { adminService } from '../../services/adminService';
 import { 
-  Users, Trash2, Eye, Pencil, Plus, X, Save,
+  Users, Trash2, Eye, Pencil, Plus, X, Save, Search, RotateCcw, ChevronLeft, ChevronRight,
   AlertTriangle, Loader2,
   TrendingUp, DollarSign, BarChart3, Activity,
   RefreshCw, Zap, AlertCircle,
@@ -75,6 +75,16 @@ const emptyUserForm = {
   status: 2, emailVerified: true, planRole: 'USER_FREE', isAdmin: false
 };
 
+const initialUserFilters = {
+  page: 0,
+  size: 10,
+  search: '',
+  status: '',
+  role: '',
+  sortBy: 'username',
+  sortDirection: 'asc'
+};
+
 const formatLastLogin = (lastLoginAt, locale, tr) => {
   if (!lastLoginAt) return tr('Chưa đăng nhập');
   const date = new Date(lastLoginAt);
@@ -136,6 +146,9 @@ export default function AdminPage() {
 
   // States for management tabs
   const [usersList, setUsersList] = useState([]);
+  const [userFilters, setUserFilters] = useState(initialUserFilters);
+  const userFiltersRef = useRef(initialUserFilters);
+  const [usersPagination, setUsersPagination] = useState({ page: 0, size: 10, totalElements: 0, totalPages: 0 });
   const [userDialog, setUserDialog] = useState(null);
   const [userForm, setUserForm] = useState(emptyUserForm);
   const [userDialogLoading, setUserDialogLoading] = useState(false);
@@ -191,9 +204,15 @@ export default function AdminPage() {
           addToast(tr('Không thể tải dữ liệu project. Vui lòng kiểm tra document-service.'), 'error');
         }
       } else if (activeTab === 'users') {
-        const data = await adminService.getUsers(0, 100);
+        const data = await adminService.getUsers(userFiltersRef.current);
         if (data && (data.items || data.content)) {
           setUsersList(data.items || data.content || []);
+          setUsersPagination({
+            page: data.page ?? userFiltersRef.current.page,
+            size: data.size ?? userFiltersRef.current.size,
+            totalElements: data.totalElements ?? 0,
+            totalPages: data.totalPages ?? 0
+          });
         } else {
           setUsersList(getMockUsers());
         }
@@ -286,6 +305,50 @@ export default function AdminPage() {
     } catch (err) {
       addToast(err.message || tr('Xóa người dùng thất bại'), 'error');
     }
+  };
+
+  const loadUsersPage = async (filters) => {
+    const nextFilters = { ...userFiltersRef.current, ...filters };
+    userFiltersRef.current = nextFilters;
+    setUserFilters(nextFilters);
+    setLoading(true);
+    try {
+      const data = await adminService.getUsers(nextFilters);
+      setUsersList(data?.items || data?.content || []);
+      setUsersPagination({
+        page: data?.page ?? nextFilters.page,
+        size: data?.size ?? nextFilters.size,
+        totalElements: data?.totalElements ?? 0,
+        totalPages: data?.totalPages ?? 0
+      });
+    } catch (err) {
+      addToast(err.message || tr('Không thể tải danh sách người dùng'), 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUserFilterField = (event) => {
+    const { name, value } = event.target;
+    setUserFilters((current) => ({ ...current, [name]: value }));
+  };
+
+  const handleApplyUserFilters = (event) => {
+    event.preventDefault();
+    void loadUsersPage({ ...userFilters, page: 0 });
+  };
+
+  const handleResetUserFilters = () => {
+    void loadUsersPage({ ...initialUserFilters });
+  };
+
+  const handleUserSort = (event) => {
+    const [sortBy, sortDirection] = event.target.value.split(':');
+    void loadUsersPage({ ...userFilters, sortBy, sortDirection, page: 0 });
+  };
+
+  const handleUserPageSize = (event) => {
+    void loadUsersPage({ ...userFilters, size: Number(event.target.value), page: 0 });
   };
 
   const mapMemberToForm = (member) => ({
@@ -749,6 +812,33 @@ export default function AdminPage() {
                   </button>
                 </div>
 
+                <form className="member-filter-bar" onSubmit={handleApplyUserFilters}>
+                  <label className="member-search-field">
+                    <Search size={15} />
+                    <input name="search" value={userFilters.search} onChange={handleUserFilterField} placeholder={tr('Tìm theo tên hoặc email')} aria-label={tr('Tìm theo tên hoặc email')} />
+                  </label>
+                  <select name="status" value={userFilters.status} onChange={handleUserFilterField} aria-label={tr('Lọc theo trạng thái')}>
+                    <option value="">{tr('Tất cả trạng thái')}</option>
+                    {Object.entries(USER_STATUS_META).map(([value, meta]) => <option key={value} value={value}>{tr(meta.label)}</option>)}
+                  </select>
+                  <select name="role" value={userFilters.role} onChange={handleUserFilterField} aria-label={tr('Lọc theo vai trò')}>
+                    <option value="">{tr('Tất cả vai trò')}</option>
+                    <option value="USER">User</option>
+                    <option value="ADMIN">Admin</option>
+                  </select>
+                  <select value={`${userFilters.sortBy}:${userFilters.sortDirection}`} onChange={handleUserSort} aria-label={tr('Sắp xếp')}>
+                    <option value="username:asc">{tr('Tên đăng nhập A–Z')}</option>
+                    <option value="username:desc">{tr('Tên đăng nhập Z–A')}</option>
+                    <option value="email:asc">{tr('Email A–Z')}</option>
+                    <option value="email:desc">{tr('Email Z–A')}</option>
+                    <option value="createdAt:desc">{tr('Mới tạo gần đây')}</option>
+                    <option value="createdAt:asc">{tr('Tạo lâu nhất')}</option>
+                    <option value="lastLoginAt:desc">{tr('Đăng nhập gần đây')}</option>
+                  </select>
+                  <button type="submit" className="admin-primary-btn"><Search size={14} /> {tr('Áp dụng')}</button>
+                  <button type="button" className="admin-secondary-btn" onClick={handleResetUserFilters}><RotateCcw size={14} /> {tr('Đặt lại')}</button>
+                </form>
+
                 <div className="table-wrap">
                   <table className="admin-table members-table">
                     <thead>
@@ -822,6 +912,18 @@ export default function AdminPage() {
                       })}
                     </tbody>
                   </table>
+                </div>
+
+                <div className="member-pagination">
+                  <div>
+                    {tr('Hiển thị')} <strong>{usersList.length}</strong> / <strong>{usersPagination.totalElements}</strong> {tr('người dùng')}
+                  </div>
+                  <div className="member-page-controls">
+                    <label>{tr('Số dòng')}<select value={userFilters.size} onChange={handleUserPageSize}><option value="10">10</option><option value="20">20</option><option value="50">50</option></select></label>
+                    <button type="button" className="admin-icon-btn" onClick={() => void loadUsersPage({ page: usersPagination.page - 1 })} disabled={usersPagination.page <= 0} aria-label={tr('Trang trước')}><ChevronLeft size={16} /></button>
+                    <span>{tr('Trang')} <strong>{usersPagination.totalPages ? usersPagination.page + 1 : 0}</strong> / <strong>{usersPagination.totalPages}</strong></span>
+                    <button type="button" className="admin-icon-btn" onClick={() => void loadUsersPage({ page: usersPagination.page + 1 })} disabled={usersPagination.page + 1 >= usersPagination.totalPages} aria-label={tr('Trang sau')}><ChevronRight size={16} /></button>
+                  </div>
                 </div>
               </div>
             )}

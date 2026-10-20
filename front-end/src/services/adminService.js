@@ -19,9 +19,25 @@ const normalizeApiResponse = (response) => {
 
 export const adminService = {
   // ── USER MANAGEMENT ──
-  async getUsers(page = 0, size = 10) {
+  async getUsers({
+    page = 0,
+    size = 10,
+    search = '',
+    status = '',
+    role = '',
+    sortBy = 'username',
+    sortDirection = 'asc'
+  } = {}) {
     const response = await apiClient.get('/users', {
-      params: { page, size }
+      params: {
+        page,
+        size,
+        sortBy,
+        sortDirection,
+        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(status !== '' ? { status } : {}),
+        ...(role ? { role } : {})
+      }
     });
     const usersPage = normalizeApiResponse(response.data);
     const users = usersPage?.items || usersPage?.content || [];
