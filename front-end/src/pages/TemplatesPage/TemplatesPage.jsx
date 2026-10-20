@@ -9,7 +9,7 @@ import { templateService } from '../../services/templateService';
 import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
 import { useUIStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
-import { isDarkColor } from '../../utils/templateArt';
+import TemplatePreview from '../../components/slides/TemplatePreview';
 import './TemplatesPage.css';
 
 const MAX_TEMPLATE_SIZE = 50 * 1024 * 1024;
@@ -184,18 +184,15 @@ export default function TemplatesPage() {
           <section className="templates-grid" aria-label={activeSource === 'builtin' ? tr('Template có sẵn') : tr('Template của tôi')}>
             {filteredTemplates.map((template) => {
               const isBuiltIn = activeSource === 'builtin';
-              const background = isBuiltIn ? template.preview : (template.backgroundColor || '#17172b');
-              const dark = isBuiltIn ? !template.isLight : (/gradient\(/i.test(background) || isDarkColor(background));
-              const primary = isBuiltIn ? template.colors.primary : (template.primaryColor || template.primary || '#7167f8');
-              const textColor = isBuiltIn ? (template.isLight ? '#172033' : '#f8f9ff') : (template.textColor || (dark ? '#f8f9ff' : '#172033'));
               return (
                 <article className="template-card" key={template.id}>
-                  <div className="template-card-preview" style={{ background, color: textColor, '--template-accent': primary }}>
-                    <span className="template-card-kicker">POWERPOINT</span>
-                    <strong>{template.name || tr('Template chưa đặt tên')}</strong>
-                    <span className="template-preview-line" />
-                    <span className="template-preview-mark" />
-                  </div>
+                  <TemplatePreview
+                    className="template-card-preview"
+                    theme={template.id}
+                    title={tr('Trí tuệ nhân tạo')}
+                    subtitle={tr('Tương lai của công nghệ và giáo dục')}
+                    fallback={isBuiltIn ? template.preview : (template.backgroundColor || '#ffffff')}
+                  />
                   <div className="template-card-content">
                     <div className="template-card-meta">
                       <div className="template-card-name" title={template.name}>{template.name || tr('Template chưa đặt tên')}</div>

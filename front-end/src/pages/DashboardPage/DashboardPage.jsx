@@ -8,6 +8,8 @@ import ElementCanvas from '../../components/slides/ElementCanvas';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { useI18n } from '../../i18n/I18nContext';
+import { useTheme } from '../../theme/ThemeContext';
+import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud
@@ -137,6 +139,8 @@ export default function DashboardPage() {
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const { tr, locale } = useI18n();
+  const { theme } = useTheme();
+  const ink = (color) => readableInk(color, theme);
 
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('all');
@@ -431,7 +435,7 @@ export default function DashboardPage() {
               <Sparkles size={20} />
             </div>
             <div>
-              <div className="dsc-value" style={{ color: planInfo.color }}>{planInfo.label}</div>
+              <div className="dsc-value" style={{ color: ink(planInfo.color) }}>{planInfo.label}</div>
               <div className="dsc-label">{tr('Gói hiện tại')} – {tr(planInfo.price)}</div>
             </div>
           </div>
@@ -445,7 +449,7 @@ export default function DashboardPage() {
               <Sparkles size={20} />
             </div>
             <div>
-              <div className="dsc-value" style={{ color: '#fbbf24' }}>{upgradeInfo.title}</div>
+              <div className="dsc-value" style={{ color: ink('#fbbf24') }}>{upgradeInfo.title}</div>
               <div className="dsc-label">{upgradeInfo.description}</div>
             </div>
           </div>
@@ -557,7 +561,7 @@ export default function DashboardPage() {
                           : pres.status;
                         const badge = getStatusBadge(effectiveStatus, tr);
                         return (
-                          <span className="pres-template-tag" style={{ color: badge.color, background: badge.bg }}>
+                          <span className="pres-template-tag" style={{ color: ink(badge.color), background: badge.bg }}>
                             {badge.label}
                           </span>
                         );

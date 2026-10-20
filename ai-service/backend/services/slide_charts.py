@@ -266,6 +266,25 @@ def _chart_from_markdown_table(slide: Dict[str, Any]) -> Optional[Dict[str, Any]
     )
 
 
+_AGGREGATE_LABEL = re.compile(
+    r"\b(?:total|sum|overall|cumulative|grand total|full year|annual total|tong|tong cong|tong so|ca nam|luy ke|cong don)\b"
+)
+
+
+def _aggregate_index(labels: List[str], values: List[float]) -> Optional[int]:
+    """The point that is the total of the others ("Annual total: $8.6M" after four quarters).
+
+    Charting it beside its own parts would dwarf them and say something false, so it is left out.
+    Only the label decides: a series can add up by coincidence (10, 20, 30, 60).
+    """
+    if len(values) < 3:
+        return None
+    for index, label in enumerate(labels):
+        if _AGGREGATE_LABEL.search(_fold_text(label)):
+            return index
+    return None
+
+
 def _pair_chart_from_lines(title: str, lines: List[str], chart_type: str) -> Optional[Dict[str, Any]]:
     labels: List[str] = []
     values: List[float] = []
@@ -289,6 +308,10 @@ def _pair_chart_from_lines(title: str, lines: List[str], chart_type: str) -> Opt
         raw_values.append(value_text)
         if len(labels) >= _MAX_CATEGORIES:
             break
+    aggregate = _aggregate_index(labels, values)
+    if aggregate is not None:
+        for points in (labels, values, raw_values):
+            del points[aggregate]
     if len(labels) < 2:
         return None
     is_percent = "%" in " ".join(raw_values)
@@ -336,6 +359,9 @@ def labelled_value_series(bullets: List[Any]) -> Optional[List[tuple]]:
         except ValueError:
             continue
         series.append((match.group(1).strip(), value, _fold_text(match.group(3)).strip()))
+    aggregate = _aggregate_index([label for label, _, _ in series], [value for _, value, _ in series])
+    if aggregate is not None:
+        del series[aggregate]
     if len(series) < 3:
         return None
     units = {unit for _, _, unit in series}
@@ -466,9 +492,74 @@ def _inline_series_candidates(raw_content: str) -> List[Dict[str, Any]]:
     return candidates
 
 
+_NUMBER_LIST = re.compile(
+    r"(?P<values>\d+(?:[.,]\d+)?(?:\s*(?:;|,\s|\s(?:và|and)\s)\s*\d+(?:[.,]\d+)?){2,11})"
+    r"\s*(?P<unit>%|[^\d.;!?\n]{0,30}?)"
+    r"(?=\s*(?:$|[.;!?]|\b(?:in|for|from|over|across|trong|cho|từ|tu|qua|lần lượt|respectively)\b))",
+    re.IGNORECASE,
+)
+_QUARTER_RANGE = re.compile(
+    r"\b(?P<word>Q|quý\s*)(?P<a>[1-4])\s*(?:to|through|-|–|—|đến|tới)\s*(?:Q|quý\s*)?(?P<b>[1-4])\b",
+    re.IGNORECASE,
+)
+_YEAR_RANGE = re.compile(r"\b(?P<a>(?:19|20)\d{2})\s*(?:to|through|-|–|—|đến|tới)\s*(?P<b>(?:19|20)\d{2})\b")
+_LEAD_WORDS = re.compile(
+    r"\s*\b(?:was|were|is|are|reached|totalled|totaled|là|đạt|lần lượt là|lần lượt|respectively|of)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _range_series_candidates(raw_content: str) -> List[Dict[str, Any]]:
+    """A series the user dictates as a list of values over a range of quarters or years:
+    "Revenue in 2025 was 1.2, 1.8, 2.5 and 3.1 million USD in Q1 to Q4", or
+    "doanh thu từ 2021 đến 2024 lần lượt là 12; 15; 18 và 22 tỷ đồng".
+    Only taken when the number of values matches the length of the range exactly."""
+    candidates: List[Dict[str, Any]] = []
+    for sentence in re.split(r"(?<!\d)[.!?](?:\s+|$)|\n", str(raw_content or "")):
+        numbers = _NUMBER_LIST.search(sentence)
+        if not numbers:
+            continue
+        try:
+            values = [float(item.replace(",", ".")) for item in re.split(r"\s*(?:;|,\s|\s(?:và|and)\s)\s*", numbers.group("values"))]
+        except ValueError:
+            continue
+        rest = sentence[:numbers.start()] + " " + sentence[numbers.end():]
+        quarter = _QUARTER_RANGE.search(rest)
+        year = _YEAR_RANGE.search(rest)
+        labels: List[str] = []
+        if quarter and int(quarter.group("b")) - int(quarter.group("a")) + 1 == len(values):
+            word = "Quý " if quarter.group("word").lower().startswith("quý") else "Q"
+            labels = [f"{word}{n}" for n in range(int(quarter.group("a")), int(quarter.group("b")) + 1)]
+        elif year and int(year.group("b")) - int(year.group("a")) + 1 == len(values):
+            labels = [str(n) for n in range(int(year.group("a")), int(year.group("b")) + 1)]
+        if not labels:
+            continue
+        unit = " ".join((numbers.group("unit") or "").split()).strip(" ,")
+        subject = _LEAD_WORDS.sub("", sentence[:numbers.start()]).strip(" ,:–-")
+        subject = re.sub(r"\s*\b(?:from|từ|in|trong)\s*$", "", subject, flags=re.IGNORECASE).strip(" ,:–-")
+        title = (subject[:1].upper() + subject[1:])[:80] if subject else "Tổng quan số liệu"
+        if unit and unit != "%":
+            title = f"{title} ({unit})"
+        spec = normalize_chart_spec({
+            "title": title,
+            "chart_type": named_chart_type(sentence) or suggest_chart_type(labels, values, unit == "%", sentence),
+            "labels": labels,
+            "values": values,
+            "unit": "percent" if unit == "%" else "number",
+            "is_percent": unit == "%",
+        })
+        if spec:
+            candidates.append({"source": "request_range_series", "heading": title, "context": _fold_text(sentence), "spec": spec})
+    return candidates
+
+
 def _raw_chart_candidates(raw_content: str) -> List[Dict[str, Any]]:
     lines = str(raw_content or "").splitlines()
     candidates: List[Dict[str, Any]] = _inline_series_candidates(raw_content)
+    candidates += [
+        candidate for candidate in _range_series_candidates(raw_content)
+        if not any(candidate["spec"].get("labels") == other["spec"].get("labels") for other in candidates)
+    ]
     current_heading = ""
     section_lines: List[str] = []
 

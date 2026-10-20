@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import ElementCanvas from '../../components/slides/ElementCanvas';
+import TemplatePreview from '../../components/slides/TemplatePreview';
 import { projectService } from '../../services/documentService';
 import { confirmDialog, promptDialog } from '../../services/dialogService';
 import { parseDeckMaster, serializeDeckMaster } from '../../utils/deckMaster';
@@ -139,12 +140,17 @@ function TemplateCard({ template, selected, disabled, deleting, onSelect, onDele
         aria-pressed={selected}
       >
         {selected && <span className="e2-tmpl-check"><Check size={11} /></span>}
-        <span className="e2-tmpl-thumb" style={{ background: template.preview }}>
-          <span className="e2-tmpl-th-title" style={{ color: template.isLight ? '#1a1a1a' : 'white' }}>
-            {template.name}
+        {template.isDynamic || template.isGenerative ? (
+          <span className="e2-tmpl-thumb" style={{ background: template.preview }}>
+            <span className="e2-tmpl-th-title" style={{ color: template.isLight ? '#1a1a1a' : 'white' }}>
+              {template.name}
+            </span>
+            <span className="e2-tmpl-th-bar" style={{ background: template.colors.primary }} />
           </span>
-          <span className="e2-tmpl-th-bar" style={{ background: template.colors.primary }} />
-        </span>
+        ) : (
+          // The real cover of this template, drawn like the slides it will produce.
+          <TemplatePreview theme={template.id} title={tr('Tiêu đề bài trình chiếu')} fallback={template.preview} />
+        )}
         <span className="e2-tmpl-name" title={template.name}>{template.name}</span>
         {template.isDynamic && <span className="e2-tmpl-custom-tag">{tr('Linh hoạt')}</span>}
         {template.isGenerative && <span className="e2-tmpl-custom-tag">{tr('Sinh mới')}</span>}
@@ -181,6 +187,16 @@ export default function EditorPage() {
   const [selectedSlideIndexes, setSelectedSlideIndexes] = useState(() => new Set([0]));
   const [exporting, setExporting] = useState(false);
   const [showPptxMenu, setShowPptxMenu] = useState(false);
+  // The export menu closes when the pointer goes down anywhere outside it.
+  useEffect(() => {
+    if (!showPptxMenu) return undefined;
+    const close = (event) => {
+      if (!event.target.closest?.('.e2-export-anchor')) setShowPptxMenu(false);
+    };
+    // Capture phase: the slide canvas stops pointerdown from bubbling.
+    document.addEventListener('pointerdown', close, true);
+    return () => document.removeEventListener('pointerdown', close, true);
+  }, [showPptxMenu]);
   const [saving, setSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saveState, setSaveState] = useState('saved');
@@ -1603,7 +1619,7 @@ export default function EditorPage() {
   // ── Render ──
   const project = projects.find((p) => p.id === id);
   if (!project) {
-    return <div className="editor-loading"><div className="spinner" /></div>;
+    return <div className="editor-loading"><div className="spinner" /><span>{tr('Đang mở bài trình chiếu...')}</span></div>;
   }
 
   const { name: title, templateId = 'soft-blue' } = project;
@@ -1668,8 +1684,7 @@ export default function EditorPage() {
               </button>
             )}
           </div>
-        </div>
-        <div className="e2-top-right">
+          <span className="e2-top-divider" aria-hidden="true" />
           <div className="e2-history-actions" data-history-version={historyVersion}>
             <button className="e2-icon-action" onClick={handleUndo} disabled={!undoStackRef.current.length} title={tr('Hoàn tác (Ctrl+Z)')} aria-label={tr('Hoàn tác')}>
               <Undo2 size={16} />
@@ -1684,42 +1699,6 @@ export default function EditorPage() {
             {saveState === 'saved' && <><Cloud size={13}/> {tr('Đã lưu')}</>}
             {saveState === 'error' && <><CloudOff size={13}/> {tr('Lưu lỗi')}</>}
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => setFullscreen(!fullscreen)}>
-            {fullscreen ? <><Minimize2 size={14}/> {tr('Thu nhỏ editor')}</> : <><Maximize2 size={14}/> {tr('Mở rộng editor')}</>}
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={() => startPresentation()} disabled={!slides.length}>
-            <Play size={14}/> {tr('Trình chiếu')}
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={startPresenterView} disabled={!slides.length} title={tr('Mở cửa sổ ghi chú, slide kế tiếp và đồng hồ cho người thuyết trình')}>
-            <MonitorPlay size={14}/> {tr('Chế độ diễn giả')}
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={handleSave} disabled={saving || slides.length === 0 || !hasUnsavedChanges}>
-            {saving ? <><Loader2 size={14} className="spin"/> {tr('Đang lưu...')}</> : <><Save size={14}/> {tr('Lưu thay đổi')}</>}
-          </button>
-          <button 
-            id="export-pptx-btn" 
-            className="btn btn-primary btn-sm flex items-center gap-1" 
-            onClick={() => setShowPptxMenu((open) => !open)}
-            disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}
-            style={{ background: '#27ae60', border: '1px solid #219653', color: 'white', height: 32 }}
-          >
-            {exporting ? <><Loader2 size={14} className="spin"/> {tr('Đang xuất...')}</> : <><Download size={14}/> {tr('Xuất PPTX')}</>}
-          </button>
-          {showPptxMenu && (
-            <div className="e2-export-menu">
-              <button type="button" onClick={handleExportEditablePPTX}>
-                <strong>{tr('Chỉnh sửa được')}</strong>
-                <span>{tr('Chữ, ảnh, bảng, biểu đồ và hình khối là object; biểu tượng là ảnh')}</span>
-              </button>
-              <button type="button" onClick={handleExportPPTX}>
-                <strong>{tr('Giữ nguyên giao diện')}</strong>
-                <span>{tr('Giống editor nhất, mỗi slide là ảnh')}</span>
-              </button>
-            </div>
-          )}
-          <button className="btn btn-ghost btn-sm" onClick={handleExportPDF} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
-            <FileText size={14}/> {tr('Xuất PDF')}
-          </button>
         </div>
       </div>
 
@@ -1732,6 +1711,49 @@ export default function EditorPage() {
         }}
       >
         <div id="editor-format-toolbar-host" />
+        <div className="e2-actions">
+          <span className="e2-actions-group">
+            <button className="btn btn-ghost btn-sm" onClick={() => setFullscreen(!fullscreen)} title={tr(fullscreen ? 'Thu nhỏ editor' : 'Mở rộng editor')}>
+              {fullscreen ? <><Minimize2 size={14}/> <span className="e2-action-label">{tr('Thu nhỏ editor')}</span></> : <><Maximize2 size={14}/> <span className="e2-action-label">{tr('Mở rộng editor')}</span></>}
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={() => startPresentation()} disabled={!slides.length} title={tr('Trình chiếu')}>
+              <Play size={14}/> <span className="e2-action-label">{tr('Trình chiếu')}</span>
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={startPresenterView} disabled={!slides.length} title={tr('Mở cửa sổ ghi chú, slide kế tiếp và đồng hồ cho người thuyết trình')}>
+              <MonitorPlay size={14}/> <span className="e2-action-label">{tr('Chế độ diễn giả')}</span>
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={handleSave} disabled={saving || slides.length === 0 || !hasUnsavedChanges} title={tr('Lưu thay đổi')}>
+              {saving ? <><Loader2 size={14} className="spin"/> {tr('Đang lưu...')}</> : <><Save size={14}/> <span className="e2-action-label">{tr('Lưu thay đổi')}</span></>}
+            </button>
+          </span>
+          <span className="e2-export-anchor">
+            <button 
+              id="export-pptx-btn"
+              title={tr('Xuất PPTX')}
+              className="btn btn-primary btn-sm flex items-center gap-1" 
+              onClick={() => setShowPptxMenu((open) => !open)}
+              disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}
+              style={{ background: '#27ae60', border: '1px solid #219653', color: 'white', height: 32 }}
+            >
+              {exporting ? <><Loader2 size={14} className="spin"/> {tr('Đang xuất...')}</> : <><Download size={14}/> <span className="e2-export-label">{tr('Xuất PPTX')}</span></>}
+            </button>
+            {showPptxMenu && (
+              <div className="e2-export-menu">
+                <button type="button" onClick={handleExportEditablePPTX}>
+                  <strong>{tr('Chỉnh sửa được')}</strong>
+                  <span>{tr('Chữ, ảnh, bảng, biểu đồ và hình khối là object; biểu tượng là ảnh')}</span>
+                </button>
+                <button type="button" onClick={handleExportPPTX}>
+                  <strong>{tr('Giữ nguyên giao diện')}</strong>
+                  <span>{tr('Giống editor nhất, mỗi slide là ảnh')}</span>
+                </button>
+              </div>
+            )}
+          </span>
+          <button className="btn btn-ghost btn-sm" title={tr('Xuất PDF')} onClick={handleExportPDF} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
+            <FileText size={14}/> <span className="e2-action-label">{tr('Xuất PDF')}</span>
+          </button>
+        </div>
       </div>
 
       <div className="editor2-body">
@@ -1824,6 +1846,8 @@ export default function EditorPage() {
             </button>
 
             <div className="e2-stage" style={{ width: 960 * scale }}>
+              {/* The slide's element tools (text, image, copy, layer, lock, delete) sit here, above the slide. */}
+              <div id="element-canvas-actions-host" className="e2-canvas-actions-host" />
               <div className="e2-canvas-frame" style={{ width: 960 * scale, height: 540 * scale }}>
                 <div style={{ width: 960, height: 540, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
                   <div ref={slideRef} style={{ width: 960, height: 540 }}>

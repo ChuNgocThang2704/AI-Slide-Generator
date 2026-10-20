@@ -99,7 +99,15 @@ apiClient.interceptors.response.use(
   async (axiosError) => {
     const response = axiosError.response;
     const status = response?.status;
-    const data = response?.data;
+    let data = response?.data;
+    // A download (responseType "blob") that failed still carries the server's JSON reason.
+    if (typeof Blob !== 'undefined' && data instanceof Blob && /json/i.test(data.type || '')) {
+      try {
+        data = JSON.parse(await data.text());
+      } catch {
+        // keep the blob; the status gives the message
+      }
+    }
     const originalRequest = axiosError.config || {};
     const requestUrl = String(originalRequest.url || '');
     const authState = useAuthStore.getState();

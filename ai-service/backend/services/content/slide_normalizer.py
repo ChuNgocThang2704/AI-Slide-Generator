@@ -13,6 +13,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from services.content.prompts import MAX_BULLETS_PER_SLIDE, MAX_WORDS_PER_BULLET
+from services.text_utils import visible_slide_characters
 
 # Từ/cụm kết thường làm bullet bị cụt khi cắt theo số từ (Việt + Anh).
 _BULLET_WEAK_TAIL_WORDS = frozenset(
@@ -174,34 +175,9 @@ class SlideNormalizerMixin:
         """Chuẩn hóa đầu ra của mô hình thành văn bản slide thuần túy, không có định dạng markdown."""
         if text is None:
             return ""
-        t = unicodedata.normalize("NFKC", html.unescape(str(text))).strip()
+        t = visible_slide_characters(text)
         if not t:
             return ""
-        t = t.translate(str.maketrans({
-            "\u2018": "'",
-            "\u2019": "'",
-            "\u201c": '"',
-            "\u201d": '"',
-            "\u2013": "-",
-            "\u2014": "-",
-            "\u2026": "...",
-        }))
-        t = re.sub(r"<[^>\n]{1,80}>", " ", t)
-        t = re.sub(r"[•◦▪▫■□●○◆◇★☆✓✔✗✘➜→←↑↓↔]", " ", t)
-        cleaned_chars: List[str] = []
-        symbol_keep = set("$€£¥₫%‰+-=<>±×÷°")
-        for ch in t:
-            if ch == "\ufffd":
-                continue
-            cat = unicodedata.category(ch)
-            if cat[0] == "C":
-                cleaned_chars.append(" ")
-                continue
-            if cat[0] == "S" and ch not in symbol_keep:
-                cleaned_chars.append(" ")
-                continue
-            cleaned_chars.append(ch)
-        t = "".join(cleaned_chars)
         t = re.sub(r"(?<!\*)\*\*([^*\n]+)\*\*(?!\*)", r"\1", t)
         t = re.sub(r"(?<!`)`([^`\n]+)`(?!`)", r"\1", t)
         t = re.sub(r"^\s*(?:[-+*]|•)\s+", "", t)

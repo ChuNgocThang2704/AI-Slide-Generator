@@ -9,6 +9,7 @@ import AppSidebar from './components/layout/AppSidebar';
 import ToastContainer from './components/common/Toast';
 import DialogHost from './components/common/DialogHost';
 import InterfaceSwitchers from './components/common/InterfaceSwitchers';
+import UpdateNotice from './components/common/UpdateNotice';
 import { useI18n } from './i18n/I18nContext';
 
 import LandingPage from './pages/LandingPage/LandingPage';
@@ -59,12 +60,13 @@ function Layout({ children, hideNav, hideSwitchers = false, sidebar = false }) {
       )}
       <ToastContainer />
       <DialogHost />
+      <UpdateNotice />
     </>
   );
 }
 
 function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
 
   React.useEffect(() => {
     if ('scrollRestoration' in window.history) {
@@ -72,7 +74,17 @@ function ScrollToTop() {
     }
   }, []);
 
+  // A link such as "/#features" lands on that section instead of the top of the page.
+  React.useEffect(() => {
+    if (!hash) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname, hash]);
+
   React.useLayoutEffect(() => {
+    if (hash) return undefined;
     const root = document.documentElement;
     const previousBehavior = root.style.scrollBehavior;
     root.style.scrollBehavior = 'auto';
@@ -86,7 +98,7 @@ function ScrollToTop() {
       window.cancelAnimationFrame(frame);
       root.style.scrollBehavior = previousBehavior;
     };
-  }, [pathname]);
+  }, [pathname, hash]);
 
   return null;
 }
@@ -176,8 +188,8 @@ function GoogleCallback() {
       alignItems: 'center',
       justifyContent: 'center',
       height: '100vh',
-      background: '#0d0d1a',
-      color: 'white',
+      background: 'var(--app-canvas)',
+      color: 'var(--app-text)',
       fontFamily: 'sans-serif'
     }}>
       {error ? (
@@ -189,7 +201,7 @@ function GoogleCallback() {
         <>
           <div className="spinner" style={{ marginBottom: 20, width: 50, height: 50, borderWidth: 4 }}></div>
           <h2>{tr('Đang xử lý đăng nhập Google...')}</h2>
-          <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 8 }}>{tr('Vui lòng đợi trong giây lát')}</p>
+          <p style={{ color: 'var(--app-text-secondary)', marginTop: 8 }}>{tr('Vui lòng đợi trong giây lát')}</p>
         </>
       )}
     </div>
@@ -253,7 +265,7 @@ export default function App() {
         <Route path="/present/:id" element={
           <PrivateRoute><PresentPage /></PrivateRoute>
         } />
-        <Route path="/script" element={
+        <Route path="/script/*" element={
           <PrivateRoute>
             <Layout sidebar><ScriptPage /></Layout>
           </PrivateRoute>

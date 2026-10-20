@@ -1,9 +1,8 @@
-import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Sparkles, Zap, FileText, Download, Palette, CheckCircle, ArrowRight, BarChart3, ChevronRight } from 'lucide-react';
 import { useAuthStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
-import ElementCanvas from '../../components/slides/ElementCanvas';
+import TemplatePreview from '../../components/slides/TemplatePreview';
 import './LandingPage.css';
 
 const FEATURES = [
@@ -30,34 +29,17 @@ const SHOWCASE_TEMPLATES = [
   { id: 'editorial-paper', name: 'Editorial Paper', tag: 'Biên tập' },
   { id: 'midnight-gold', name: 'Midnight Gold', tag: 'Cao cấp' },
 ];
-const SHOWCASE_SLIDE = {
-  id: 'showcase', type: 'title', title: 'Trí tuệ nhân tạo',
-  bullets: ['Tương lai của công nghệ và giáo dục'], elements: [],
-};
+const SHOWCASE_SLIDE = { title: 'Trí tuệ nhân tạo', subtitle: 'Tương lai của công nghệ và giáo dục' };
 
 function TemplateThumb({ theme }) {
   const { tr } = useI18n();
-  const ref = React.useRef(null);
-  const [scale, setScale] = React.useState(0.3);
-  React.useEffect(() => {
-    const node = ref.current;
-    if (!node || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(() => setScale(node.clientWidth / 960));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
   return (
-    <div className="tpc-slide" ref={ref}>
-      <div style={{ width: 960, height: 540, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-        <ElementCanvas
-          slide={{ ...SHOWCASE_SLIDE, title: tr(SHOWCASE_SLIDE.title), bullets: SHOWCASE_SLIDE.bullets.map(tr) }}
-          theme={theme}
-          scale={1}
-          readonly
-          onUpdate={() => {}}
-        />
-      </div>
-    </div>
+    <TemplatePreview
+      className="tpc-slide"
+      theme={theme}
+      title={tr(SHOWCASE_SLIDE.title)}
+      subtitle={tr(SHOWCASE_SLIDE.subtitle)}
+    />
   );
 }
 

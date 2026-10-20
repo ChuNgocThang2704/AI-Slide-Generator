@@ -11,9 +11,11 @@ _DETAIL_PREFIX = re.compile(
     r"vai trò|role|mục tiêu|learning objectives?)\s*[:：-]",
     re.IGNORECASE,
 )
+# Slides that frame a deck rather than make up its scope; a title may go on after a colon
+# ("Executive Summary: A Transformative Year").
 _SKIP_TITLES = re.compile(
-    r"^(?:mục tiêu học tập|learning objectives?|agenda|nội dung|overview|tổng quan|"
-    r"giới thiệu|introduction|summary|kết luận)$",
+    r"^(?:mục tiêu(?: bài học| học tập)?|learning objectives?|objectives|agenda|nội dung|overview|tổng quan|"
+    r"giới thiệu|introduction|executive summary|summary|kết luận)(?:\s*[:：–-].*)?$",
     re.IGNORECASE,
 )
 
@@ -46,7 +48,8 @@ def normalize_cover(deck: dict[str, Any]) -> dict[str, Any]:
         if len(title) > 60:
             continue  # too long to preview whole, and never cut mid-phrase
         if title and title.casefold() != cover_title and not _SKIP_TITLES.match(title):
-            topics.append(title)
+            # "Đặt vấn đề: Dị thường…" reads as a label in a subtitle; a dash keeps it one phrase.
+            topics.append(re.sub(r"\s*[:：]\s*", " – ", title))
     if not topics:
         return deck  # No dependable scope to summarize without inventing content.
     vietnamese = bool(re.search(r"[À-ỹ]", str(cover.get("title") or "") + " ".join(topics)))

@@ -1,5 +1,5 @@
 import { inferImageFit } from './imageFit.js';
-import { reflowSlideTemplate } from './slideElements.js';
+import { bulletsBesideTable, reflowSlideTemplate } from './slideElements.js';
 import { ADAPTIVE_TEMPLATES, normalizeBoundaryElements, normalizeTableElements, orderedBodyElements } from './templateLayouts.js';
 
 // Compositions the first template generator produced (rails, split columns,
@@ -147,11 +147,16 @@ function currentElements(page, bullets) {
   if (legacyDefaultLayout) return [];
   const expectedTitle = normalizeElementText(page?.title);
   const expectedBody = normalizeElementText(bullets.join(' '));
+  // On the canvas a two-column slide shows each column heading once, above its points.
+  const groupedBody = frontendType === 'twoColumn'
+    ? normalizeElementText(parseTwoColumns(bullets).flatMap((column) => [column.heading, ...column.points]).join(' '))
+    : '';
 
   // AI revision updates semantic fields first. Do not let persisted editor
   // elements from the previous revision hide that newer content.
   if (titleElement && expectedTitle && normalizeElementText(titleElement.content) !== expectedTitle) return [];
-  if (bodyElement && expectedBody && normalizeElementText(bodyContent) !== expectedBody) return [];
+  const shownBody = normalizeElementText(bodyContent);
+  if (bodyElement && expectedBody && shownBody !== expectedBody && shownBody !== groupedBody) return [];
   return elements;
 }
 
@@ -188,6 +193,23 @@ export function parseTwoColumns(bullets) {
     { heading: '', points: bullets.slice(0, half) },
     { heading: '', points: bullets.slice(half) },
   ];
+}
+
+// On the canvas a two-column slide's headings are their own lines (li.slide-section-label). Stored,
+// each point carries its heading again ("Heading — point") so the slide still reads as two columns
+// for the AI service and the next load. Null when the body has no headings to restore.
+export function columnBulletsFromHtml(html) {
+  const items = [...String(html || '').matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi)];
+  if (!items.some(([, attributes]) => /slide-section-label/.test(attributes))) return null;
+  let heading = '';
+  const bullets = [];
+  items.forEach(([, attributes, inner]) => {
+    const text = slideTextLines(inner).join(' ');
+    if (!text) return;
+    if (/slide-section-label/.test(attributes)) heading = text;
+    else bullets.push(heading ? `${heading} — ${text}` : text);
+  });
+  return bullets;
 }
 
 function serializeBullets(slide) {
@@ -264,10 +286,12 @@ function polishedCoverSubtitle(slide) {
   const current = String(slide?.subtitle || '').trim();
   const plain = current.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const folded = plain.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // A subtitle that opens with a label ("Định nghĩa: …", "AI: a system that…") is a definition put
+  // on the cover. A colon later on ("A · B: C") or a phrase like "Khái niệm, phân loại và ví dụ" is not.
   const definitionLike = !plain
     || plain.length > 150
-    || plain.slice(0, 40).includes(':')
-    || /^(dinh nghia|khai niem|definition\b|defined as\b)/.test(folded);
+    || /^[^:·|–-]{2,40}:/.test(plain)
+    || /^(dinh nghia|khai niem|definition|defined as)\s*[:：-]/.test(folded);
   if (!definitionLike) return { subtitle: plain, replaced: false };
 
   const rawTitle = String(slide?.title || '').trim();
@@ -348,9 +372,19 @@ export function toSlidePageUpdate(slide) {
   const bodyElements = orderedBodyElements(slide.elements);
   const plainText = (html) => slideTextLines(html).join(' ');
   const semanticTitle = elementTitle ? plainText(elementTitle.content) : slide.title;
-  const semanticBullets = bodyElements.length
+  const columnBullets = slide.type === 'twoColumn' && bodyElements.length
+    ? columnBulletsFromHtml(bodyElements.map((element) => element.content).join(''))
+    : null;
+  let semanticBullets = columnBullets || (bodyElements.length
     ? bodyElements.flatMap((element) => slideTextLines(element.content))
-    : serializeBullets(slide);
+    : serializeBullets(slide));
+  // Points a table already holds are not shown beside it, but they stay in the slide's data.
+  if (!columnBullets && bodyElements.length && slide.table && Array.isArray(slide.bullets) && slide.bullets.length) {
+    const shown = bulletsBesideTable(slide.bullets, slide.table);
+    const kept = slide.bullets.filter((bullet) => !shown.includes(bullet));
+    const unchanged = shown.length === semanticBullets.length && shown.every((bullet, i) => slideTextLines(bullet).join(' ') === semanticBullets[i]);
+    if (kept.length) semanticBullets = unchanged ? slide.bullets : [...semanticBullets, ...kept];
+  }
   const richText = {
     ...(slide.richText || {}),
     ...(slide.imageFit ? { _imageFit: slide.imageFit } : {}),

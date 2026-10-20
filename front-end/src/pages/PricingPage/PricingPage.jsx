@@ -5,6 +5,8 @@ import { useAuthStore, useUIStore } from '../../store';
 import { Check, Sparkles, Zap, Crown, Loader2 } from 'lucide-react';
 import { subscriptionService } from '../../services/subscriptionService';
 import { useI18n } from '../../i18n/I18nContext';
+import { useTheme } from '../../theme/ThemeContext';
+import { readableInk } from '../../theme/ink';
 import './PricingPage.css';
 
 const PLANS = [
@@ -41,7 +43,7 @@ const PLANS = [
         'Tối đa 20 bài trình chiếu / ngày',
         'Tối đa 30 slide mỗi bài',
         'Tối đa 15 hình ảnh mỗi bài',
-        'Giới hạn 50.000 ký tự nội dung',
+        'Giới hạn 100.000 ký tự nội dung',
         '10 lượt chỉnh sửa bằng AI mỗi ngày',
         'Toàn bộ 12 template thiết kế',
         'Chỉnh sửa slide tự do: văn bản, bố cục, biểu đồ, bảng',
@@ -61,7 +63,7 @@ const PLANS = [
         'Không giới hạn bài trình chiếu / ngày',
         'Tối đa 50 slide mỗi bài',
         'Tối đa 35 hình ảnh mỗi bài',
-        'Giới hạn 100.000 ký tự nội dung',
+        'Giới hạn 350.000 ký tự nội dung',
         '30 lượt chỉnh sửa bằng AI mỗi ngày',
         'Toàn bộ 12 template thiết kế',
         'Chỉnh sửa slide tự do: văn bản, bố cục, biểu đồ, bảng',
@@ -76,6 +78,8 @@ export default function PricingPage() {
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const { tr, locale, language } = useI18n();
+  const { theme } = useTheme();
+  const ink = (color) => readableInk(color, theme);
 
   const [loadingPlan, setLoadingPlan] = useState(null);
   const [subDetail, setSubDetail] = useState(null);
@@ -238,7 +242,7 @@ export default function PricingPage() {
               <div className="csc-body">
                 <div className="csc-info-item">
                   <span className="csc-label">{tr('Gói:')}</span>
-                  <strong className="csc-val" style={{ color: PLANS.find(p=>p.id === String(subDetail.packageCode || '').toLowerCase())?.color || '#a855f7' }}>
+                  <strong className="csc-val" style={{ color: ink(PLANS.find(p=>p.id === String(subDetail.packageCode || '').toLowerCase())?.color || '#a855f7') }}>
                     {tr(subDetail.packageName || subDetail.packageCode)}
                   </strong>
                 </div>
@@ -312,7 +316,7 @@ export default function PricingPage() {
 
             {history.length > 0 && (
               <div className="current-sub-card" style={{ gridColumn: 'span 2', marginTop: 12 }}>
-                <h3 style={{ borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: 12, marginBottom: 12 }}>{tr('Lịch sử nâng cấp')}</h3>
+                <h3 style={{ borderBottom: '1px solid var(--app-border)', paddingBottom: 12, marginBottom: 12 }}>{tr('Lịch sử nâng cấp')}</h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 200, overflowY: 'auto', paddingRight: 6 }}>
                   {history.map((h) => {
                     const actionLabels = {
@@ -322,10 +326,13 @@ export default function PricingPage() {
                       3: 'Hủy gia hạn',
                       4: 'Gia hạn/Kích hoạt lại'
                     };
+                    // A paid plan bought through checkout was once logged as "created" (0); it is an upgrade.
+                    const paidPlan = h.newPackageCode && String(h.newPackageCode).toUpperCase() !== 'FREE';
+                    const action = Number(h.action) === 0 && paidPlan ? 1 : h.action;
                     return (
-                      <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', paddingBottom: 8, borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                      <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', paddingBottom: 8, borderBottom: '1px solid var(--app-border)' }}>
                         <div>
-                          <strong style={{ color: 'var(--text-primary)' }}>{tr(actionLabels[h.action] || 'Giao dịch')}</strong>
+                          <strong style={{ color: 'var(--text-primary)' }}>{tr(actionLabels[action] || 'Giao dịch')}</strong>
                           {h.newPackageCode && <span style={{ marginLeft: 8, color: '#f72585', fontSize: '0.78rem', background: 'rgba(247,37,133,0.1)', padding: '2px 8px', borderRadius: 4 }}>{h.newPackageCode}</span>}
                           {h.note && <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: 2 }}>{h.note}</div>}
                         </div>
@@ -350,7 +357,7 @@ export default function PricingPage() {
                 <div className="plan-icon" style={{ background: plan.color + '18', color: plan.color }}>
                   {plan.icon}
                 </div>
-                <div className="plan-name" style={{ color: plan.color }}>{plan.name}</div>
+                <div className="plan-name" style={{ color: ink(plan.color) }}>{plan.name}</div>
                 <div className="plan-price">
                   <span className="price-amount">{plan.price}</span>
                   <span className="price-period">/{tr(plan.period)}</span>

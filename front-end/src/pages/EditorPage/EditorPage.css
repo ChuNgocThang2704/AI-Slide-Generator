@@ -8,7 +8,8 @@
 
 .editor2-page.fullscreen { position:fixed; inset:0; z-index:500; height:100vh; }
 
-.editor-loading { display:flex; align-items:center; justify-content:center; height:100vh; }
+.editor-loading { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; height:100vh; color:var(--app-text-secondary); font-size:.9rem; background:var(--app-canvas); }
+.editor-loading .spinner { border-width:4px; border-color:rgba(108,99,255,.25); border-top-color:#6c63ff; }
 
 /* ── TOPBAR ── */
 .editor2-topbar {
@@ -20,6 +21,10 @@
 }
 
 .e2-top-left  { display:flex; align-items:center; gap:12px; min-width:0; }
+/* Title, then undo/redo and the save state right beside it (as in Canva). */
+.e2-top-divider { width:1px; height:20px; flex:none; background:rgba(255,255,255,.12); }
+.e2-top-left .e2-history-actions { flex:none; }
+.e2-top-left .e2-save-state { flex:none; }
 .e2-home-button {
   width: 34px;
   height: 34px;
@@ -37,6 +42,8 @@
 .e2-home-button:focus-visible { outline: 2px solid #a89fff; outline-offset: 2px; }
 .e2-top-right { display:flex; align-items:center; gap:10px; flex-shrink:0; }
 .e2-top-right { position:relative; }
+/* The actions sit one step below the deck title, not level with it. */
+
 .e2-export-menu {
   position:absolute;
   z-index:120;
@@ -98,22 +105,49 @@
 .e2-formatbar {
   position: absolute;
   top: 52px;
-  z-index: 30;
+  /* Above everything in the slide area, so the export menu opens over the slide's tools. */
+  z-index: 1200;
   height: 42px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 4px 12px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px 4px 12px;
   background: rgba(13,13,26,0.98);
+  container-type: inline-size;
   border-bottom: 1px solid rgba(255,255,255,0.07);
   box-shadow: 0 6px 18px rgba(0,0,0,0.18);
 }
 
 #editor-format-toolbar-host {
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 32px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#editor-format-toolbar-host::-webkit-scrollbar { display: none; }
+
+/* The deck actions sit on the second row, beside the text format bar, below the deck title. */
+.e2-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; padding-left: 10px; border-left: 1px solid rgba(255,255,255,.08); }
+.e2-actions .btn { height: 32px; padding: 0 10px; gap: 6px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.e2-actions .btn svg { width: 14px; height: 14px; flex: none; }
+.e2-export-anchor { position: relative; display: inline-flex; }
+.e2-export-anchor .e2-export-menu { right: 0; }
+/* Not enough room for words next to the format bar: icons only (each has a tooltip), export kept named. */
+.e2-actions-group { display: flex; align-items: center; gap: 4px; }
+@container (max-width: 1420px) {
+  .e2-actions .e2-action-label { display: none; }
+  .e2-actions .btn-ghost { padding: 0 9px; }
+}
+/* Narrowest: the export button keeps only its icon too; nothing is hidden behind a menu. */
+@container (max-width: 1100px) {
+  .e2-actions .e2-export-label { display: none; }
+  .e2-actions { gap: 2px; padding-left: 6px; }
+  .e2-actions .btn { padding: 0 8px; }
 }
 
 #editor-format-toolbar-host:empty::after {
@@ -294,7 +328,7 @@ body.editor-panel-resizing * { cursor: col-resize !important; }
 .thumb2.active { background:rgba(108,99,255,0.12); }
 .thumb2.dragging { opacity:.45; }
 
-.thumb2-num { font-size:0.65rem; color:rgba(255,255,255,0.3); width:16px; text-align:center; flex-shrink:0; }
+.thumb2-num { font-size:0.65rem; color:rgba(255,255,255,0.5); width:16px; text-align:center; flex-shrink:0; }
 
 .thumb2-preview {
   width: auto;
@@ -1300,3 +1334,17 @@ body.editor-panel-resizing * { cursor: col-resize !important; }
 .e2-set-block { flex-direction:column; align-items:stretch; gap:8px; }
 .e2-seg { width:100%; }
 .e2-seg button { flex:1; padding:0 4px; }
+
+/* A narrow second row tightens the text tools and the actions instead of hiding any of them. */
+@container (max-width: 1100px) {
+  .e2-formatbar .floating-toolbar.docked { gap: 1px; padding: 1px 0; }
+  .e2-formatbar .floating-toolbar.docked .ft-btn { width: 24px; }
+  .e2-formatbar .floating-toolbar.docked .ft-divider { margin: 0 2px; }
+  .e2-formatbar .floating-toolbar.docked .ft-select:not(.ft-line-height) { max-width: 104px; }
+  .e2-actions .btn { padding: 0 7px; }
+}
+
+/* Room above the slide for the element tools, aligned with the slide's right edge. */
+.e2-canvas-actions-host { display: flex; justify-content: flex-end; min-height: 40px; margin-bottom: 8px; }
+.e2-canvas-actions-host:empty { display: none; }
+.e2-canvas-actions-host .ea-anchor { position: relative; }

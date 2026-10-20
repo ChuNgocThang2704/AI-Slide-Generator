@@ -55,35 +55,9 @@ export const adminService = {
     return normalizeApiResponse(response.data);
   },
 
-  // ── ROLE MANAGEMENT ──
-  async getRoles() {
-    const response = await apiClient.get('/roles');
-    return normalizeApiResponse(response.data);
-  },
-
-  async createRole(roleObj) {
-    const response = await apiClient.post('/roles', roleObj);
-    return normalizeApiResponse(response.data);
-  },
-
-  async deleteRole(roleName) {
-    const response = await apiClient.delete(`/roles/${roleName}`);
-    return normalizeApiResponse(response.data);
-  },
-
-  // ── PERMISSION MANAGEMENT ──
-  async getPermissions() {
-    const response = await apiClient.get('/permissions');
-    return normalizeApiResponse(response.data);
-  },
-
-  async createPermission(permObj) {
-    const response = await apiClient.post('/permissions', permObj);
-    return normalizeApiResponse(response.data);
-  },
-
-  async deletePermission(permName) {
-    const response = await apiClient.delete(`/permissions/${permName}`);
+  // Replaces the user's roles (admin only on the server); the change applies from their next sign-in.
+  async updateUserRoles(userId, roles) {
+    const response = await apiClient.post(`/users/${userId}`, { roles });
     return normalizeApiResponse(response.data);
   },
 
