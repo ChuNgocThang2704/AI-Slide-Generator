@@ -1,7 +1,10 @@
 package com.backend.userservice.controller;
 
 import com.backend.userservice.dto.request.CheckTokenRequest;
+import com.backend.userservice.dto.request.AdminCreateUserRequest;
+import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
+import com.backend.userservice.dto.request.UserSearchRequest;
 import com.backend.userservice.dto.response.ApiResponse;
 import com.backend.userservice.dto.response.AuthenticationResponse;
 import com.backend.userservice.dto.response.UserPagination;
@@ -27,10 +30,35 @@ public class UserController {
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    ApiResponse<UserPagination> getUsers(@RequestParam(defaultValue = "0", required = false) int page,
-                                         @RequestParam(defaultValue = "10", required = false) int size) {
+    ApiResponse<UserPagination> getUsers(@ModelAttribute UserSearchRequest request) {
         return ApiResponse.<UserPagination>builder()
-                .data(userService.getAllUsers(page, size))
+                .data(userService.getAllUsers(request))
+                .build();
+    }
+
+    @PostMapping("/admin")
+    @PreAuthorize("hasRole('ADMIN')")
+    ApiResponse<UserResponse> createUserByAdmin(@RequestBody @Valid AdminCreateUserRequest request) {
+        return ApiResponse.<UserResponse>builder()
+                .data(userService.createUserByAdmin(request))
+                .build();
+    }
+
+    @GetMapping("/admin/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    ApiResponse<UserResponse> getUserByAdmin(@PathVariable UUID userId) {
+        return ApiResponse.<UserResponse>builder()
+                .data(userService.getUser(userId.toString()))
+                .build();
+    }
+
+    @PutMapping("/admin/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    ApiResponse<UserResponse> updateUserByAdmin(
+            @PathVariable UUID userId,
+            @RequestBody @Valid AdminUpdateUserRequest request) {
+        return ApiResponse.<UserResponse>builder()
+                .data(userService.updateUserByAdmin(userId, request))
                 .build();
     }
 
