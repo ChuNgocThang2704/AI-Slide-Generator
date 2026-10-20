@@ -7,6 +7,7 @@ import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.dto.request.CreateUserRequest;
 import com.backend.userservice.dto.request.EmailRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
+import com.backend.userservice.dto.request.UserSearchRequest;
 import com.backend.userservice.dto.request.VerifyCodeRequest;
 import com.backend.userservice.dto.response.RoleResponse;
 import com.backend.userservice.dto.response.UserPagination;
@@ -204,30 +205,23 @@ public class UserService {
         log.info("[user-service] xóa user thành công: {}", userId);
     }
 
-    public UserPagination getAllUsers(
-            int page,
-            int size,
-            String search,
-            Integer status,
-            String role,
-            String sortBy,
-            String sortDirection
-    ) {
-        int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), 100);
-        Sort.Direction direction = "desc".equalsIgnoreCase(sortDirection)
+    public UserPagination getAllUsers(UserSearchRequest request) {
+        int safePage = Math.max(request.getPage(), 0);
+        int safeSize = Math.min(Math.max(request.getSize(), 1), 100);
+        Sort.Direction direction = "desc".equalsIgnoreCase(request.getSortDirection())
                 ? Sort.Direction.DESC
                 : Sort.Direction.ASC;
-        String sortProperty = resolveUserSortProperty(sortBy);
+        String sortProperty = resolveUserSortProperty(request.getSortBy());
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, sortProperty));
 
-        String normalizedSearch = trimToNull(search);
+        String normalizedSearch = trimToNull(request.getSearch());
         normalizedSearch = normalizedSearch == null
                 ? null
                 : "%" + normalizedSearch.toLowerCase(Locale.ROOT) + "%";
+        String role = request.getRole();
         String normalizedRole = role == null ? null : trimToNull(role.toUpperCase(Locale.ROOT));
         Page<UserResponse> result = userRepository
-                .searchUsers(normalizedSearch, status, normalizedRole, pageable)
+                .searchUsers(normalizedSearch, request.getStatus(), normalizedRole, pageable)
                 .map(this::toUserResponse);
 
         return UserPagination.builder()

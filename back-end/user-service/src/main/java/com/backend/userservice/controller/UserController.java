@@ -4,6 +4,7 @@ import com.backend.userservice.dto.request.CheckTokenRequest;
 import com.backend.userservice.dto.request.AdminCreateUserRequest;
 import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
+import com.backend.userservice.dto.request.UserSearchRequest;
 import com.backend.userservice.dto.response.ApiResponse;
 import com.backend.userservice.dto.response.AuthenticationResponse;
 import com.backend.userservice.dto.response.UserPagination;
@@ -29,15 +30,9 @@ public class UserController {
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    ApiResponse<UserPagination> getUsers(@RequestParam(defaultValue = "0", required = false) int page,
-                                         @RequestParam(defaultValue = "10", required = false) int size,
-                                         @RequestParam(required = false) String search,
-                                         @RequestParam(required = false) Integer status,
-                                         @RequestParam(required = false) String role,
-                                         @RequestParam(defaultValue = "username", required = false) String sortBy,
-                                         @RequestParam(defaultValue = "asc", required = false) String sortDirection) {
+    ApiResponse<UserPagination> getUsers(@ModelAttribute UserSearchRequest request) {
         return ApiResponse.<UserPagination>builder()
-                .data(userService.getAllUsers(page, size, search, status, role, sortBy, sortDirection))
+                .data(userService.getAllUsers(request))
                 .build();
     }
 
