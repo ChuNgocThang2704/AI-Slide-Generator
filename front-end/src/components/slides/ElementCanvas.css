@@ -222,6 +222,8 @@
   list-style:none;
 }
 .canvas-text .slide-section-label::marker { content:''; }
+/* The second heading of a two-column slide opens the right-hand column. */
+.canvas-text .slide-column-start { break-before:column; }
 .canvas-text .slide-lead {
   margin:0 0 .45em;
   font-weight:600;
@@ -371,3 +373,9 @@
 .canvas-element .canvas-text ul.bu-check { list-style-type:"\2713\00a0\00a0"; }
 .canvas-element .canvas-text ul.bu-dash { list-style-type:"\2013\00a0\00a0"; }
 .canvas-text[style*="white-space: nowrap"], .canvas-text[style*="white-space: nowrap"] .ProseMirror { white-space: nowrap !important; }
+
+/* Docked above the slide by the editor: always shown, never over the content, and themed. */
+.element-canvas-actions.docked {
+  position: relative; z-index: 5; opacity: 1; backdrop-filter: none;
+  box-shadow: 0 4px 14px rgba(0,0,0,.22);
+}

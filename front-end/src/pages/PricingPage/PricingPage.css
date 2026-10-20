@@ -21,7 +21,7 @@
 
 .plans-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
   margin-bottom: 80px;
   align-items: start;
@@ -176,13 +176,13 @@
 .faq-q { font-size: 0.95rem; font-weight: 700; margin-bottom: 10px; }
 .faq-a { font-size: 0.875rem; color: rgba(255,255,255,0.5); line-height: 1.65; }
 
-@media (max-width: 1024px) { .plans-grid { grid-template-columns: 1fr; max-width: 400px; margin: 0 auto 80px; } .plan-card.popular { transform: none; } }
-@media (max-width: 640px) { .faq-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .plans-grid { grid-template-columns: minmax(0, 1fr); max-width: 400px; margin: 0 auto 80px; } .plan-card.popular { transform: none; } }
+@media (max-width: 640px) { .faq-grid { grid-template-columns: 1fr; } .plan-card { padding: 26px 18px; } .plan-price { flex-wrap: wrap; } .price-amount { font-size: 2.4rem; } }
 
 /* Quotas and Sub Management */
 .sub-management-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
   margin-bottom: 48px;
 }
@@ -270,13 +270,15 @@
 
 .qpi-label-wrap {
   display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   justify-content: space-between;
   font-size: 0.85rem;
 }
 
 .qpi-caption {
   min-height: 6px;
-  color: rgba(255,255,255,0.32);
+  color: rgba(255,255,255,0.5);
   font-size: 0.72rem;
   line-height: 1.2;
 }
@@ -306,8 +308,9 @@
 
 @media (max-width: 768px) {
   .sub-management-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .current-sub-card, .quotas-card { padding: 20px 16px; }
 }
 
 /* ── PAYMENT MODAL ── */

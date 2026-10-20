@@ -4,11 +4,11 @@ import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useUIStore } from '../../store';
 import { adminService } from '../../services/adminService';
 import { 
-  Users, ShieldAlert, Trash2,
-  AlertTriangle, ShieldCheck, Loader2,
+  Users, Trash2,
+  AlertTriangle, Loader2,
   TrendingUp, DollarSign, BarChart3, Activity,
   RefreshCw, Zap, AlertCircle,
-  ArrowUpRight, ArrowDownRight, Sparkles, Clock, CreditCard
+  ArrowUpRight, ArrowDownRight, Sparkles, Clock, CreditCard, LayoutDashboard
 } from 'lucide-react';
 import {
   Area, AreaChart, CartesianGrid, ResponsiveContainer,
@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import './AdminPage.css';
 import { useI18n } from '../../i18n/I18nContext';
+import { useTheme } from '../../theme/ThemeContext';
 
 const toLocalDateInput = (date) => {
   const year = date.getFullYear();
@@ -57,6 +58,17 @@ const getPackageMeta = (packageCode) => {
   return PACKAGE_META[normalized] || { label: 'Chưa xác định', className: 'unknown' };
 };
 
+// The package a row is about, from its code or its Vietnamese name ("Gói Vô Cực - Hàng năm").
+const packageTone = (value) => {
+  const text = String(value || '').toLowerCase();
+  if (/ultra|vô cực/.test(text)) return 'ultra';
+  if (/pro|chuyên nghiệp/.test(text)) return 'pro';
+  return 'free';
+};
+
+const roleNamesOf = (member) => (member?.roles || []).map((role) => role?.name || role?.code).filter(Boolean);
+const isAdminMember = (member) => roleNamesOf(member).some((name) => name === 'ADMIN' || name === 'ROLE_ADMIN');
+
 const formatLastLogin = (lastLoginAt, locale, tr) => {
   if (!lastLoginAt) return tr('Chưa đăng nhập');
   const date = new Date(lastLoginAt);
@@ -66,6 +78,12 @@ const formatLastLogin = (lastLoginAt, locale, tr) => {
     hour: '2-digit', minute: '2-digit'
   }).format(date);
 };
+
+const ADMIN_TABS = [
+  { id: 'revenue-stats', label: 'Doanh thu & Giao dịch', icon: TrendingUp },
+  { id: 'user-stats', label: 'Hoạt động & AI Usage', icon: Activity },
+  { id: 'users', label: 'Quản lý thành viên', icon: Users },
+];
 
 const SlideTrendTooltip = ({ active, payload }) => {
   if (!active || !payload?.length) return null;
@@ -83,6 +101,11 @@ export default function AdminPage() {
   const { user } = useAuthStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
+  const { theme } = useTheme();
+  // Axis and grid ink for the chart, which cannot read CSS variables.
+  const chartInk = theme === 'light'
+    ? { grid: 'rgba(47,58,78,0.1)', x: '#69758c', y: '#8a94a8' }
+    : { grid: 'rgba(255,255,255,0.06)', x: 'rgba(255,255,255,0.55)', y: 'rgba(255,255,255,0.45)' };
 
   const [activeTab, setActiveTab] = useState('revenue-stats');
   const [loading, setLoading] = useState(false);
@@ -107,8 +130,6 @@ export default function AdminPage() {
 
   // States for management tabs
   const [usersList, setUsersList] = useState([]);
-  const [rolesList, setRolesList] = useState([]);
-  const [permsList, setPermsList] = useState([]);
   const [, setAiConfigs] = useState([
     {
       roleCode: 'USER_FREE',
@@ -177,11 +198,6 @@ export default function AdminPage() {
         } else {
           setUsersList(getMockUsers());
         }
-      } else if (activeTab === 'roles') {
-        const rolesData = await adminService.getRoles();
-        const permsData = await adminService.getPermissions();
-        setRolesList(rolesData || getMockRoles());
-        setPermsList(permsData || getMockPermissions());
       } else if (activeTab === 'configs') {
         try {
           const configs = await adminService.getAIConfigs();
@@ -195,10 +211,6 @@ export default function AdminPage() {
     } catch (err) {
       console.error(err);
       if (activeTab === 'users') setUsersList(getMockUsers());
-      if (activeTab === 'roles') {
-        setRolesList(getMockRoles());
-        setPermsList(getMockPermissions());
-      }
     } finally {
       setLoading(false);
     }
@@ -223,6 +235,37 @@ export default function AdminPage() {
     loadTabData(start, end);
   };
 
+  const [roleSavingId, setRoleSavingId] = useState(null);
+  const adminCount = usersList.filter(isAdminMember).length;
+
+  // Admin is added to or removed from the member's roles; their plan role (USER_FREE/PRO/ULTRA) stays.
+  const handleRoleChange = async (member, makeAdmin) => {
+    if (isAdminMember(member) === makeAdmin) return;
+    const name = member.profile?.fullName || member.fullName || member.username || member.email;
+    const confirmed = await confirmDialog({
+      title: makeAdmin ? tr('Cấp quyền Admin') : tr('Chuyển về User'),
+      message: makeAdmin
+        ? tr('{{name}} sẽ vào được trang quản trị (doanh thu, danh sách và xoá thành viên). Có hiệu lực từ lần đăng nhập tiếp theo của họ.', { name })
+        : tr('{{name}} sẽ không vào được trang quản trị nữa. Có hiệu lực từ lần đăng nhập tiếp theo của họ.', { name }),
+      confirmLabel: makeAdmin ? tr('Cấp quyền Admin') : tr('Chuyển về User'),
+      danger: !makeAdmin,
+    });
+    if (!confirmed) return;
+    const others = roleNamesOf(member).filter((role) => role !== 'ADMIN' && role !== 'ROLE_ADMIN');
+    const roles = makeAdmin ? [...others, 'ADMIN'] : (others.length ? others : ['USER_FREE']);
+    setRoleSavingId(member.id);
+    try {
+      const updated = await adminService.updateUserRoles(member.id, roles);
+      const nextRoles = updated?.roles ? [...updated.roles] : roles.map((role) => ({ name: role }));
+      setUsersList((current) => current.map((item) => (item.id === member.id ? { ...item, roles: nextRoles } : item)));
+      addToast(makeAdmin ? tr('Đã cấp quyền Admin') : tr('Đã chuyển về User'), 'success');
+    } catch (err) {
+      addToast(err.message || tr('Không đổi được vai trò'), 'error');
+    } finally {
+      setRoleSavingId(null);
+    }
+  };
+
   const handleDeleteUser = async (userId) => {
     if (!(await confirmDialog({ title: tr('Xóa tài khoản'), message: tr('Bạn có chắc muốn xóa tài khoản này?'), confirmLabel: tr('Xóa'), danger: true }))) return;
     try {
@@ -243,6 +286,24 @@ export default function AdminPage() {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
   };
 
+  const dateFilter = (
+    <div className="date-filter-bar">
+      <div className="date-inputs">
+        <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="date-input" aria-label={tr('Từ ngày')} />
+        <span>{tr('đến')}</span>
+        <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="date-input" aria-label={tr('Đến ngày')} />
+      </div>
+      <div className="filter-presets">
+        <button type="button" className="preset-btn" onClick={() => handleApplyPreset(7)}>{tr('7 ngày')}</button>
+        <button type="button" className="preset-btn" onClick={() => handleApplyPreset('month')}>{tr('Tháng này')}</button>
+        <button type="button" className="preset-btn" onClick={() => handleApplyPreset('year')}>{tr('Năm nay')}</button>
+        <button type="button" className="refresh-btn" onClick={() => loadTabData(startDate, endDate)} title={tr('Tải lại')} aria-label={tr('Tải lại')}>
+          <RefreshCw size={14} />
+        </button>
+      </div>
+    </div>
+  );
+
   const renderGrowthBadge = (growth) => {
     const isPositive = growth >= 0;
     return (
@@ -254,55 +315,33 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="admin-page page-enter" style={{ marginTop: 0, paddingTop: 12 }}>
-      <div className="container" style={{ marginTop: 0, paddingTop: 0 }}>
+    <div className="admin-page page-enter">
+      <div className="admin-inner">
         
-        {/* Header */}
-        <div className="admin-header" style={{ marginTop: 0, paddingTop: 0, marginBottom: 20 }}>
-          <h1 className="admin-title" style={{ marginTop: 0, paddingTop: 0 }}>
-            {tr('Hệ thống')} <span className="gradient-text">{tr('Quản trị Admin')}</span>
-          </h1>
-          <p className="admin-desc">{tr('Báo cáo doanh thu, chỉ số AI Usage, phân tích thành viên và phân quyền hệ thống')}</p>
-        </div>
+        <header className="admin-header">
+          <span className="admin-heading-icon"><LayoutDashboard size={20} /></span>
+          <div>
+            <h1 className="admin-title">{tr('Quản trị hệ thống')}</h1>
+            <p className="admin-desc">{tr('Báo cáo doanh thu, chỉ số AI Usage và quản lý thành viên')}</p>
+          </div>
+        </header>
+
+        <nav className="admin-tabs" aria-label={tr('Mục quản trị')}>
+          {ADMIN_TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`admin-tab${activeTab === id ? ' active' : ''}`}
+              aria-current={activeTab === id ? 'page' : undefined}
+              onClick={() => setActiveTab(id)}
+            >
+              <Icon size={15} /> {tr(label)}
+            </button>
+          ))}
+        </nav>
 
         <div className="admin-layout">
-          {/* Left Sidebar Menu */}
-          <div className="admin-sidebar">
-            <div className="sidebar-group-title">{tr('BÁO CÁO THỐNG KÊ')}</div>
-            <button 
-              className={`admin-menu-btn ${activeTab === 'revenue-stats' ? 'active' : ''}`}
-              onClick={() => setActiveTab('revenue-stats')}
-            >
-              <TrendingUp size={16} />
-              <span>{tr('Doanh thu & Giao dịch')}</span>
-            </button>
-            <button 
-              className={`admin-menu-btn ${activeTab === 'user-stats' ? 'active' : ''}`}
-              onClick={() => setActiveTab('user-stats')}
-            >
-              <Activity size={16} />
-              <span>{tr('Hoạt động & AI Usage')}</span>
-            </button>
-
-            <div className="sidebar-group-title" style={{ marginTop: 16 }}>{tr('QUẢN LÝ HỆ THỐNG')}</div>
-            <button 
-              className={`admin-menu-btn ${activeTab === 'users' ? 'active' : ''}`}
-              onClick={() => setActiveTab('users')}
-            >
-              <Users size={16} />
-              <span>{tr('Quản lý thành viên')}</span>
-            </button>
-            <button 
-              className={`admin-menu-btn ${activeTab === 'roles' ? 'active' : ''}`}
-              onClick={() => setActiveTab('roles')}
-            >
-              <ShieldAlert size={16} />
-              <span>{tr('Vai trò & Quyền hạn')}</span>
-            </button>
-          </div>
-
-          {/* Right Main Content */}
-          <div className="admin-content-card">
+          <div className="admin-content">
             {loading && (
               <div className="admin-loading-overlay">
                 <Loader2 className="spin" size={24} />
@@ -319,31 +358,7 @@ export default function AdminPage() {
                     <h3>{tr('Báo cáo Doanh Thu & Giao Dịch')}</h3>
                     <p>{tr('Theo dõi doanh thu VNĐ/USD, số gói cước đang hoạt động và trạng thái giao dịch.')}</p>
                   </div>
-                  <div className="date-filter-bar">
-                    <div className="date-inputs">
-                      <input 
-                        type="date" 
-                        value={startDate} 
-                        onChange={(e) => setStartDate(e.target.value)} 
-                        className="date-input"
-                      />
-                      <span>{tr('đến')}</span>
-                      <input 
-                        type="date" 
-                        value={endDate} 
-                        onChange={(e) => setEndDate(e.target.value)} 
-                        className="date-input"
-                      />
-                    </div>
-                    <div className="filter-presets">
-                      <button className="preset-btn" onClick={() => handleApplyPreset(7)}>{tr('7 ngày')}</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>{tr('Tháng này')}</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('year')}>{tr('Năm nay')}</button>
-                      <button className="refresh-btn" onClick={() => loadTabData(startDate, endDate)}>
-                        <RefreshCw size={14} />
-                      </button>
-                    </div>
-                  </div>
+                  {dateFilter}
                 </div>
 
                 {revenueData && (
@@ -410,7 +425,7 @@ export default function AdminPage() {
                             const name = pkg.package_name || pkg.package_code || tr('Gói khác');
                             const count = pkg.count ?? pkg.total ?? 0;
                             const percent = pkg.percent ?? Math.min(100, count * 10);
-                            const tagClass = name.toLowerCase().includes('pro') ? 'pro' : name.toLowerCase().includes('ultra') ? 'ultra' : 'free';
+                            const tagClass = packageTone(pkg.package_code || name);
                             return (
                               <div key={idx} className="dist-item">
                                 <div className="dist-header">
@@ -461,31 +476,7 @@ export default function AdminPage() {
                     <h3>{tr('Báo cáo Hoạt Động Người Dùng & AI Usage')}</h3>
                     <p>{tr('Thống kê số lượng Slide tạo ra, tần suất sử dụng AI và cảnh báo hệ thống.')}</p>
                   </div>
-                  <div className="date-filter-bar">
-                    <div className="date-inputs">
-                      <input 
-                        type="date" 
-                        value={startDate} 
-                        onChange={(e) => setStartDate(e.target.value)} 
-                        className="date-input"
-                      />
-                      <span>{tr('đến')}</span>
-                      <input 
-                        type="date" 
-                        value={endDate} 
-                        onChange={(e) => setEndDate(e.target.value)} 
-                        className="date-input"
-                      />
-                    </div>
-                    <div className="filter-presets">
-                      <button className="preset-btn" onClick={() => handleApplyPreset(7)}>{tr('7 ngày')}</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('month')}>{tr('Tháng này')}</button>
-                      <button className="preset-btn" onClick={() => handleApplyPreset('year')}>{tr('Năm nay')}</button>
-                      <button className="refresh-btn" onClick={() => loadTabData(startDate, endDate)}>
-                        <RefreshCw size={14} />
-                      </button>
-                    </div>
-                  </div>
+                  {dateFilter}
                 </div>
 
                 {usersDashboardData && (
@@ -560,7 +551,7 @@ export default function AdminPage() {
                     </div>
 
                     {/* Charts & Top Users */}
-                    <div className="dashboard-grid-2">
+                    <div className="dashboard-stack">
                       {/* Daily Slide Generation Chart */}
                       <div className="panel-card glass-panel trend-panel">
                         <div className="trend-panel-header">
@@ -576,19 +567,19 @@ export default function AdminPage() {
                                   <stop offset="100%" stopColor="#6c63ff" stopOpacity={0.03} />
                                 </linearGradient>
                               </defs>
-                              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                              <CartesianGrid stroke={chartInk.grid} vertical={false} />
                               <XAxis
                                 dataKey="displayDate"
                                 axisLine={false}
                                 tickLine={false}
-                                tick={{ fill: 'rgba(255,255,255,0.46)', fontSize: 11 }}
+                                tick={{ fill: chartInk.x, fontSize: 11 }}
                                 dy={8}
                               />
                               <YAxis
                                 allowDecimals={false}
                                 axisLine={false}
                                 tickLine={false}
-                                tick={{ fill: 'rgba(255,255,255,0.38)', fontSize: 11 }}
+                                tick={{ fill: chartInk.y, fontSize: 11 }}
                                 domain={[0, 'auto']}
                               />
                               <Tooltip content={<SlideTrendTooltip />} cursor={{ stroke: 'rgba(247,37,133,0.35)' }} />
@@ -627,11 +618,11 @@ export default function AdminPage() {
                                 <tr key={u.email || idx}>
                                   <td><strong>{u.email}</strong></td>
                                   <td>
-                                    <span className={`pkg-tag ${u.package_tier?.toLowerCase()}`}>
+                                    <span className={`pkg-tag ${String(u.package_tier || 'free').toLowerCase()}`}>
                                       {u.package_tier || 'FREE'}
                                     </span>
                                   </td>
-                                  <td><strong>{u.slides_count}</strong> slide</td>
+                                  <td className="num-cell"><strong>{u.slides_count}</strong> slide</td>
                                   <td>{renderGrowthBadge(u.growth ?? 0)}</td>
                                 </tr>
                               ))}
@@ -659,6 +650,7 @@ export default function AdminPage() {
                       <tr>
                         <th>{tr('Tên người dùng')}</th>
                         <th>Email</th>
+                        <th>{tr('Vai trò')}</th>
                         <th>{tr('Gói cước')}</th>
                         <th>{tr('Trạng thái')}</th>
                         <th>{tr('Đăng nhập gần nhất')}</th>
@@ -674,6 +666,22 @@ export default function AdminPage() {
                           <td><strong>{u.profile?.fullName || u.fullName || u.username || 'N/A'}</strong></td>
                           <td>{u.email}</td>
                           <td>
+                            {(() => {
+                              const admin = isAdminMember(u);
+                              const self = u.email === user?.email;
+                              const lastAdmin = admin && adminCount <= 1;
+                              const locked = roleSavingId === u.id || self || lastAdmin;
+                              const hint = self ? tr('Không thể tự đổi vai trò của chính mình')
+                                : lastAdmin ? tr('Cần giữ ít nhất một Admin') : undefined;
+                              return (
+                                <div className={`role-switch${roleSavingId === u.id ? ' saving' : ''}`} role="group" aria-label={tr('Vai trò')} title={hint}>
+                                  <button type="button" className={admin ? '' : 'active'} aria-pressed={!admin} disabled={locked || !admin} onClick={() => handleRoleChange(u, false)}>User</button>
+                                  <button type="button" className={admin ? 'active admin' : ''} aria-pressed={admin} disabled={locked || admin} onClick={() => handleRoleChange(u, true)}>Admin</button>
+                                </div>
+                              );
+                            })()}
+                          </td>
+                          <td>
                             <span className={`role-badge ${packageMeta.className}`}>
                               {tr(packageMeta.label)}
                             </span>
@@ -685,10 +693,13 @@ export default function AdminPage() {
                           </td>
                           <td className="last-login-cell">{formatLastLogin(u.lastLoginAt, locale, tr)}</td>
                           <td>
-                            <button 
-                              className="btn btn-ghost btn-xs danger-hover"
+                            <button
+                              type="button"
+                              className="admin-icon-btn danger"
                               onClick={() => handleDeleteUser(u.id)}
                               disabled={u.email === user?.email}
+                              title={tr('Xóa tài khoản')}
+                              aria-label={`${tr('Xóa tài khoản')} ${u.email}`}
                             >
                               <Trash2 size={13} />
                             </button>
@@ -698,52 +709,6 @@ export default function AdminPage() {
                       })}
                     </tbody>
                   </table>
-                </div>
-              </div>
-            )}
-
-            {/* TAB: VAI TRÒ & QUYỀN HẠN */}
-            {activeTab === 'roles' && (
-              <div className="tab-pane">
-                <div className="pane-header">
-                  <h3>{tr('Phân quyền chức năng (RBAC)')}</h3>
-                  <p>{tr('Xem và tùy chọn các quyền hạn chi tiết gắn với từng nhóm vai trò thành viên.')}</p>
-                </div>
-
-                <div className="rbac-grid">
-                  <div className="rbac-section">
-                    <h4>{tr('Danh sách Quyền (Permissions)')}</h4>
-                    <div className="rbac-list">
-                      {permsList.map(p => (
-                        <div key={p.name || p.code} className="rbac-item">
-                          <ShieldCheck size={14} className="doc-icon-color" />
-                          <div>
-                            <strong>{p.name || p.code}</strong>
-                            <span>{p.description || tr('Không có mô tả')}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="rbac-section">
-                    <h4>{tr('Vai trò (Roles)')}</h4>
-                    <div className="rbac-list">
-                      {rolesList.map(r => (
-                        <div key={r.name || r.code} className="rbac-item card-style">
-                          <div>
-                            <strong>🔑 {r.name || r.code}</strong>
-                            <span>{r.description || tr('Không có mô tả')}</span>
-                            <div className="rbac-badge-list">
-                              {(r.permissions || []).map(p => (
-                                <span key={p.name || p.code} className="rbac-tag">{p.name || p.code}</span>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
                 </div>
               </div>
             )}
@@ -762,37 +727,5 @@ function getMockUsers() {
     { id: 'u2', email: 'chuthanglsz@gmail.com', fullName: 'Chu Thắng', status: 'ACTIVE', roles: [{ code: 'USER_FREE', name: 'USER_FREE' }] },
     { id: 'u3', email: 'userpro@example.com', fullName: 'Trần Văn Pro', status: 'ACTIVE', roles: [{ code: 'USER_PRO', name: 'USER_PRO' }] },
     { id: 'u4', email: 'banneduser@example.com', fullName: 'Tài Khoản Spamer', status: 'BANNED', roles: [{ code: 'USER_FREE', name: 'USER_FREE' }] }
-  ];
-}
-
-function getMockRoles() {
-  return [
-    { 
-      code: 'ADMIN', 
-      name: 'ADMIN', 
-      description: 'Quản trị viên toàn quyền hệ thống', 
-      permissions: [{ code: 'EXPORT_PPTX' }, { code: 'EXPORT_PDF' }, { code: 'GEN_IMAGE_FLUX' }, { code: 'SYNC_AI_CONFIGS' }] 
-    },
-    { 
-      code: 'USER_PRO', 
-      name: 'USER_PRO', 
-      description: 'Thành viên gói chuyên nghiệp trả phí', 
-      permissions: [{ code: 'EXPORT_PPTX' }, { code: 'EXPORT_PDF' }, { code: 'GEN_IMAGE_FLUX' }] 
-    },
-    { 
-      code: 'USER_FREE', 
-      name: 'USER_FREE', 
-      description: 'Thành viên dùng thử miễn phí mặc định', 
-      permissions: [{ code: 'EXPORT_PDF' }] 
-    }
-  ];
-}
-
-function getMockPermissions() {
-  return [
-    { code: 'EXPORT_PPTX', name: 'Xuất slide PPTX', description: 'Cho phép xuất tệp PowerPoint vật lý về máy' },
-    { code: 'EXPORT_PDF', name: 'Xuất slide PDF', description: 'Cho phép convert slide sang file PDF' },
-    { code: 'GEN_IMAGE_FLUX', name: 'Sinh ảnh minh họa', description: 'Quyền tạo ảnh minh họa cho bài trình chiếu' },
-    { code: 'SYNC_AI_CONFIGS', name: 'Đồng bộ cấu hình', description: 'Thay đổi giới hạn tạo slide của các gói cước' }
   ];
 }

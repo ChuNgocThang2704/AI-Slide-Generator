@@ -277,21 +277,21 @@ export function BgDecorations({ theme }) {
           width: 100, height: 100, borderRadius: '50%',
           border: '1px solid rgba(13,80,153,0.12)',
         }} />
-        {/* Floating sparkle dots */}
+        {/* Floating sparkle dots, kept clear of the title (y 40-106) and the body (y 126-470) */}
         <motion.div
           animate={{ opacity: [0.4, 1, 0.4], scale: [1, 1.3, 1] }}
           transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-          style={{ position: 'absolute', bottom: 68, left: '38%', width: 7, height: 7, borderRadius: '50%', background: '#3b96d2' }}
+          style={{ position: 'absolute', bottom: 34, left: '38%', width: 7, height: 7, borderRadius: '50%', background: '#3b96d2' }}
         />
         <motion.div
           animate={{ opacity: [0.2, 0.7, 0.2], scale: [1, 1.2, 1] }}
           transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut', delay: 1.5 }}
-          style={{ position: 'absolute', top: 55, right: '32%', width: 5, height: 5, borderRadius: '50%', background: '#0d5099' }}
+          style={{ position: 'absolute', top: 18, right: '32%', width: 5, height: 5, borderRadius: '50%', background: '#0d5099' }}
         />
         <motion.div
           animate={{ opacity: [0.3, 0.8, 0.3] }}
           transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut', delay: 0.8 }}
-          style={{ position: 'absolute', top: 90, left: '55%', width: 4, height: 4, borderRadius: '50%', background: '#7ec8e3' }}
+          style={{ position: 'absolute', top: 26, left: '55%', width: 4, height: 4, borderRadius: '50%', background: '#7ec8e3' }}
         />
       </div>
     );

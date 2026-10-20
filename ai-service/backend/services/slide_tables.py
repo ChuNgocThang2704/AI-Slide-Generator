@@ -595,6 +595,95 @@ def _write_debug_json(task_id: str, records: list[Dict[str, Any]]) -> None:
     _write_debug_json_base(task_id, "tables", records)
 
 
+_COMPARISON_TITLE = re.compile(r"\b(?:so sanh|doi chieu|compar\w*|versus|vs)\b")
+_TABLE_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _table_words(spec: Dict[str, Any]) -> Set[str]:
+    cells = list(spec.get("headers") or []) + [cell for row in (spec.get("rows") or []) for cell in (row or [])]
+    return set(_TABLE_WORD.findall(_fold_text(" ".join(str(cell) for cell in cells))))
+
+
+def _words(text: Any) -> Set[str]:
+    return set(_TABLE_WORD.findall(_fold_text(str(text or ""))))
+
+
+def _row_keys(spec: Dict[str, Any]) -> List[Set[str]]:
+    return [words for words in (_words((row or [""])[0]) for row in (spec.get("rows") or []) if row) if words]
+
+
+def _same_words(a: Set[str], b: Set[str], share: float) -> bool:
+    return bool(a and b) and len(a & b) >= share * min(len(a), len(b))
+
+
+def drop_duplicate_tables(slides: List[Any], tables: Dict[int, Dict[str, Any]]) -> List[int]:
+    """Keep one of two tables that compare the same things (the same row criteria, mostly).
+
+    The one on a slide titled as a comparison stays, else the first; the other slide keeps its text.
+    """
+    dropped: List[int] = []
+    order = sorted(tables)
+    for position, first in enumerate(order):
+        for second in order[position + 1:]:
+            if first in dropped or second in dropped or first not in tables or second not in tables:
+                continue
+            a, b = _row_keys(tables[first]), _row_keys(tables[second])
+            if len(a) < 2 or len(b) < 2:
+                continue
+            # The same things compared (column headings after the first) ...
+            heads = [set().union(*[_words(h) for h in (tables[idx].get("headers") or [])[1:]] or [set()]) for idx in (first, second)]
+            if not _same_words(heads[0], heads[1], 0.6):
+                continue
+            # ... on mostly the same criteria (row labels, worded a little differently).
+            shared = sum(1 for row in a if any(_same_words(row, other, 0.75) for other in b))
+            if shared < 0.5 * min(len(a), len(b)):
+                continue
+            titles = {idx: _fold_text(str((slides[idx] or {}).get("title") or "")) for idx in (first, second)}
+            comparing = [idx for idx in (first, second) if _COMPARISON_TITLE.search(titles[idx])]
+            keep = comparing[0] if len(comparing) == 1 else first
+            loser = second if keep == first else first
+            tables.pop(loser, None)
+            slide = slides[loser] if 0 <= loser < len(slides) else None
+            if isinstance(slide, dict):
+                slide.pop("table", None)
+                if str(slide.get("layout") or "").lower() == "text_table":
+                    slide["layout"] = "text_only"
+            dropped.append(loser)
+    return dropped
+
+
+def drop_tabled_bullets(slide: Dict[str, Any], spec: Dict[str, Any]) -> int:
+    """A slide that got a table keeps only the bullets the table does not already say.
+
+    A bullet goes when most of its words are in the table; a definition, a question or a remark the
+    table does not hold stays, and is shown beside the table.
+    """
+    bullets = [b for b in (slide.get("bullets") or []) if str(b).strip()]
+    words = _table_words(spec)
+    if not bullets or not words:
+        return 0
+    kept = []
+    for bullet in bullets:
+        own = [word for word in _TABLE_WORD.findall(_fold_text(str(bullet))) if len(word) > 1]
+        covered = sum(1 for word in own if word in words) / max(1, len(own))
+        if covered < 0.75:
+            kept.append(bullet)
+    removed = len(bullets) - len(kept)
+    slide["bullets"] = kept
+    return removed
+
+
+def _finish_tables(slides: List[Any], tables: Dict[int, Dict[str, Any]]) -> None:
+    dropped = drop_duplicate_tables(slides, tables)
+    if dropped:
+        print(f"[slide_tables] near-duplicate table(s) dropped from slide(s): {dropped}")
+    for idx, spec in tables.items():
+        if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
+            removed = drop_tabled_bullets(slides[idx], spec)
+            if removed:
+                print(f"[slide_tables] slide {idx}: {removed} bullet(s) already in its table removed")
+
+
 async def build_table_specs_for_slides(
     content_extractor,
     structured: Dict[str, Any],
@@ -629,6 +718,7 @@ async def build_table_specs_for_slides(
                 }
             )
             print(f"[slide_tables] slide {idx} table: explicit inline {len(inline['rows'])} row(s)")
+        _finish_tables(slides, out)
         if task_id:
             _write_debug_json(task_id, debug_records)
         return out
@@ -891,6 +981,7 @@ async def build_table_specs_for_slides(
         if planned_visual and planned_visual != "table":
             out.pop(idx, None)
 
+    _finish_tables(slides, out)
     if task_id:
         _write_debug_json(task_id, debug_records)
     return out

@@ -105,7 +105,6 @@ html[data-theme='light'] .pricing-header p,
 html[data-theme='light'] .docs-desc,
 html[data-theme='light'] .gen2-desc,
 html[data-theme='light'] .sp-desc,
-html[data-theme='light'] .admin-desc,
 html[data-theme='light'] .settings-heading p,
 html[data-theme='light'] .payment-result-panel p { color: var(--app-text-secondary); }
 html[data-theme='light'] .hero-badge { color: #554bd1; background: rgba(108, 99, 255, 0.08); }
@@ -160,13 +159,7 @@ html[data-theme='light'] .sp-card,
 html[data-theme='light'] .gen2-form-card,
 html[data-theme='light'] .settings-form,
 html[data-theme='light'] .payment-result-panel,
-html[data-theme='light'] .forgot-password-panel,
-html[data-theme='light'] .admin-sidebar,
-html[data-theme='light'] .admin-content-card,
-html[data-theme='light'] .panel-card,
-html[data-theme='light'] .glass-panel,
-html[data-theme='light'] .trend-panel,
-html[data-theme='light'] .config-card {
+html[data-theme='light'] .forgot-password-panel {
   color: var(--app-text);
   background-color: var(--app-surface);
   border-color: var(--app-border);
@@ -324,30 +317,14 @@ html[data-theme='light'] .gen2-uploaded-file { background: #f0efff; border-color
 html[data-theme='light'] .gen2-uf-name { color: #28334a; }
 html[data-theme='light'] .gen2-uf-size { color: #6c7890; }
 html[data-theme='light'] .gen2-remove-file-btn { color: #69758c; }
-html[data-theme='light'] .gen2-tpl-chip {
-  color: #45516a;
-  background: #f5f7fa;
-  border-color: #d4dbe6;
-}
-html[data-theme='light'] .gen2-tpl-chip:hover {
-  color: #4d44c4;
-  background: #efedff;
-  border-color: #aaa4ff;
-}
-html[data-theme='light'] .gen2-tpl-chip.selected {
-  color: #4037ad;
-  background: #ebe9ff;
-  border-color: #756cf0;
-  box-shadow: 0 0 0 2px rgba(108, 99, 255, .09);
-}
-html[data-theme='light'] .gen2-tpl-pick i { border-color: rgba(47, 58, 78, .28); }
-html[data-theme='light'] .gen2-fast {
-  color: #344056;
-  background: #f7f9fc;
+html[data-theme='light'] .gen2-context-panel {
+  background: #fff;
   border-color: #d8deea;
+  box-shadow: 0 18px 46px rgba(31, 41, 55, .08);
 }
-html[data-theme='light'] .gen2-fast small { color: #6d7990; }
-html[data-theme='light'] .gen2-fast input:not(:checked) { background: #b8c1d0; }
+html[data-theme='light'] .gen2-tpl-upload { color: #5b52da; border-color: #b9b4ff; }
+html[data-theme='light'] .gen2-tpl-upload:hover { background: #f1f0ff; }
+html[data-theme='light'] .gen2-title-icon { color: #6c63ff; }
 html[data-theme='light'] .gen2-submit:disabled {
   color: #7e899d;
   background: #e9edf3;
@@ -367,19 +344,6 @@ html[data-theme='light'] .settings-page,
 html[data-theme='light'] .payment-result-page { background: var(--app-canvas); color: var(--app-text); }
 html[data-theme='light'] .settings-section { border-bottom-color: var(--app-border); }
 html[data-theme='light'] .settings-eyebrow { color: #554bd1; }
-html[data-theme='light'] .admin-page { color: var(--app-text); }
-html[data-theme='light'] .admin-page :is(.admin-title, .sidebar-group-title, .admin-menu-btn, .pane-header h3, .pane-header p, .pane-header-with-filter h3, .pane-header-with-filter p, .kpi-label, .kpi-value, .kpi-subtext, .panel-title, .dist-header, .dist-count, .tx-status-name, .tx-status-count, .tx-status-sub, .trend-empty-state, .trend-tooltip, .trend-tooltip strong, .admin-table th, .admin-table td, .last-login-cell, .rbac-section h4, .rbac-item, .rbac-item strong, .rbac-item span) {
-  color: #344056;
-}
-html[data-theme='light'] .admin-menu-btn.active { color: #5148c9; }
-html[data-theme='light'] .admin-table th,
-html[data-theme='light'] .admin-table tr:hover td { background: #f2f4f9; }
-html[data-theme='light'] .admin-table th,
-html[data-theme='light'] .admin-table td { border-bottom-color: var(--app-border); }
-html[data-theme='light'] .date-input,
-html[data-theme='light'] .preset-btn,
-html[data-theme='light'] .refresh-btn { color: #45516a; background: #fff; border-color: var(--app-border-strong); }
-html[data-theme='light'] .role-badge.free { color: #647087; background: #eef1f6; border-color: #d8deea; }
 
 /* Sign-in and recovery screens */
 html[data-theme='light'] .auth-left {
@@ -405,6 +369,7 @@ html[data-theme='light'] .auth-demo .demo-btn[style] { color: #cf3f69 !important
 html[data-theme='light'] .forgot-password-page,
 html[data-theme='light'] .verify-page { background: linear-gradient(145deg, #f5f7fc, #eaf0f8); }
 html[data-theme='light'] .forgot-password-panel { background: #fff; }
+html[data-theme='light'] .forgot-password-panel .auth-switch a { color: #5b52da; }
 html[data-theme='light'] .forgot-back-button,
 html[data-theme='light'] .forgot-progress-step { color: #667189; }
 html[data-theme='light'] .forgot-heading h1,
@@ -559,3 +524,111 @@ html[data-theme='light'] .toast-close { color: #78839a; }
     transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
   }
 }
+
+/* Accent text that was tuned for the dark interface and nearly vanishes on white. */
+html[data-theme='light'] .landing .section-badge,
+html[data-theme='light'] .landing .cta-badge,
+html[data-theme='light'] .pricing-page .section-badge { color: #4f46c8; }
+html[data-theme='light'] .landing .footer-bottom a { color: #5d6880; }
+html[data-theme='light'] .pricing-page .feature-cross { color: #9aa3b5; }
+html[data-theme='light'] .pricing-page .sub-status-badge.status-1 { color: #047857; }
+html[data-theme='light'] .pricing-page .sub-status-badge.status-3 { color: #b45309; }
+html[data-theme='light'] .settings-plan { color: #4f46c8; border-color: rgba(91, 82, 218, .32); }
+
+/* Template library dialog on the generate page. */
+html[data-theme='light'] .gen2-library-overlay { background: rgba(23, 32, 51, .42); }
+html[data-theme='light'] .gen2-library-dialog { background: #fff; border-color: var(--app-border); box-shadow: 0 24px 60px rgba(31, 41, 55, .22); }
+html[data-theme='light'] .gen2-library-header { border-bottom-color: var(--app-border); }
+html[data-theme='light'] .gen2-library-header h2 { color: var(--app-text); }
+html[data-theme='light'] .gen2-library-header p,
+html[data-theme='light'] .gen2-library-file-info small,
+html[data-theme='light'] .gen2-library-state { color: var(--app-text-muted); }
+html[data-theme='light'] .gen2-library-close { color: #69758c; }
+html[data-theme='light'] .gen2-library-close:hover { color: #263149; background: #edf0f6; }
+html[data-theme='light'] .gen2-library-search { background: #f7f9fc; border-color: var(--app-border-strong); color: #69758c; }
+html[data-theme='light'] .gen2-library-search input { color: var(--app-text); }
+html[data-theme='light'] .gen2-library-item { color: #344056; }
+html[data-theme='light'] .gen2-library-item:hover { color: #263149; background: #f1f0ff; border-color: #c9c4ff; }
+html[data-theme='light'] .gen2-library-file-icon { color: #5b52da; }
+
+/* Landing template tags. */
+html[data-theme='light'] .landing .tpc-tag { color: #4f46c8; background: rgba(108, 99, 255, .12); }
+
+/* Editor side panel: deck settings, layout picker, notes and template cards. */
+html[data-theme='light'] .editor2-page .e2-settings { background: #f8f9fc; }
+html[data-theme='light'] .editor2-page :is(.e2-set-row > span, .e2-set-label) { color: #344056; }
+html[data-theme='light'] .editor2-page .e2-set-row > span svg { color: #7a859b; }
+html[data-theme='light'] .editor2-page .e2-switch:not(.on) { background: #c3cad6; }
+html[data-theme='light'] .editor2-page .e2-seg { background: #e6eaf1; }
+html[data-theme='light'] .editor2-page .e2-seg button { color: #5d6980; }
+html[data-theme='light'] .editor2-page .e2-seg button:hover { color: #263149; }
+html[data-theme='light'] .editor2-page .e2-seg button.active { color: #4038ae; background: #fff; box-shadow: 0 1px 4px rgba(31, 41, 55, .12); }
+html[data-theme='light'] .lp-root { --lp-title: #6c63ff; --lp-body: rgba(47, 58, 78, .3); border-bottom-color: var(--app-border); }
+html[data-theme='light'] .lp-head { color: #344056; }
+html[data-theme='light'] .lp-item { color: #45516a; background: #f8f9fc; border-color: var(--app-border); }
+html[data-theme='light'] .lp-item:hover:not(:disabled) { color: #263149; background: #f1f0ff; }
+html[data-theme='light'] .lp-item.active { color: #4038ae; background: #ecebff; }
+html[data-theme='light'] .lp-thumb-bg { fill: #eef1f6; stroke: rgba(47, 58, 78, .12); }
+html[data-theme='light'] .lp-note { color: #6b768c; }
+html[data-theme='light'] .lp-actions button { color: #344056; background: #f5f6fa; border-color: var(--app-border); }
+html[data-theme='light'] .lp-actions button:hover:not(:disabled) { color: #4038ae; background: #efedff; }
+html[data-theme='light'] .editor2-page .e2-notes-section { border-top-color: var(--app-border); }
+html[data-theme='light'] .editor2-page .e2-notes-label { color: #263149; }
+html[data-theme='light'] .editor2-page :is(.e2-notes-label span, .e2-notes-meta) { color: #6b768c; }
+html[data-theme='light'] .editor2-page .e2-template-upload-btn { color: #344056; background: #f5f6fa; border-color: var(--app-border); }
+html[data-theme='light'] .editor2-page .e2-template-upload-btn:hover { color: #4038ae; background: #efedff; }
+html[data-theme='light'] .editor2-page .e2-template-empty { border-color: var(--app-border-strong); }
+html[data-theme='light'] .editor2-page .e2-tmpl-card { border-color: var(--app-border); background: #fff; }
+html[data-theme='light'] .editor2-page .e2-tmpl-name { color: #344056; background: #f5f6fa; border-top: 1px solid var(--app-border); }
+html[data-theme='light'] .editor2-page .e2-layout-field > span:first-child { color: #536078; }
+
+/* Pricing quota bars: the track was a white tint, invisible on the white card. */
+html[data-theme='light'] .pricing-page .qpi-bar-bg { background: #e3e7ef; }
+html[data-theme='light'] .pricing-page .qpi-caption { color: #6b768c; }
+html[data-theme='light'] .pricing-page :is(.current-sub-card, .quotas-card) { background: #fff; border-color: var(--app-border); }
+
+/* Fields that sit on a dark floating toolbar or popover keep light ink on the light theme too
+   (the generic light rule for inputs above would otherwise make them dark on dark). */
+html[data-theme='light'] :is(.sv-data-actions, .graphic-inspector, .element-canvas-actions, .sv-chart-data-editor) :is(input, select, textarea) { color: #fff; }
+
+/* Template tuner in the editor's side panel. */
+html[data-theme='light'] .theme-tuner { background: #f8f9fc; border-color: var(--app-border); }
+html[data-theme='light'] .tt-head { color: #263149; }
+html[data-theme='light'] .tt-label { color: #5f6b80; }
+html[data-theme='light'] .tt-reset { color: #45516a; border-color: var(--app-border-strong); }
+html[data-theme='light'] .tt-reset:hover:not(:disabled) { color: #263149; border-color: #9aa3b5; }
+html[data-theme='light'] .tt-seg { background: #e6eaf1; }
+html[data-theme='light'] .tt-seg button { color: #5d6980; }
+html[data-theme='light'] .tt-seg button:hover:not(:disabled) { color: #263149; }
+html[data-theme='light'] .tt-seg button.active { color: #fff; background: #6c63ff; }
+html[data-theme='light'] .tt-swatch { border-color: rgba(47, 58, 78, .2); }
+html[data-theme='light'] .tt-dot { border-color: rgba(47, 58, 78, .2); }
+html[data-theme='light'] .tt-dot:hover:not(:disabled) { border-color: #263149; }
+html[data-theme='light'] .tt-fonts button { color: #263149; background: #fff; border-color: var(--app-border); }
+html[data-theme='light'] .tt-fonts button small { color: #6b768c; }
+html[data-theme='light'] .tt-fonts button:hover:not(:disabled) { border-color: #9aa3b5; }
+html[data-theme='light'] .tt-fonts button.active { border-color: #6c63ff; background: #eeedff; }
+html[data-theme='light'] .editor2-page .e2-actions { border-left-color: var(--app-border); }
+html[data-theme='light'] .editor2-page .e2-top-divider { background: var(--app-border-strong); }
+/* Drop-down lists (font, line height, chart type…) open light on the light theme. */
+html[data-theme='light'] select option { background: #fff; color: #172033; }
+html[data-theme='light'] .element-canvas-actions.docked { background: #fff; border-color: var(--app-border); box-shadow: 0 4px 14px rgba(31, 41, 55, .1); }
+html[data-theme='light'] .element-canvas-actions.docked > button,
+html[data-theme='light'] .element-canvas-actions.docked > .ea-anchor > button { color: #45516a; }
+html[data-theme='light'] .element-canvas-actions.docked > button:hover:not(:disabled),
+html[data-theme='light'] .element-canvas-actions.docked > .ea-anchor > button:hover:not(:disabled) { color: #263149; background: #eef0f6; }
+html[data-theme='light'] .element-canvas-actions.docked > button.active,
+html[data-theme='light'] .element-canvas-actions.docked > .ea-anchor > button.active { color: #fff; background: #6c63ff; }
+html[data-theme='light'] .element-canvas-actions.docked > button.danger:hover:not(:disabled) { color: #dc2626; background: #fef2f2; }
+html[data-theme='light'] .element-canvas-actions.docked .ea-sep { background: var(--app-border-strong); }
+/* Pop-overs of the slide's element tools (align, shape format) follow the light theme. */
+html[data-theme='light'] .element-canvas-actions.docked :is(.selection-tools, .graphic-inspector) {
+  background: #fff; color: #263149; border-color: var(--app-border); box-shadow: 0 14px 36px rgba(31, 41, 55, .16);
+}
+html[data-theme='light'] .element-canvas-actions.docked .st-title { color: #6b768c; }
+html[data-theme='light'] .element-canvas-actions.docked .st-row button { color: #344056; background: #f5f6fa; border-color: var(--app-border); }
+html[data-theme='light'] .element-canvas-actions.docked .st-row button:hover:not(:disabled) { color: #4038ae; background: #efedff; border-color: #aaa4ff; }
+html[data-theme='light'] .element-canvas-actions.docked .graphic-inspector :is(.gi-row, .gi-check) { color: #344056; }
+html[data-theme='light'] .element-canvas-actions.docked .graphic-inspector .gi-check { background: #f5f6fa; border-color: var(--app-border); }
+html[data-theme='light'] .element-canvas-actions.docked .graphic-inspector .gi-check:has(input:checked) { color: #fff; background: #6c63ff; border-color: #6c63ff; }
+html[data-theme='light'] .element-canvas-actions.docked .graphic-inspector :is(input, select, textarea) { color: #263149; }

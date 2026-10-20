@@ -61,9 +61,10 @@ def detect_requested_slide_count(text: str) -> Optional[int]:
     # Allow natural modifiers between count and unit, e.g.
     # "10 English lecture slides" or "12 slide bài giảng".
     # Horizontal whitespace is intentional: never join a number from a
-    # previous line with a later "Slide N" label.
+    # previous line with a later "Slide N" label. The hyphen alternative reads
+    # the English compound "an 8-slide presentation".
     direct_matches = re.findall(
-        r"\b(\d{1,3})(?:[ \t]+[\wÀ-ỹ-]+){0,4}[ \t]+"
+        r"\b(\d{1,3})(?:-|(?:[ \t]+[\wÀ-ỹ-]+){0,4}[ \t]+)"
         r"(?:slides?|trang|pages?)\b",
         text.lower(),
         flags=re.UNICODE,
