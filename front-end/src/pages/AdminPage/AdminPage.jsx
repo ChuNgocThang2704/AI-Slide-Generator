@@ -351,6 +351,7 @@ export default function AdminPage() {
       avatarUrl: userForm.avatarUrl.trim() || null,
       status: Number(userForm.status),
       emailVerified: userForm.emailVerified,
+      // Package tiers are managed by subscription/payment flows, not by user administration.
       roles: [userForm.planRole, ...(userForm.isAdmin ? ['ADMIN'] : [])]
     };
     if (userForm.password) payload.password = userForm.password;
@@ -849,12 +850,11 @@ export default function AdminPage() {
                         <label><span>{tr('Số điện thoại')}</span><input name="phoneNumber" value={userForm.phoneNumber} onChange={handleUserField} disabled={userDialog.mode === 'view'} /></label>
                         <label><span>{tr('Ngày sinh')}</span><input type="date" name="dateOfBirth" value={userForm.dateOfBirth} onChange={handleUserField} disabled={userDialog.mode === 'view'} /></label>
                         <label><span>{tr('Trạng thái')}</span><select name="status" value={userForm.status} onChange={handleUserField} disabled={userDialog.mode === 'view'}>{Object.entries(USER_STATUS_META).map(([value, meta]) => <option key={value} value={value}>{tr(meta.label)}</option>)}</select></label>
-                        <label><span>{tr('Cấp bậc người dùng')}</span><select name="planRole" value={userForm.planRole} onChange={handleUserField} disabled={userDialog.mode === 'view'}><option value="USER_FREE">FREE</option><option value="USER_PRO">PRO</option><option value="USER_ULTRA">ULTRA</option></select></label>
                         <label className="admin-check-field"><input type="checkbox" name="emailVerified" checked={userForm.emailVerified} onChange={handleUserField} disabled={userDialog.mode === 'view'} /><span>{tr('Email đã xác thực')}</span></label>
                         <label className="admin-check-field"><input type="checkbox" name="isAdmin" checked={userForm.isAdmin} onChange={handleUserField} disabled={userDialog.mode === 'view' || userDialog.member?.email === user?.email} /><span>{tr('Quyền quản trị viên')}</span></label>
                       </div>
 
-                      {userDialog.member && <div className="admin-user-meta"><span>ID: {userDialog.member.id}</span><span>{tr('Tên đăng nhập')}: {userDialog.member.username || '—'}</span><span>{tr('Gói cước')}: {tr(getPackageMeta(userDialog.member.packageCode).label)}</span><span>{tr('Đăng nhập gần nhất')}: {formatLastLogin(userDialog.member.lastLoginAt, locale, tr)}</span></div>}
+                      {userDialog.member && <div className="admin-user-meta"><span>{tr('Tên đăng nhập')}: {userDialog.member.username || '—'}</span><span>{tr('Gói cước')}: {tr(getPackageMeta(userDialog.member.packageCode).label)}</span><span>{tr('Đăng nhập gần nhất')}: {formatLastLogin(userDialog.member.lastLoginAt, locale, tr)}</span></div>}
 
                       <footer className="admin-modal-footer">
                         <button type="button" className="admin-secondary-btn" onClick={() => setUserDialog(null)} disabled={userSaving}>{tr(userDialog.mode === 'view' ? 'Đóng' : 'Hủy')}</button>
