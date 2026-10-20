@@ -80,9 +80,7 @@ const initialUserFilters = {
   size: 10,
   search: '',
   status: '',
-  role: '',
-  sortBy: 'username',
-  sortDirection: 'asc'
+  role: ''
 };
 
 const paginationOf = (data, fallback) => ({
@@ -804,15 +802,6 @@ export default function AdminPage() {
                     <option value="">{tr('Tất cả vai trò')}</option>
                     <option value="USER">User</option>
                     <option value="ADMIN">Admin</option>
-                  </select>
-                  <select value={`${userFilters.sortBy}:${userFilters.sortDirection}`} onChange={({ target }) => { const [sortBy, sortDirection] = target.value.split(':'); applyUserFilters({ sortBy, sortDirection }); }} aria-label={tr('Sắp xếp')}>
-                    <option value="username:asc">{tr('Tên đăng nhập A–Z')}</option>
-                    <option value="username:desc">{tr('Tên đăng nhập Z–A')}</option>
-                    <option value="email:asc">{tr('Email A–Z')}</option>
-                    <option value="email:desc">{tr('Email Z–A')}</option>
-                    <option value="createdAt:desc">{tr('Mới tạo gần đây')}</option>
-                    <option value="createdAt:asc">{tr('Tạo lâu nhất')}</option>
-                    <option value="lastLoginAt:desc">{tr('Đăng nhập gần đây')}</option>
                   </select>
                   <button type="submit" className="admin-primary-btn"><Search size={14} /> {tr('Áp dụng')}</button>
                   <button type="button" className="admin-secondary-btn" onClick={() => void loadUsersPage(initialUserFilters)}><RotateCcw size={14} /> {tr('Đặt lại')}</button>
