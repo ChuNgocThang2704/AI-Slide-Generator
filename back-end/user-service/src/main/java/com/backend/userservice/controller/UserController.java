@@ -43,6 +43,14 @@ public class UserController {
                 .build();
     }
 
+    @GetMapping("/admin/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    ApiResponse<UserResponse> getUserByAdmin(@PathVariable UUID userId) {
+        return ApiResponse.<UserResponse>builder()
+                .data(userService.getUser(userId.toString()))
+                .build();
+    }
+
     // The JWT subject is the user's id, so authentication.name is that id: an admin, or the user themselves.
     @GetMapping("/{userId}")
     @PreAuthorize("hasRole('ADMIN') or #userId == authentication.name")
