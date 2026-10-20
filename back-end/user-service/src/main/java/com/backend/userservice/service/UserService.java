@@ -2,6 +2,7 @@ package com.backend.userservice.service;
 
 import com.backend.userservice.constant.RoleEnum;
 import com.backend.userservice.constant.Status;
+import com.backend.userservice.dto.request.AdminCreateUserRequest;
 import com.backend.userservice.dto.request.CreateUserRequest;
 import com.backend.userservice.dto.request.EmailRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
@@ -69,6 +70,35 @@ public class UserService {
         UserEntity user = userRepository.findById(UUID.fromString(uuid))
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
         return toUserResponse(user);
+    }
+
+    public UserResponse createUserByAdmin(AdminCreateUserRequest request) {
+        String email = normalizeEmail(request.getEmail());
+        if (userRepository.existsByEmail(email)) {
+            throw new AppException(ErrorCode.USER_EXISTED);
+        }
+
+        UserEntity user = UserEntity.builder()
+                .email(email)
+                .username(generateUsernameFromEmail(email))
+                .password(passwordEncoder.encode(request.getPassword()))
+                .status(request.getStatus() != null ? request.getStatus() : Status.USER_STATUS.ACTIVE)
+                .emailVerified(request.getEmailVerified() == null || request.getEmailVerified())
+                .roles(resolveRoles(request.getRoles()))
+                .build();
+
+        user.setProfile(UserProfileEntity.builder()
+                .fullName(request.getFullName().trim())
+                .dateOfBirth(request.getDateOfBirth())
+                .phoneNumber(trimToNull(request.getPhoneNumber()))
+                .avatarUrl(trimToNull(request.getAvatarUrl()))
+                .build());
+
+        try {
+            return toUserResponse(userRepository.save(user));
+        } catch (DataIntegrityViolationException exception) {
+            throw new AppException(ErrorCode.USER_EXISTED);
+        }
     }
 
     public UserResponse updateUser(UUID userId, UpdateUserRequest request) {
@@ -200,5 +230,44 @@ public class UserService {
 
     public long countUnverifiedEmails() {
         return userRepository.countByEmailVerifiedFalse();
+    }
+
+    private Set<RoleEntity> resolveRoles(List<String> requestedRoles) {
+        List<String> roleNames = requestedRoles == null || requestedRoles.isEmpty()
+                ? List.of(RoleEnum.USER_FREE.name())
+                : requestedRoles.stream().distinct().toList();
+        List<RoleEntity> roles = roleRepository.findAllById(roleNames);
+        if (roles.size() != roleNames.size()) {
+            throw new AppException(ErrorCode.ROLE_NOT_FOUND);
+        }
+        return new HashSet<>(roles);
+    }
+
+    private String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) {
+            throw new AppException(ErrorCode.EMAIL_IS_REQUIRED);
+        }
+        return email.trim().toLowerCase();
+    }
+
+    private String generateUsernameFromEmail(String email) {
+        String base = email.substring(0, email.indexOf('@')).replaceAll("[^a-zA-Z0-9_]", "_");
+        if (base.isBlank()) {
+            base = "user";
+        }
+        String candidate = base;
+        int suffix = 1;
+        while (userRepository.findByUsername(candidate).isPresent()) {
+            candidate = base + "_" + suffix++;
+        }
+        return candidate;
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

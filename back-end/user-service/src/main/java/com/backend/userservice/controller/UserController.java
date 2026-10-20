@@ -1,6 +1,7 @@
 package com.backend.userservice.controller;
 
 import com.backend.userservice.dto.request.CheckTokenRequest;
+import com.backend.userservice.dto.request.AdminCreateUserRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
 import com.backend.userservice.dto.response.ApiResponse;
 import com.backend.userservice.dto.response.AuthenticationResponse;
@@ -31,6 +32,14 @@ public class UserController {
                                          @RequestParam(defaultValue = "10", required = false) int size) {
         return ApiResponse.<UserPagination>builder()
                 .data(userService.getAllUsers(page, size))
+                .build();
+    }
+
+    @PostMapping("/admin")
+    @PreAuthorize("hasRole('ADMIN')")
+    ApiResponse<UserResponse> createUserByAdmin(@RequestBody @Valid AdminCreateUserRequest request) {
+        return ApiResponse.<UserResponse>builder()
+                .data(userService.createUserByAdmin(request))
                 .build();
     }
 
