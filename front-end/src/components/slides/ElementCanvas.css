@@ -151,7 +151,7 @@
 .canvas-element.cropping { border-color:#ec4899; box-shadow:0 0 0 2px rgba(236,72,153,.25); }
 .canvas-element.cropping img { cursor:move; }
 .canvas-element.cropping::after {
-  content:'Kéo ảnh để căn chỉnh';
+  content:var(--crop-hint, 'Kéo ảnh để căn chỉnh');
   position:absolute;
   left:50%;
   bottom:8px;

@@ -7,10 +7,12 @@ import {
 } from 'recharts';
 import { TiptapInlineEditor } from './TiptapEditor';
 import { fitTextToBox } from '../../utils/textFit';
+import { useI18n } from '../../i18n/I18nContext';
 
 const COLORS = ['#14b8a6', '#6366f1', '#f59e0b', '#ec4899', '#22c55e', '#38bdf8', '#f97316', '#a855f7'];
 
 function DraggableActions({ children, className = '' }) {
+  const { tr } = useI18n();
   const toolbarRef = useRef(null);
   const dragRef = useRef(null);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -71,7 +73,7 @@ function DraggableActions({ children, className = '' }) {
       style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
     >
       <button type="button" className="sv-action-drag" onPointerDown={startDrag}
-        onDoubleClick={() => setOffset({ x: 0, y: 0 })} title="Kéo thanh công cụ" aria-label="Kéo thanh công cụ">
+        onDoubleClick={() => setOffset({ x: 0, y: 0 })} title={tr('Kéo thanh công cụ')} aria-label={tr('Kéo thanh công cụ')}>
         <GripVertical size={14} />
       </button>
       {children}
@@ -126,6 +128,7 @@ function removeConflictingInlineStyles(html, patch) {
 }
 
 function TableCellEditor({ value, html, editable, elementKey, onSave, style = {}, onStyleChange, onPointerDown, onPointerEnter, rangeSelected, batchMode, baseFontSize }) {
+  const { tr } = useI18n();
   const justifyContent = {
     top: 'flex-start',
     middle: 'center',
@@ -152,7 +155,7 @@ function TableCellEditor({ value, html, editable, elementKey, onSave, style = {}
       batchMode={batchMode}
       autoFit
       autoFitBaseFontSize={Number(style.fontSize) || baseFontSize}
-      placeholder="Nhập nội dung"
+      placeholder={tr('Nhập nội dung')}
       minFontSize={6}
       onSave={onSave}
     />
@@ -160,6 +163,7 @@ function TableCellEditor({ value, html, editable, elementKey, onSave, style = {}
 }
 
 export function TableVisual({ table, theme, onChange, onInteract }) {
+  const { tr } = useI18n();
   const { headers, rows, headerHtml, cellHtml, headerStyles, cellStyles } = cleanRows(table);
   const tableRef = useRef(null);
   const [columnWidths, setColumnWidths] = useState(
@@ -283,7 +287,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
     const nextHeaderHtml = [...headerHtml];
     const nextCellHtml = cellHtml.map((row) => Array.isArray(row) ? [...row] : []);
     const requiredColumns = startCol + Math.max(...matrix.map((row) => row.length));
-    while (nextHeaders.length < requiredColumns) nextHeaders.push(`Cột ${nextHeaders.length + 1}`);
+    while (nextHeaders.length < requiredColumns) nextHeaders.push(tr('Cột {{number}}', { number: nextHeaders.length + 1 }));
     nextRows.forEach((row) => {
       while (row.length < requiredColumns) row.push('');
     });
@@ -469,7 +473,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
     });
   };
   const addColumn = () => {
-    const nextHeaders = [...headers, `Cột ${headers.length + 1}`];
+    const nextHeaders = [...headers, tr('Cột {{number}}', { number: headers.length + 1 })];
     const nextRows = rows.map((row) => [...row, '']);
     onChange?.({
       ...table, headers: nextHeaders, rows: nextRows, headerHtml: [...headerHtml, ''], cellHtml,
@@ -493,7 +497,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
       columnWidths: [],
     });
   };
-  if (!headers.length) return <div className="sv-empty">Không có dữ liệu bảng</div>;
+  if (!headers.length) return <div className="sv-empty">{tr('Không có dữ liệu bảng')}</div>;
 
   return (
     <div className="sv-table-wrap" style={{ borderColor: theme.surfaceBorder, '--table-font-size': `${tableFontSize}px`,
@@ -508,13 +512,13 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
       {onChange && (
         <DraggableActions>
           <span>{visibleRows.length}/{rows.length}</span>
-          <i className="sv-action-kind"><Rows3 size={12} /><span>Hàng</span></i>
-          <button type="button" onClick={addRow} title="Thêm hàng" aria-label="Thêm hàng"><Plus size={12} /></button>
-          <button type="button" onClick={removeRow} disabled={!rows.length} title="Xóa hàng cuối" aria-label="Xóa hàng cuối"><Minus size={12} /></button>
+          <i className="sv-action-kind"><Rows3 size={12} /><span>{tr('Hàng')}</span></i>
+          <button type="button" onClick={addRow} title={tr('Thêm hàng')} aria-label={tr('Thêm hàng')}><Plus size={12} /></button>
+          <button type="button" onClick={removeRow} disabled={!rows.length} title={tr('Xóa hàng cuối')} aria-label={tr('Xóa hàng cuối')}><Minus size={12} /></button>
           <i className="sv-action-separator" />
-          <i className="sv-action-kind"><Columns3 size={12} /><span>Cột</span></i>
-          <button type="button" onClick={addColumn} title="Thêm cột" aria-label="Thêm cột"><Plus size={12} /></button>
-          <button type="button" onClick={removeColumn} disabled={headers.length <= 1} title="Xóa cột cuối" aria-label="Xóa cột cuối"><Minus size={12} /></button>
+          <i className="sv-action-kind"><Columns3 size={12} /><span>{tr('Cột')}</span></i>
+          <button type="button" onClick={addColumn} title={tr('Thêm cột')} aria-label={tr('Thêm cột')}><Plus size={12} /></button>
+          <button type="button" onClick={removeColumn} disabled={headers.length <= 1} title={tr('Xóa cột cuối')} aria-label={tr('Xóa cột cuối')}><Minus size={12} /></button>
         </DraggableActions>
       )}
       <table ref={tableRef} className="sv-table" style={tableGridStyle}>
@@ -537,11 +541,11 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
                 style={headerStyles[index] || {}} onStyleChange={(patch) => updateHeaderStyle(index, patch)} />
               {onChange && index < headers.length - 1 && (
                 <button type="button" className="sv-column-resizer" onPointerDown={(event) => startColumnResize(event, index)}
-                  title="Kéo để đổi độ rộng cột" aria-label={`Đổi độ rộng cột ${index + 1}`} />
+                  title={tr('Kéo để đổi độ rộng cột')} aria-label={tr('Đổi độ rộng cột {{number}}', { number: index + 1 })} />
               )}
               {onChange && index === 0 && visibleRows.length > 0 && (
                 <button type="button" className="sv-row-resizer" onPointerDown={(event) => startRowResize(event, 0)}
-                  title="Kéo để đổi chiều cao hàng" aria-label="Đổi chiều cao hàng tiêu đề" />
+                  title={tr('Kéo để đổi chiều cao hàng')} aria-label={tr('Đổi chiều cao hàng tiêu đề')} />
               )}
             </th>
           ))}</tr>
@@ -563,7 +567,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
                     onStyleChange={(patch) => updateCellStyle(rowIndex, colIndex, patch)} />
                   {onChange && colIndex === 0 && rowIndex < visibleRows.length - 1 && (
                     <button type="button" className="sv-row-resizer" onPointerDown={(event) => startRowResize(event, rowIndex + 1)}
-                      title="Kéo để đổi chiều cao hàng" aria-label={`Đổi chiều cao hàng ${rowIndex + 1}`} />
+                      title={tr('Kéo để đổi chiều cao hàng')} aria-label={tr('Đổi chiều cao hàng {{number}}', { number: rowIndex + 1 })} />
                   )}
                 </td>
               ))}
@@ -575,7 +579,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
   );
 }
 
-function chartData(chart) {
+function chartData(chart, tr) {
   const labels = chart?.labels || chart?.categories || [];
   // The AI backend emits Chart.js-style `datasets: [{ label, data }]`, not
   // the `series: [{ name, values }]` shape this component edits in — without
@@ -585,18 +589,19 @@ function chartData(chart) {
     ? chart.series
     : Array.isArray(chart?.datasets) && chart.datasets.length
       ? chart.datasets
-      : [{ name: chart?.title || 'Giá trị', values: chart?.values || [] }];
+      : [{ name: chart?.title || tr('Giá trị'), values: chart?.values || [] }];
   const series = rawSeries.map((item, index) => ({
     ...(item && typeof item === 'object' ? item : {}),
-    name: item?.name || item?.label || `Dữ liệu ${index + 1}`,
+    name: item?.name || item?.label || tr('Dữ liệu {{number}}', { number: index + 1 }),
     values: (item?.values || item?.data || []).map((value) => Number(value) || 0),
   }));
   return { labels: labels.map(String), series };
 }
 
 export function ChartVisual({ chart, theme, onChange }) {
+  const { tr } = useI18n();
   const [editingData, setEditingData] = useState(false);
-  const { labels, series } = chartData(chart);
+  const { labels, series } = chartData(chart, tr);
   const rawType = String(chart?.chart_type || chart?.type || 'bar').toLowerCase();
   const type = rawType === 'column' ? 'bar' : rawType === 'donut' ? 'doughnut' : rawType;
   const selectorType = type === 'line_smooth'
@@ -649,7 +654,7 @@ export function ChartVisual({ chart, theme, onChange }) {
     saveChart(labels, nextSeries);
   };
   const addCategory = () => {
-    const nextLabels = [...labels, `Mục ${labels.length + 1}`];
+    const nextLabels = [...labels, tr('Mục {{number}}', { number: labels.length + 1 })];
     const nextSeries = series.map((item) => {
       const next = { ...item, values: [...item.values, 0] };
       if (Array.isArray(next.data)) next.data = [...next.values];
@@ -678,19 +683,19 @@ export function ChartVisual({ chart, theme, onChange }) {
   });
   const toolbar = onChange && (
     <DraggableActions>
-      <select value={selectorType} onChange={(event) => changeChartType(event.target.value)} aria-label="Loại biểu đồ">
-        <option value="bar">Cột</option>
-        <option value="line">Đường</option>
-        <option value="area">Miền</option>
-        <option value="pie">Tròn</option>
+      <select value={selectorType} onChange={(event) => changeChartType(event.target.value)} aria-label={tr('Loại biểu đồ')}>
+        <option value="bar">{tr('Cột')}</option>
+        <option value="line">{tr('Đường')}</option>
+        <option value="area">{tr('Miền')}</option>
+        <option value="pie">{tr('Tròn')}</option>
         <option value="doughnut">Donut</option>
-        <option value="bar_horizontal">Thanh ngang</option>
+        <option value="bar_horizontal">{tr('Thanh ngang')}</option>
         <option value="radar">Radar</option>
       </select>
-      <button type="button" className={`sv-action-text ${editingData ? 'active' : ''}`} onClick={() => setEditingData((value) => !value)} title="Chỉnh dữ liệu" aria-label="Chỉnh dữ liệu"><Pencil size={12} /><span>Dữ liệu</span></button>
+      <button type="button" className={`sv-action-text ${editingData ? 'active' : ''}`} onClick={() => setEditingData((value) => !value)} title={tr('Chỉnh dữ liệu')} aria-label={tr('Chỉnh dữ liệu')}><Pencil size={12} /><span>{tr('Dữ liệu')}</span></button>
       <i className="sv-action-separator" />
-      <button type="button" onClick={addCategory} title="Thêm mục dữ liệu" aria-label="Thêm mục dữ liệu"><Plus size={12} /></button>
-      <button type="button" onClick={removeCategory} disabled={labels.length <= 1} title="Xóa mục cuối" aria-label="Xóa mục cuối"><Minus size={12} /></button>
+      <button type="button" onClick={addCategory} title={tr('Thêm mục dữ liệu')} aria-label={tr('Thêm mục dữ liệu')}><Plus size={12} /></button>
+      <button type="button" onClick={removeCategory} disabled={labels.length <= 1} title={tr('Xóa mục cuối')} aria-label={tr('Xóa mục cuối')}><Minus size={12} /></button>
     </DraggableActions>
   );
   const dataEditor = onChange && editingData && (
@@ -698,7 +703,7 @@ export function ChartVisual({ chart, theme, onChange }) {
       <table>
         <thead>
           <tr>
-            <th>Nhãn</th>
+            <th>{tr('Nhãn')}</th>
             {series.map((item, seriesIndex) => (
               <th key={seriesIndex} contentEditable suppressContentEditableWarning
                 onBlur={(event) => updateSeriesName(seriesIndex, event.currentTarget.innerText.trim())}>{item.name}</th>
@@ -723,7 +728,7 @@ export function ChartVisual({ chart, theme, onChange }) {
     </div>
   );
 
-  if (!labels.length || !allValues.length) return <div className="sv-empty">Không có dữ liệu biểu đồ</div>;
+  if (!labels.length || !allValues.length) return <div className="sv-empty">{tr('Không có dữ liệu biểu đồ')}</div>;
 
   if (type === 'pie' || type === 'donut' || type === 'doughnut') {
     const values = series[0].values.slice(0, labels.length);
@@ -743,7 +748,7 @@ export function ChartVisual({ chart, theme, onChange }) {
           {type === 'doughnut' && (
             <div className="sv-pie-center" style={{ background: theme.bg, color: theme.text }}>
               <strong>{rawTotal}</strong>
-              <span style={{ color: theme.textSub }}>Tổng</span>
+              <span style={{ color: theme.textSub }}>{tr('Tổng')}</span>
             </div>
           )}
         </div>

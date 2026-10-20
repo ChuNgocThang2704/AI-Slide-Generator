@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { useAuthStore, useUIStore } from '../../store';
+import { useI18n } from '../../i18n/I18nContext';
 import '../AuthPage/AuthPage.css';
 import './ForgotPasswordPage.css';
 
@@ -36,6 +37,7 @@ export default function ForgotPasswordPage() {
   const navigate = useNavigate();
   const { setPendingEmail } = useAuthStore();
   const { addToast } = useUIStore();
+  const { tr } = useI18n();
   const currentStepIndex = STEPS.findIndex((item) => item.id === step);
 
   const updateField = (event) => {
@@ -46,18 +48,18 @@ export default function ForgotPasswordPage() {
   const sendResetCode = async () => {
     await authService.forgotPassword(form.email.trim());
     setStep('code');
-    addToast('Mã xác thực đã được gửi tới email của bạn.', 'success');
+    addToast(tr('Mã xác thực đã được gửi tới email của bạn.'), 'success');
   };
 
   const verifyCode = async () => {
     await authService.verifyResetCode(form.email.trim(), form.code.trim());
     setStep('password');
-    addToast('Xác thực mã thành công.', 'success');
+    addToast(tr('Xác thực mã thành công.'), 'success');
   };
 
   const changePassword = async () => {
     if (form.newPassword !== form.confirmPassword) {
-      throw new Error('Mật khẩu xác nhận không khớp.');
+      throw new Error(tr('Mật khẩu xác nhận không khớp.'));
     }
 
     await authService.resetPassword(
@@ -66,7 +68,7 @@ export default function ForgotPasswordPage() {
       form.confirmPassword,
     );
     setPendingEmail(form.email.trim());
-    addToast('Đổi mật khẩu thành công. Bạn có thể đăng nhập ngay.', 'success');
+    addToast(tr('Đổi mật khẩu thành công. Bạn có thể đăng nhập ngay.'), 'success');
     navigate('/login', { replace: true });
   };
 
@@ -82,7 +84,7 @@ export default function ForgotPasswordPage() {
         await changePassword();
       }
     } catch (error) {
-      addToast(error.message || 'Không thể xử lý yêu cầu. Vui lòng thử lại.', 'error');
+      addToast(error.message || tr('Không thể xử lý yêu cầu. Vui lòng thử lại.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -92,9 +94,9 @@ export default function ForgotPasswordPage() {
     setLoading(true);
     try {
       await authService.forgotPassword(form.email.trim());
-      addToast('Mã xác thực mới đã được gửi.', 'success');
+      addToast(tr('Mã xác thực mới đã được gửi.'), 'success');
     } catch (error) {
-      addToast(error.message || 'Không thể gửi lại mã xác thực.', 'error');
+      addToast(error.message || tr('Không thể gửi lại mã xác thực.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -112,17 +114,17 @@ export default function ForgotPasswordPage() {
 
   const header = step === 'email'
     ? {
-        title: 'Quên mật khẩu?',
-        description: 'Nhập email đã đăng ký để nhận mã xác thực.',
+        title: tr('Quên mật khẩu?'),
+        description: tr('Nhập email đã đăng ký để nhận mã xác thực.'),
       }
     : step === 'code'
       ? {
-          title: 'Kiểm tra email',
-          description: `Nhập mã xác thực đã gửi tới ${form.email}.`,
+          title: tr('Kiểm tra email'),
+          description: tr('Nhập mã xác thực đã gửi tới {{email}}.', { email: form.email }),
         }
       : {
-          title: 'Tạo mật khẩu mới',
-          description: 'Mật khẩu mới cần có ít nhất 6 ký tự.',
+          title: tr('Tạo mật khẩu mới'),
+          description: tr('Mật khẩu mới cần có ít nhất 6 ký tự.'),
         };
 
   return (
@@ -141,10 +143,10 @@ export default function ForgotPasswordPage() {
         <section className="forgot-password-panel" aria-labelledby="forgot-password-title">
           <button type="button" className="forgot-back-button" onClick={goBack}>
             <ArrowLeft size={17} />
-            Quay lại
+            {tr('Quay lại')}
           </button>
 
-          <div className="forgot-progress" aria-label="Tiến trình đặt lại mật khẩu">
+          <div className="forgot-progress" aria-label={tr('Tiến trình đặt lại mật khẩu')}>
             {STEPS.map((item, index) => {
               const complete = index < currentStepIndex;
               const active = index === currentStepIndex;
@@ -155,7 +157,7 @@ export default function ForgotPasswordPage() {
                     <span className="forgot-progress-dot">
                       {complete ? <Check size={14} /> : index + 1}
                     </span>
-                    <span>{item.label}</span>
+                    <span>{tr(item.label)}</span>
                   </div>
                 </React.Fragment>
               );
@@ -194,7 +196,7 @@ export default function ForgotPasswordPage() {
 
             {step === 'code' && (
               <div className="form-group">
-                <label className="form-label" htmlFor="forgot-code">Mã xác thực</label>
+                <label className="form-label" htmlFor="forgot-code">{tr('Mã xác thực')}</label>
                 <div className="input-wrap">
                   <KeyRound size={16} className="input-icon" />
                   <input
@@ -202,7 +204,7 @@ export default function ForgotPasswordPage() {
                     name="code"
                     type="text"
                     className="input auth-input forgot-code-input"
-                    placeholder="Nhập mã 8 chữ số"
+                    placeholder={tr('Nhập mã 8 chữ số')}
                     value={form.code}
                     onChange={(event) => {
                       const value = event.target.value.replace(/\D/g, '').slice(0, 8);
@@ -221,7 +223,7 @@ export default function ForgotPasswordPage() {
                   onClick={resendCode}
                   disabled={loading}
                 >
-                  Gửi lại mã
+                  {tr('Gửi lại mã')}
                 </button>
               </div>
             )}
@@ -229,7 +231,7 @@ export default function ForgotPasswordPage() {
             {step === 'password' && (
               <>
                 <div className="form-group">
-                  <label className="form-label" htmlFor="new-password">Mật khẩu mới</label>
+                  <label className="form-label" htmlFor="new-password">{tr('Mật khẩu mới')}</label>
                   <div className="input-wrap">
                     <Lock size={16} className="input-icon" />
                     <input
@@ -237,7 +239,7 @@ export default function ForgotPasswordPage() {
                       name="newPassword"
                       type={showPassword ? 'text' : 'password'}
                       className="input auth-input forgot-password-input"
-                      placeholder="Tối thiểu 6 ký tự"
+                      placeholder={tr('Tối thiểu 6 ký tự')}
                       value={form.newPassword}
                       onChange={updateField}
                       autoComplete="new-password"
@@ -249,7 +251,7 @@ export default function ForgotPasswordPage() {
                       type="button"
                       className="pass-toggle"
                       onClick={() => setShowPassword((visible) => !visible)}
-                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      aria-label={showPassword ? tr('Ẩn mật khẩu') : tr('Hiện mật khẩu')}
                     >
                       {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
@@ -257,7 +259,7 @@ export default function ForgotPasswordPage() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label" htmlFor="confirm-password">Xác nhận mật khẩu</label>
+                  <label className="form-label" htmlFor="confirm-password">{tr('Xác nhận mật khẩu')}</label>
                   <div className="input-wrap">
                     <Lock size={16} className="input-icon" />
                     <input
@@ -265,7 +267,7 @@ export default function ForgotPasswordPage() {
                       name="confirmPassword"
                       type={showPassword ? 'text' : 'password'}
                       className="input auth-input forgot-password-input"
-                      placeholder="Nhập lại mật khẩu mới"
+                      placeholder={tr('Nhập lại mật khẩu mới')}
                       value={form.confirmPassword}
                       onChange={updateField}
                       autoComplete="new-password"
@@ -285,11 +287,11 @@ export default function ForgotPasswordPage() {
               {loading ? (
                 <>
                   <span className="spinner forgot-spinner" />
-                  Đang xử lý...
+                  {tr('Đang xử lý...')}
                 </>
               ) : (
                 <>
-                  {step === 'email' ? 'Gửi mã xác thực' : step === 'code' ? 'Xác thực mã' : 'Đổi mật khẩu'}
+                  {step === 'email' ? tr('Gửi mã xác thực') : step === 'code' ? tr('Xác thực mã') : tr('Đổi mật khẩu')}
                   <ArrowRight size={17} />
                 </>
               )}
@@ -297,7 +299,7 @@ export default function ForgotPasswordPage() {
           </form>
 
           <p className="auth-switch">
-            Đã nhớ mật khẩu? <Link to="/login">Đăng nhập</Link>
+            {tr('Đã nhớ mật khẩu?')} <Link to="/login">{tr('Đăng nhập')}</Link>
           </p>
         </section>
       </div>

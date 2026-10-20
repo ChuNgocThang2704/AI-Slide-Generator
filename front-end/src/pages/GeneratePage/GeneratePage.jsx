@@ -1,14 +1,18 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import { projectService, documentService } from '../../services/documentService';
 import { templateService } from '../../services/templateService';
 import { evaluatePromptQuality } from '../../utils/promptQuality';
-import { codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
+import { buildGeneratedTheme, codeFromBrief, makeThemeCode } from '../../utils/generatedTheme';
 import { explainGenerationError } from '../../utils/generationErrors';
+import { isDarkColor } from '../../utils/templateArt';
+import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
+import { useI18n } from '../../i18n/I18nContext';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
   LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
+  Clock3, Presentation, ArrowUpRight,
 } from 'lucide-react';
 import './GeneratePage.css';
 
@@ -36,6 +40,7 @@ export default function GeneratePage() {
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const location = useLocation();
+  const { tr, locale } = useI18n();
 
   const [loading, setLoading] = useState(false);
   const [file, setFile] = useState(null);
@@ -49,6 +54,8 @@ export default function GeneratePage() {
   const [myTemplates, setMyTemplates] = useState([]);
   const [templateId, setTemplateId] = useState(null);
   const [templateUploading, setTemplateUploading] = useState(false);
+  const [recentProjects, setRecentProjects] = useState([]);
+  const [recentLoading, setRecentLoading] = useState(true);
   const [fastMode, setFastMode] = useState(false);
   const [form, setForm] = useState({
     prompt: '',
@@ -59,6 +66,24 @@ export default function GeneratePage() {
     templateService.getAll()
       .then((items) => { if (!cancelled) setMyTemplates(items.filter((item) => item.sourceType === 'CUSTOM_PPTX')); })
       .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    projectService.getAll(0, 3, '')
+      .then((data) => {
+        if (!cancelled) {
+          const items = Array.isArray(data) ? data : (data?.items || data?.content || []);
+          setRecentProjects(items.slice(0, 3));
+        }
+      })
+      .catch((error) => {
+        console.warn('Cannot load recent presentations:', error);
+      })
+      .finally(() => {
+        if (!cancelled) setRecentLoading(false);
+      });
     return () => { cancelled = true; };
   }, []);
 
@@ -105,7 +130,7 @@ export default function GeneratePage() {
   // Progress states
   const [showProgress, setShowProgress] = useState(false);
   const [progressVal, setProgressVal] = useState(0);
-  const [progressStatus, setProgressStatus] = useState('Đang gửi nội dung để xử lý...');
+  const [progressStatus, setProgressStatus] = useState(() => tr('Đang gửi nội dung để xử lý...'));
   const [currentProjectId, setCurrentProjectId] = useState(null);
   const [pollingIntervalId, setPollingIntervalId] = useState(null);
 
@@ -119,14 +144,15 @@ export default function GeneratePage() {
   }, [pollingIntervalId]);
 
   React.useEffect(() => {
-    if (location.state?.preSelectedFile) {
-      const { id, fileName, fileSize, fileUrl } = location.state.preSelectedFile;
+    const { preSelectedFile, preSelectedTemplateId } = location.state || {};
+    if (preSelectedTemplateId) setTemplateId(preSelectedTemplateId);
+    if (preSelectedFile) {
+      const { id, fileName, fileSize, fileUrl } = preSelectedFile;
       setFile({ name: fileName, size: fileSize });
       setUploadedFileData({ sourceDocId: id, fileName, fileSize, fileUrl });
       addToast(`Đã chọn tài liệu: ${fileName}`, 'success');
-      // Xóa state trong history để tránh lặp lại khi refresh trang
-      window.history.replaceState({}, document.title);
     }
+    if (preSelectedFile || preSelectedTemplateId) window.history.replaceState({}, document.title);
   }, [location.state]);
 
   const handleFileChange = async (e) => {
@@ -216,18 +242,41 @@ export default function GeneratePage() {
     String(doc.fileName || '').toLowerCase().includes(librarySearch.trim().toLowerCase())
   );
 
+  const selectedTemplate = myTemplates.find((template) => template.id === templateId)
+    || BUILT_IN_TEMPLATES.find((template) => template.id === templateId);
+  const autoPreviewTheme = React.useMemo(
+    () => buildGeneratedTheme(makeThemeCode(form.prompt || 'LecGen')).theme,
+    [form.prompt],
+  );
+  const previewBackground = selectedTemplate?.backgroundColor || selectedTemplate?.preview || autoPreviewTheme.bgGrad;
+  const previewAccent = selectedTemplate?.primaryColor || selectedTemplate?.colors?.primary || selectedTemplate?.primary || autoPreviewTheme.primary;
+  const previewIsDark = selectedTemplate?.isLight !== undefined
+    ? !selectedTemplate.isLight
+    : selectedTemplate
+      ? isDarkColor(selectedTemplate.backgroundColor || '#ffffff')
+    : !autoPreviewTheme.isLight;
+  const previewTextColor = selectedTemplate?.textColor || (previewIsDark ? '#f8fafc' : '#172033');
+  const previewTitle = form.prompt.trim() || tr('Tiêu đề bài thuyết trình');
+
+  const formatRecentDate = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(date);
+  };
+
   // Lấy câu thông báo tương ứng với % tiến độ
   const getProgressMessage = (pct, aiStatus) => {
     if (aiStatus === 'failed' || aiStatus === 'error') {
-      return 'Có lỗi xảy ra trong quá trình xử lý.';
+      return tr('Có lỗi xảy ra trong quá trình xử lý.');
     }
     if (aiStatus === 'cancelled') {
-      return 'Tác vụ đã bị hủy.';
+      return tr('Tác vụ đã bị hủy.');
     }
     if (pct >= 100 || aiStatus === 'completed') {
-      return 'Hoàn thành! Đang chuẩn bị mở trình soạn thảo...';
+      return tr('Hoàn thành! Đang chuẩn bị mở trình soạn thảo...');
     }
-    return 'Đang xây dựng nội dung và bố cục slide, vui lòng chờ...';
+    return tr('Đang xây dựng nội dung và bố cục slide, vui lòng chờ...');
   };
 
   // Hủy tác vụ
@@ -271,7 +320,7 @@ export default function GeneratePage() {
     try {
       setLoading(true);
       setProgressVal(0);
-      setProgressStatus('Đang chuẩn bị bài trình chiếu...');
+      setProgressStatus(tr('Đang chuẩn bị bài trình chiếu...'));
       setShowProgress(true);
       const promptText = form.prompt.trim();
       
@@ -299,7 +348,7 @@ export default function GeneratePage() {
       }).catch(() => {});
       setCurrentProjectId(project.id);
       setProgressVal(0);
-      setProgressStatus('Đang bắt đầu tạo slide...');
+      setProgressStatus(tr('Đang bắt đầu tạo slide...'));
       setShowProgress(true);
 
       // Bắt đầu vòng lặp check status mỗi 1.5 giây
@@ -351,23 +400,69 @@ export default function GeneratePage() {
   return (
     <div className="gen2-page page-enter">
       <div className="gen2-bg" />
-      <div className="gen2-container">
-        <div className="gen2-header">
-          <h1 className="gen2-title">
-            <Sparkles size={26} style={{ color: '#a89fff' }} /> Tạo slide với AI
-          </h1>
-          <p className="gen2-desc">Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn</p>
-        </div>
+      <div className="gen2-workspace">
+        <aside className="gen2-context-panel gen2-recent-panel" aria-labelledby="gen-recent-title">
+          <div className="gen2-context-heading">
+            <div className="gen2-context-title-wrap">
+              <Clock3 size={17} />
+              <h2 id="gen-recent-title">{tr('Bài trình chiếu gần đây')}</h2>
+            </div>
+            <Link to="/dashboard" className="gen2-context-link" title={tr('Xem dashboard')} aria-label={tr('Xem dashboard')}>
+              <ArrowUpRight size={16} />
+            </Link>
+          </div>
 
-        <div className="gen2-form-card">
+          {recentLoading ? (
+            <div className="gen2-recent-list" aria-label={tr('Đang tải projects...')}>
+              {[0, 1, 2].map((item) => <div className="gen2-recent-skeleton" key={item} />)}
+            </div>
+          ) : recentProjects.length ? (
+            <div className="gen2-recent-list">
+              {recentProjects.map((project) => (
+                <Link
+                  to={`/editor/${project.id}`}
+                  className="gen2-recent-item"
+                  key={project.id}
+                  title={project.name || project.title}
+                >
+                  <span className="gen2-recent-icon"><Presentation size={16} /></span>
+                  <span className="gen2-recent-copy">
+                    <strong>{project.name || project.title || tr('Bài thuyết trình')}</strong>
+                    <small>{formatRecentDate(project.createdAt) || tr('Vừa tạo')}</small>
+                  </span>
+                  <ChevronRight size={15} className="gen2-recent-arrow" />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="gen2-recent-empty">
+              <Presentation size={20} />
+              <span>{tr('Chưa có bài gần đây')}</span>
+            </div>
+          )}
+
+          <Link to="/dashboard" className="gen2-recent-all">
+            {tr('Xem tất cả bài trình chiếu')} <ChevronRight size={14} />
+          </Link>
+        </aside>
+
+        <main className="gen2-main-column">
+          <div className="gen2-header">
+            <h1 className="gen2-title">
+              <Sparkles size={26} style={{ color: '#a89fff' }} /> {tr('Tạo slide với AI')}
+            </h1>
+            <p className="gen2-desc">{tr('Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn')}</p>
+          </div>
+
+          <div className="gen2-form-card">
           {/* Prompt */}
           <div className="gen2-field">
-            <label className="gen2-label"><PenLine size={15} /> Chủ đề thuyết trình</label>
+            <label className="gen2-label"><PenLine size={15} /> {tr('Chủ đề thuyết trình')}</label>
             <textarea
               id="gen-prompt"
               className="input gen2-textarea"
               rows={4}
-              placeholder="Ví dụ: Giới thiệu về Trí Tuệ Nhân Tạo và ứng dụng trong giáo dục hiện đại..."
+              placeholder={tr('Ví dụ: Giới thiệu về Trí Tuệ Nhân Tạo và ứng dụng trong giáo dục hiện đại...')}
               value={form.prompt}
               onChange={(e) => { setForm({ ...form, prompt: e.target.value }); if (genError) setGenError(null); }}
               disabled={loading || uploading}
@@ -381,12 +476,12 @@ export default function GeneratePage() {
                   {genError.action && (
                     <div className="gen2-error-actions">
                       {genError.action === 'upgrade' && (
-                        <button type="button" className="gen2-error-btn primary" onClick={() => navigate('/pricing')}>Nâng cấp gói</button>
+                        <button type="button" className="gen2-error-btn primary" onClick={() => navigate('/pricing')}>{tr('Nâng cấp gói')}</button>
                       )}
                       {genError.action === 'retry' && (
-                        <button type="button" className="gen2-error-btn primary" onClick={handleCreate} disabled={loading}>Thử lại</button>
+                        <button type="button" className="gen2-error-btn primary" onClick={handleCreate} disabled={loading}>{tr('Thử lại')}</button>
                       )}
-                      <button type="button" className="gen2-error-btn" onClick={() => setGenError(null)}>Đóng</button>
+                      <button type="button" className="gen2-error-btn" onClick={() => setGenError(null)}>{tr('Đóng')}</button>
                     </div>
                   )}
                 </div>
@@ -408,10 +503,10 @@ export default function GeneratePage() {
                   key={suggestion.label}
                   className="chip"
                   type="button"
-                  onClick={() => setForm({ ...form, prompt: suggestion.prompt })}
+                  onClick={() => setForm({ ...form, prompt: tr(suggestion.prompt) })}
                   disabled={loading || uploading}
                 >
-                  {suggestion.label}
+                  {tr(suggestion.label)}
                 </button>
               ))}
             </div>
@@ -420,7 +515,7 @@ export default function GeneratePage() {
           {/* File Upload Zone */}
           <div className="gen2-field">
             <div className="gen2-source-heading">
-              <label className="gen2-label"><FolderOpen size={15} /> Tài liệu nguồn (PDF / DOCX)</label>
+              <label className="gen2-label"><FolderOpen size={15} /> {tr('Tài liệu nguồn (PDF / DOCX)')}</label>
               <button
                 type="button"
                 className="gen2-library-trigger"
@@ -428,7 +523,7 @@ export default function GeneratePage() {
                 disabled={loading || uploading}
               >
                 <Library size={16} />
-                Chọn tài liệu đã tải lên
+                {tr('Chọn tài liệu đã tải lên')}
               </button>
             </div>
             {!file ? (
@@ -442,9 +537,9 @@ export default function GeneratePage() {
                   disabled={loading || uploading}
                 />
                 <label htmlFor="file-upload" className="gen2-upload-label">
-                  <UploadCloud size={32} style={{ color: 'rgba(255,255,255,0.3)', marginBottom: 8 }} />
-                  <span>Kéo thả tệp tin hoặc nhấp vào đây để tải lên</span>
-                  <span className="gen2-upload-hint">Định dạng hỗ trợ: PDF, DOCX (Tối đa 50MB)</span>
+                  <UploadCloud size={32} className="gen2-upload-icon" style={{ marginBottom: 8 }} />
+                  <span>{tr('Kéo thả tệp tin hoặc nhấp vào đây để tải lên')}</span>
+                  <span className="gen2-upload-hint">{tr('Định dạng hỗ trợ: PDF, DOCX (Tối đa 50MB)')}</span>
                 </label>
               </div>
             ) : (
@@ -471,8 +566,19 @@ export default function GeneratePage() {
             <label className="gen2-label"><Palette size={15} /> Template</label>
             <div className="gen2-tpl-row">
               <button type="button" className={`gen2-tpl-chip${templateId ? '' : ' selected'}`} onClick={() => setTemplateId(null)} disabled={loading}>
-                Tự động theo chủ đề
+                {tr('Tự động theo chủ đề')}
               </button>
+              {BUILT_IN_TEMPLATES.find((template) => template.id === templateId) && (
+                <button
+                  type="button"
+                  className="gen2-tpl-chip selected gen2-tpl-selected-built-in"
+                  onClick={() => navigate('/templates')}
+                  title={tr('Chọn template khác')}
+                >
+                  <i style={{ background: selectedTemplate.colors.primary }} />
+                  <span>{selectedTemplate.name}</span>
+                </button>
+              )}
               {myTemplates.map((template) => (
                 <span key={template.id} className={`gen2-tpl-chip${templateId === template.id ? ' selected' : ''}`}>
                   <button type="button" className="gen2-tpl-pick" onClick={() => setTemplateId(template.id)} disabled={loading} title={template.name}>
@@ -486,7 +592,7 @@ export default function GeneratePage() {
               ))}
               <label className={`gen2-tpl-chip gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
                 {templateUploading ? <Loader2 size={13} className="spin" /> : <UploadCloud size={13} />}
-                {templateUploading ? 'Đang phân tích...' : 'Upload template PPTX'}
+                {templateUploading ? tr('Đang phân tích...') : tr('Upload template PPTX')}
                 <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
               </label>
             </div>
@@ -495,8 +601,8 @@ export default function GeneratePage() {
           <label className="gen2-fast">
             <input type="checkbox" checked={fastMode} onChange={(event) => setFastMode(event.target.checked)} disabled={loading} />
             <span>
-              <strong>Tạo nhanh (bản nháp)</strong>
-              <small>Nhanh hơn: AI bỏ bước viết tài liệu nền và bước trau chuốt ghi chú diễn giả, nội dung gọn hơn.</small>
+              <strong>{tr('Tạo nhanh (bản nháp)')}</strong>
+              <small>{tr('Nhanh hơn: AI bỏ bước viết tài liệu nền và bước trau chuốt ghi chú diễn giả, nội dung gọn hơn.')}</small>
             </span>
           </label>
 
@@ -508,15 +614,68 @@ export default function GeneratePage() {
           >
             {loading && !showProgress ? (
               <>
-                <Loader2 size={18} className="spin" /> Đang chuẩn bị bài trình chiếu...
+                <Loader2 size={18} className="spin" /> {tr('Đang chuẩn bị bài trình chiếu...')}
               </>
             ) : (
               <>
-                <Sparkles size={18} /> Tạo slide ngay <ChevronRight size={18} />
+                <Sparkles size={18} /> {tr('Tạo slide ngay')} <ChevronRight size={18} />
               </>
             )}
           </button>
-        </div>
+          </div>
+        </main>
+
+        <aside className="gen2-context-panel gen2-preview-panel" aria-labelledby="gen-preview-title">
+          <div className="gen2-context-heading">
+            <div className="gen2-context-title-wrap">
+              <Palette size={17} />
+              <h2 id="gen-preview-title">{tr('Xem trước')}</h2>
+            </div>
+          </div>
+
+          <div className="gen2-cover-preview-wrap">
+            <div
+              className={`gen2-cover-preview${previewIsDark ? ' is-dark' : ''}`}
+              style={{
+                background: previewBackground,
+                color: previewTextColor,
+                '--preview-accent': previewAccent,
+              }}
+              aria-label={tr('Phác thảo bìa')}
+            >
+              <span className="gen2-cover-brand">LECGEN <i /></span>
+              <h3>{previewTitle}</h3>
+              <span className="gen2-cover-subtitle" />
+              <span className="gen2-cover-rule" />
+            </div>
+            <div className="gen2-cover-caption">
+              <strong>{selectedTemplate?.name || tr('Tự động theo chủ đề')}</strong>
+              <span>{tr('Phác thảo bìa')}</span>
+            </div>
+          </div>
+
+          <p className="gen2-preview-note">{tr('Minh họa màu sắc và tiêu đề; bố cục chi tiết được AI tạo sau.')}</p>
+
+          <div className="gen2-setup-summary">
+            <h3>{tr('Thiết lập hiện tại')}</h3>
+            <div className="gen2-summary-row">
+              <span>{tr('Tài liệu nguồn')}</span>
+              <strong title={uploadedFileData?.fileName || undefined}>
+                {uploadedFileData?.fileName || tr('Chưa chọn')}
+              </strong>
+            </div>
+            <div className="gen2-summary-row">
+              <span>{tr('Template')}</span>
+              <strong title={selectedTemplate?.name || undefined}>
+                {selectedTemplate?.name || tr('Tự động theo chủ đề')}
+              </strong>
+            </div>
+            <div className="gen2-summary-row">
+              <span>{tr('Chế độ tạo')}</span>
+              <strong>{fastMode ? tr('Bản nháp nhanh') : tr('Đầy đủ')}</strong>
+            </div>
+          </div>
+        </aside>
       </div>
 
       {/* Progress Loading Glassmorphism Modal */}
@@ -525,7 +684,7 @@ export default function GeneratePage() {
           <div className="gen2-progress-modal">
             <div className="gen2-progress-header">
               <Sparkles size={32} className="gen2-progress-sparkle spin-slow" />
-              <h3>Đang tạo bài trình chiếu</h3>
+              <h3>{tr('Đang tạo bài trình chiếu')}</h3>
             </div>
             
             <div className="gen2-progress-circle-container">
@@ -549,14 +708,14 @@ export default function GeneratePage() {
                 onClick={handleTrackOnDashboard}
               >
                 <LayoutDashboard size={16} />
-                Theo dõi ở Dashboard
+                {tr('Theo dõi ở Dashboard')}
               </button>
               <button
                 type="button"
                 className="btn gen2-progress-cancel"
                 onClick={handleCancel}
               >
-                Hủy tác vụ
+                {tr('Hủy tác vụ')}
               </button>
             </div>
           </div>
@@ -574,10 +733,10 @@ export default function GeneratePage() {
           <div className="gen2-library-dialog" role="dialog" aria-modal="true" aria-labelledby="library-title">
             <div className="gen2-library-header">
               <div>
-                <h2 id="library-title">Tài liệu đã tải lên</h2>
-                <p>Chọn một tài liệu để sử dụng lại, không cần tải lên lần nữa.</p>
+                <h2 id="library-title">{tr('Tài liệu đã tải lên')}</h2>
+                <p>{tr('Chọn một tài liệu để sử dụng lại, không cần tải lên lần nữa.')}</p>
               </div>
-              <button type="button" className="gen2-library-close" onClick={() => setLibraryOpen(false)} title="Đóng">
+              <button type="button" className="gen2-library-close" onClick={() => setLibraryOpen(false)} title={tr('Đóng')}>
                 <X size={18} />
               </button>
             </div>
@@ -587,14 +746,14 @@ export default function GeneratePage() {
                 autoFocus
                 value={librarySearch}
                 onChange={(event) => setLibrarySearch(event.target.value)}
-                placeholder="Tìm theo tên tài liệu"
+                placeholder={tr('Tìm theo tên tài liệu')}
               />
             </div>
             <div className="gen2-library-list">
               {libraryLoading ? (
-                <div className="gen2-library-state"><Loader2 size={22} className="spin" /> Đang tải tài liệu...</div>
+                <div className="gen2-library-state"><Loader2 size={22} className="spin" /> {tr('Đang tải tài liệu...')}</div>
               ) : visibleLibraryDocuments.length === 0 ? (
-                <div className="gen2-library-state">Không tìm thấy tài liệu phù hợp.</div>
+                <div className="gen2-library-state">{tr('Không tìm thấy tài liệu phù hợp.')}</div>
               ) : (
                 visibleLibraryDocuments.map((doc) => (
                   <button
