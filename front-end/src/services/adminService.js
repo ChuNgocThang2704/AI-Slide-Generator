@@ -20,13 +20,8 @@ const normalizeApiResponse = (response) => {
 export const adminService = {
   // ── USER MANAGEMENT ──
   async getUsers({
-    page = 0,
-    size = 10,
-    search = '',
-    status = '',
-    role = '',
-    sortBy = 'username',
-    sortDirection = 'asc'
+    page = 0, size = 10, search = '', status = '', role = '',
+    sortBy = 'username', sortDirection = 'asc'
   } = {}) {
     const response = await apiClient.get('/users', {
       params: {
