@@ -3,6 +3,7 @@ package com.backend.userservice.service;
 import com.backend.userservice.constant.RoleEnum;
 import com.backend.userservice.constant.Status;
 import com.backend.userservice.dto.request.AdminCreateUserRequest;
+import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.dto.request.CreateUserRequest;
 import com.backend.userservice.dto.request.EmailRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
@@ -93,6 +94,55 @@ public class UserService {
                 .phoneNumber(trimToNull(request.getPhoneNumber()))
                 .avatarUrl(trimToNull(request.getAvatarUrl()))
                 .build());
+
+        try {
+            return toUserResponse(userRepository.save(user));
+        } catch (DataIntegrityViolationException exception) {
+            throw new AppException(ErrorCode.USER_EXISTED);
+        }
+    }
+
+    public UserResponse updateUserByAdmin(UUID userId, AdminUpdateUserRequest request) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+
+        if (request.getEmail() != null) {
+            String email = normalizeEmail(request.getEmail());
+            userRepository.findByEmail(email)
+                    .filter(existing -> !existing.getId().equals(userId))
+                    .ifPresent(existing -> {
+                        throw new AppException(ErrorCode.USER_EXISTED);
+                    });
+            user.setEmail(email);
+        }
+        if (request.getPassword() != null && !request.getPassword().isBlank()) {
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+        }
+        if (request.getStatus() != null) {
+            user.setStatus(request.getStatus());
+        }
+        if (request.getEmailVerified() != null) {
+            user.setEmailVerified(request.getEmailVerified());
+        }
+        if (request.getRoles() != null) {
+            user.setRoles(resolveRoles(request.getRoles()));
+        }
+
+        UserProfileEntity profile = user.getProfile();
+        if (profile == null) {
+            profile = UserProfileEntity.builder().build();
+            user.setProfile(profile);
+        }
+        if (request.getFullName() != null) {
+            profile.setFullName(request.getFullName().trim());
+        }
+        profile.setDateOfBirth(request.getDateOfBirth());
+        if (request.getPhoneNumber() != null) {
+            profile.setPhoneNumber(trimToNull(request.getPhoneNumber()));
+        }
+        if (request.getAvatarUrl() != null) {
+            profile.setAvatarUrl(trimToNull(request.getAvatarUrl()));
+        }
 
         try {
             return toUserResponse(userRepository.save(user));

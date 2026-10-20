@@ -2,6 +2,7 @@ package com.backend.userservice.controller;
 
 import com.backend.userservice.dto.request.CheckTokenRequest;
 import com.backend.userservice.dto.request.AdminCreateUserRequest;
+import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
 import com.backend.userservice.dto.response.ApiResponse;
 import com.backend.userservice.dto.response.AuthenticationResponse;
@@ -48,6 +49,16 @@ public class UserController {
     ApiResponse<UserResponse> getUserByAdmin(@PathVariable UUID userId) {
         return ApiResponse.<UserResponse>builder()
                 .data(userService.getUser(userId.toString()))
+                .build();
+    }
+
+    @PutMapping("/admin/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    ApiResponse<UserResponse> updateUserByAdmin(
+            @PathVariable UUID userId,
+            @RequestBody @Valid AdminUpdateUserRequest request) {
+        return ApiResponse.<UserResponse>builder()
+                .data(userService.updateUserByAdmin(userId, request))
                 .build();
     }
 
