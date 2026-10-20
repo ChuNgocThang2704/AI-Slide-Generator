@@ -50,6 +50,21 @@ export const adminService = {
     return { ...usersPage, content: enrichedUsers };
   },
 
+  async getUser(userId) {
+    const response = await apiClient.get(`/users/admin/${userId}`);
+    return normalizeApiResponse(response.data);
+  },
+
+  async createUser(payload) {
+    const response = await apiClient.post('/users/admin', payload);
+    return normalizeApiResponse(response.data);
+  },
+
+  async updateUser(userId, payload) {
+    const response = await apiClient.put(`/users/admin/${userId}`, payload);
+    return normalizeApiResponse(response.data);
+  },
+
   async deleteUser(userId) {
     const response = await apiClient.delete(`/users/${userId}`);
     return normalizeApiResponse(response.data);
