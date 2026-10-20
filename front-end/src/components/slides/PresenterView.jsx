@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock, ExternalLink, Pause, Play, RotateCcw, X } from 'lucide-react';
 import ElementCanvas from './ElementCanvas';
 import { isCustomTemplateId } from '../../services/templateService';
+import { useI18n } from '../../i18n/I18nContext';
 import './PresenterView.css';
 
 // ElementCanvas always renders at a fixed 960x540 CSS px and relies on its parent to scale it
@@ -55,6 +56,7 @@ export default function PresenterView({
   slides, activeIdx, revealStage, revealEnabled, revealTotal, theme,
   audienceOpen, onNext, onPrev, onOpenAudience, onExit,
 }) {
+  const { tr } = useI18n();
   const [elapsed, setElapsed] = useState(0);
   const [running, setRunning] = useState(true);
 
@@ -72,43 +74,43 @@ export default function PresenterView({
   return (
     <div className="pvw" onClick={(event) => event.stopPropagation()}>
       <header className="pvw-top">
-        <strong>Chế độ diễn giả</strong>
+        <strong>{tr('Chế độ diễn giả')}</strong>
         <span className="pvw-count">Slide {activeIdx + 1} / {slides.length}</span>
         <div className="pvw-clock">
           <Clock size={15} />
           <span>{formatElapsed(elapsed)}</span>
-          <button type="button" onClick={() => setRunning((r) => !r)} title={running ? 'Tạm dừng' : 'Tiếp tục'}>
+          <button type="button" onClick={() => setRunning((r) => !r)} title={tr(running ? 'Tạm dừng' : 'Tiếp tục')}>
             {running ? <Pause size={13} /> : <Play size={13} />}
           </button>
-          <button type="button" onClick={() => { setElapsed(0); setRunning(true); }} title="Đặt lại đồng hồ"><RotateCcw size={13} /></button>
+          <button type="button" onClick={() => { setElapsed(0); setRunning(true); }} title={tr('Đặt lại đồng hồ')}><RotateCcw size={13} /></button>
         </div>
         <button type="button" className="pvw-audience" onClick={onOpenAudience}>
-          <ExternalLink size={14} /> {audienceOpen ? 'Đã kết nối màn hình khán giả' : 'Mở màn hình khán giả'}
+          <ExternalLink size={14} /> {tr(audienceOpen ? 'Đã kết nối màn hình khán giả' : 'Mở màn hình khán giả')}
         </button>
-        <button type="button" className="pvw-exit" onClick={onExit} title="Thoát (Esc)"><X size={16} /> Kết thúc</button>
+        <button type="button" className="pvw-exit" onClick={onExit} title={tr('Thoát (Esc)')}><X size={16} /> {tr('Kết thúc')}</button>
       </header>
 
       <div className="pvw-body">
         <section className="pvw-main">
-          <span className="pvw-label">Đang hiển thị</span>
+          <span className="pvw-label">{tr('Đang hiển thị')}</span>
           <FittedSlide slide={slide} theme={theme} index={activeIdx} revealStage={revealEnabled ? revealStage : null} />
           <div className="pvw-nav">
-            <button type="button" onClick={onPrev} disabled={atStart}><ChevronLeft size={18} /> Lùi</button>
-            {revealEnabled && revealTotal > 0 && <span className="pvw-step">Ý {Math.min(revealStage, revealTotal)}/{revealTotal}</span>}
-            <button type="button" className="primary" onClick={onNext} disabled={atEnd}>Tiếp <ChevronRight size={18} /></button>
+            <button type="button" onClick={onPrev} disabled={atStart}><ChevronLeft size={18} /> {tr('Lùi')}</button>
+            {revealEnabled && revealTotal > 0 && <span className="pvw-step">{tr('Ý')} {Math.min(revealStage, revealTotal)}/{revealTotal}</span>}
+            <button type="button" className="primary" onClick={onNext} disabled={atEnd}>{tr('Tiếp')} <ChevronRight size={18} /></button>
           </div>
         </section>
 
         <aside className="pvw-side">
           <div className="pvw-next">
-            <span className="pvw-label">Slide tiếp theo</span>
+            <span className="pvw-label">{tr('Slide tiếp theo')}</span>
             {next
               ? <FittedSlide slide={next} theme={theme} index={activeIdx + 1} />
-              : <div className="pvw-end">Đây là slide cuối cùng</div>}
+              : <div className="pvw-end">{tr('Đây là slide cuối cùng')}</div>}
           </div>
           <div className="pvw-notes">
-            <span className="pvw-label">Ghi chú diễn giả</span>
-            <div className="pvw-notes-body">{slide?.notes?.trim() || 'Slide này chưa có ghi chú. Bạn thêm ghi chú ở thẻ "Thông tin" khi soạn slide.'}</div>
+            <span className="pvw-label">{tr('Ghi chú diễn giả')}</span>
+            <div className="pvw-notes-body">{slide?.notes?.trim() || tr('Slide này chưa có ghi chú. Bạn thêm ghi chú ở thẻ "Thông tin" khi soạn slide.')}</div>
           </div>
         </aside>
       </div>

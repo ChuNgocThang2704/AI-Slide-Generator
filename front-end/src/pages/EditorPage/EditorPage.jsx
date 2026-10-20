@@ -17,126 +17,23 @@ import { captureSlides, exportSnapshotsToPdf } from '../../services/visualExport
 import { formatSlideDeck, formatSlidePage, toSlidePageUpdate } from '../../utils/slideMapping';
 import { reflowSlideTemplate } from '../../utils/slideElements';
 import { suggestVariant } from '../../utils/templateLayouts';
+import { TEMPLATES } from '../../utils/templateCatalog';
 import LayoutPicker from '../../components/slides/LayoutPicker';
 import ThemeTuner from '../../components/slides/ThemeTuner';
 import { hasOwnOrnaments, themeOrnaments } from '../../utils/themeOrnaments';
 import { artToElements, isBackdrop } from '../../utils/templateArt';
 import { applyCustomTemplateResult, prepareTemplateContent, restoreBuiltInTemplate } from '../../utils/templateSwitching';
 import { recommendTemplateForDeck } from '../../utils/dynamicTemplate';
+import { useI18n } from '../../i18n/I18nContext';
 import { buildGeneratedTheme, codeFromBrief, isGeneratedTheme, makeThemeCode, parseThemeCode, subjectOf } from '../../utils/generatedTheme';
 import {
-  ChevronLeft, ChevronRight, Download, ArrowLeft,
+  ChevronLeft, ChevronRight, Download, House,
   LayoutTemplate, Check, Loader2, Maximize2, Minimize2,
   Info, Palette, Save, Sparkles, X, FileText, Play, Presentation, Cloud, CloudOff,
   Undo2, Redo2, Copy, Trash2, GripVertical, Plus, ZoomIn, ZoomOut, UploadCloud,
   ImagePlus, Scissors, Type, BarChart3, ChevronDown, MonitorPlay, Hash, AlertCircle
 } from 'lucide-react';
 import './EditorPage.css';
-
-// Template definitions (tạm thời hardcoded)
-const TEMPLATES = [
-  {
-    id: 'auto-topic',
-    name: 'Tự động theo chủ đề',
-    colors: { primary: '#a78bfa' },
-    preview: 'linear-gradient(135deg,#071a3d 0%,#4338ca 48%,#db2777 100%)',
-    isLight: false,
-    isDynamic: true,
-  },
-  {
-    id: 'gen-topic',
-    name: 'Template theo prompt',
-    colors: { primary: '#ff6584' },
-    preview: 'linear-gradient(135deg,#ff6584 0%,#f9b34a 35%,#3ddc97 65%,#6c63ff 100%)',
-    isLight: false,
-    isGenerative: true,
-  },
-  { 
-    id: 'soft-blue', 
-    name: 'Soft Blue', 
-    colors: { primary: '#0f4c81' }, 
-    preview: '#ffffff', 
-    isLight: true,
-    isDefault: true 
-  },
-  { 
-    id: 'royal-purple', 
-    name: 'Royal Purple', 
-    colors: { primary: '#9948FF' }, 
-    preview: 'linear-gradient(135deg,#0b0518,#1a0f30)', 
-    isLight: false 
-  },
-  { 
-    id: 'clean-white', 
-    name: 'Clean White', 
-    colors: { primary: '#4f46e5' }, 
-    preview: '#ffffff', 
-    isLight: true
-  },
-  { 
-    id: 'modern-dark', 
-    name: 'Modern Dark', 
-    colors: { primary: '#6c63ff' }, 
-    preview: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)', 
-    isLight: false 
-  },
-  { 
-    id: 'playful-yellow', 
-    name: 'Playful Yellow', 
-    colors: { primary: '#f59e0b' }, 
-    preview: 'linear-gradient(135deg,#fffbeb,#fef9e7)', 
-    isLight: true 
-  },
-  { 
-    id: 'gradient-border', 
-    name: 'Gradient Border', 
-    colors: { primary: '#6c63ff' }, 
-    preview: '#f8fafc', 
-    isLight: true 
-  },
-  { 
-    id: 'blue-planet', 
-    name: 'Blue Planet', 
-    colors: { primary: '#00f2fe' }, 
-    preview: 'linear-gradient(145deg,#02001a,#04022a,#0b0754)', 
-    isLight: false 
-  },
-  { 
-    id: 'nature-green', 
-    name: 'Nature Green', 
-    colors: { primary: '#27ae60' }, 
-    preview: 'linear-gradient(135deg,#0a2318,#0f3426)', 
-    isLight: false 
-  },
-  { 
-    id: 'tech-purple', 
-    name: 'Tech Purple', 
-    colors: { primary: '#e056fd' }, 
-    preview: 'linear-gradient(135deg,#0a0015,#160026)', 
-    isLight: false 
-  },
-  {
-    id: 'ocean-teal',
-    name: 'Ocean Teal',
-    colors: { primary: '#14b8a6' },
-    preview: 'linear-gradient(135deg,#ecfeff,#ccfbf1)',
-    isLight: true,
-  },
-  {
-    id: 'editorial-paper',
-    name: 'Editorial Paper',
-    colors: { primary: '#c2410c' },
-    preview: 'linear-gradient(135deg,#f9f2e6,#efe4d0)',
-    isLight: true,
-  },
-  {
-    id: 'midnight-gold',
-    name: 'Midnight Gold',
-    colors: { primary: '#f5c542' },
-    preview: 'linear-gradient(135deg,#0a0e19,#1c2542)',
-    isLight: false,
-  },
-];
 
 const DEFAULT_LEFT_PANEL_WIDTH = 180;
 const DEFAULT_RIGHT_PANEL_WIDTH = 390;
@@ -230,6 +127,7 @@ function toCustomTemplateOption(template) {
 }
 
 function TemplateCard({ template, selected, disabled, deleting, onSelect, onDelete }) {
+  const { tr } = useI18n();
   const deletable = template.isCustom || template.isSaved;
   return (
     <div className={`e2-tmpl-card ${selected ? 'selected' : ''} ${deletable ? 'has-delete' : ''} ${disabled ? 'disabled' : ''}`}>
@@ -248,12 +146,12 @@ function TemplateCard({ template, selected, disabled, deleting, onSelect, onDele
           <span className="e2-tmpl-th-bar" style={{ background: template.colors.primary }} />
         </span>
         <span className="e2-tmpl-name" title={template.name}>{template.name}</span>
-        {template.isDynamic && <span className="e2-tmpl-custom-tag">Linh hoạt</span>}
-        {template.isGenerative && <span className="e2-tmpl-custom-tag">Sinh mới</span>}
-        {template.isGenerated && <span className="e2-tmpl-custom-tag">Của bài này</span>}
-        {template.isSaved && <span className="e2-tmpl-custom-tag">Đã lưu</span>}
+        {template.isDynamic && <span className="e2-tmpl-custom-tag">{tr('Linh hoạt')}</span>}
+        {template.isGenerative && <span className="e2-tmpl-custom-tag">{tr('Sinh mới')}</span>}
+        {template.isGenerated && <span className="e2-tmpl-custom-tag">{tr('Của bài này')}</span>}
+        {template.isSaved && <span className="e2-tmpl-custom-tag">{tr('Đã lưu')}</span>}
         {template.isCustom && <span className="e2-tmpl-custom-tag">PowerPoint</span>}
-        {template.isDefault && <span className="e2-tmpl-default-tag">Mặc định</span>}
+        {template.isDefault && <span className="e2-tmpl-default-tag">{tr('Mặc định')}</span>}
       </button>
       {deletable && (
         <button
@@ -261,8 +159,8 @@ function TemplateCard({ template, selected, disabled, deleting, onSelect, onDele
           className="e2-tmpl-delete"
           onClick={() => onDelete(template)}
           disabled={disabled}
-          title={`Xóa template ${template.name}`}
-          aria-label={`Xóa template ${template.name}`}
+          title={`${tr('Xóa template')} ${template.name}`}
+          aria-label={`${tr('Xóa template')} ${template.name}`}
         >
           {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
         </button>
@@ -276,6 +174,7 @@ export default function EditorPage() {
   const navigate = useNavigate();
   const { projects, setProjects, updateProject } = useProjectStore();
   const { addToast } = useUIStore();
+  const { tr } = useI18n();
 
   // ── State ──
   const [activeIdx, setActiveIdx] = useState(0);
@@ -1724,8 +1623,14 @@ export default function EditorPage() {
       {/* ── TOPBAR ── */}
       <div className="editor2-topbar">
         <div className="e2-top-left">
-          <button className="btn btn-ghost btn-sm" onClick={handleBackDashboard}>
-            <ArrowLeft size={15} /> Dashboard
+          <button
+            type="button"
+            className="e2-home-button"
+            onClick={handleBackDashboard}
+            aria-label={tr('Trang chủ')}
+            title={tr('Trang chủ')}
+          >
+            <House size={18} />
           </button>
           <div className="e2-breadcrumb">
             {editingTitle ? (
@@ -1752,7 +1657,7 @@ export default function EditorPage() {
               <button
                 type="button"
                 className="e2-pres-title"
-                title="Đổi tên bài trình chiếu"
+                title={tr('Đổi tên bài trình chiếu')}
                 onClick={() => {
                   titleSaveCancelledRef.current = false;
                   setTitleDraft(title);
@@ -1766,30 +1671,30 @@ export default function EditorPage() {
         </div>
         <div className="e2-top-right">
           <div className="e2-history-actions" data-history-version={historyVersion}>
-            <button className="e2-icon-action" onClick={handleUndo} disabled={!undoStackRef.current.length} title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác">
+            <button className="e2-icon-action" onClick={handleUndo} disabled={!undoStackRef.current.length} title={tr('Hoàn tác (Ctrl+Z)')} aria-label={tr('Hoàn tác')}>
               <Undo2 size={16} />
             </button>
-            <button className="e2-icon-action" onClick={handleRedo} disabled={!redoStackRef.current.length} title="Làm lại (Ctrl+Shift+Z)" aria-label="Làm lại">
+            <button className="e2-icon-action" onClick={handleRedo} disabled={!redoStackRef.current.length} title={tr('Làm lại (Ctrl+Shift+Z)')} aria-label={tr('Làm lại')}>
               <Redo2 size={16} />
             </button>
           </div>
-          <div className={`e2-save-state ${saveState}`} title={saveState === 'error' ? 'Không thể tự động lưu' : 'Trạng thái lưu'}>
-            {saveState === 'saving' && <><Loader2 size={13} className="spin"/> Đang lưu</>}
-            {saveState === 'pending' && <><Cloud size={13}/> Chưa lưu</>}
-            {saveState === 'saved' && <><Cloud size={13}/> Đã lưu</>}
-            {saveState === 'error' && <><CloudOff size={13}/> Lưu lỗi</>}
+          <div className={`e2-save-state ${saveState}`} title={tr(saveState === 'error' ? 'Không thể tự động lưu' : 'Trạng thái lưu')}>
+            {saveState === 'saving' && <><Loader2 size={13} className="spin"/> {tr('Đang lưu')}</>}
+            {saveState === 'pending' && <><Cloud size={13}/> {tr('Chưa lưu')}</>}
+            {saveState === 'saved' && <><Cloud size={13}/> {tr('Đã lưu')}</>}
+            {saveState === 'error' && <><CloudOff size={13}/> {tr('Lưu lỗi')}</>}
           </div>
           <button className="btn btn-ghost btn-sm" onClick={() => setFullscreen(!fullscreen)}>
-            {fullscreen ? <><Minimize2 size={14}/> Thu nhỏ editor</> : <><Maximize2 size={14}/> Mở rộng editor</>}
+            {fullscreen ? <><Minimize2 size={14}/> {tr('Thu nhỏ editor')}</> : <><Maximize2 size={14}/> {tr('Mở rộng editor')}</>}
           </button>
           <button className="btn btn-ghost btn-sm" onClick={() => startPresentation()} disabled={!slides.length}>
-            <Play size={14}/> Trình chiếu
+            <Play size={14}/> {tr('Trình chiếu')}
           </button>
-          <button className="btn btn-ghost btn-sm" onClick={startPresenterView} disabled={!slides.length} title="Mở cửa sổ ghi chú, slide kế tiếp và đồng hồ cho người thuyết trình">
-            <MonitorPlay size={14}/> Chế độ diễn giả
+          <button className="btn btn-ghost btn-sm" onClick={startPresenterView} disabled={!slides.length} title={tr('Mở cửa sổ ghi chú, slide kế tiếp và đồng hồ cho người thuyết trình')}>
+            <MonitorPlay size={14}/> {tr('Chế độ diễn giả')}
           </button>
           <button className="btn btn-ghost btn-sm" onClick={handleSave} disabled={saving || slides.length === 0 || !hasUnsavedChanges}>
-            {saving ? <><Loader2 size={14} className="spin"/> Đang lưu...</> : <><Save size={14}/> Lưu thay đổi</>}
+            {saving ? <><Loader2 size={14} className="spin"/> {tr('Đang lưu...')}</> : <><Save size={14}/> {tr('Lưu thay đổi')}</>}
           </button>
           <button 
             id="export-pptx-btn" 
@@ -1798,22 +1703,22 @@ export default function EditorPage() {
             disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}
             style={{ background: '#27ae60', border: '1px solid #219653', color: 'white', height: 32 }}
           >
-            {exporting ? <><Loader2 size={14} className="spin"/> Đang xuất...</> : <><Download size={14}/> Xuất PPTX</>}
+            {exporting ? <><Loader2 size={14} className="spin"/> {tr('Đang xuất...')}</> : <><Download size={14}/> {tr('Xuất PPTX')}</>}
           </button>
           {showPptxMenu && (
             <div className="e2-export-menu">
               <button type="button" onClick={handleExportEditablePPTX}>
-                <strong>Chỉnh sửa được</strong>
-                <span>Chữ, ảnh, bảng, biểu đồ và hình khối là object; biểu tượng là ảnh</span>
+                <strong>{tr('Chỉnh sửa được')}</strong>
+                <span>{tr('Chữ, ảnh, bảng, biểu đồ và hình khối là object; biểu tượng là ảnh')}</span>
               </button>
               <button type="button" onClick={handleExportPPTX}>
-                <strong>Giữ nguyên giao diện</strong>
-                <span>Giống editor nhất, mỗi slide là ảnh</span>
+                <strong>{tr('Giữ nguyên giao diện')}</strong>
+                <span>{tr('Giống editor nhất, mỗi slide là ảnh')}</span>
               </button>
             </div>
           )}
           <button className="btn btn-ghost btn-sm" onClick={handleExportPDF} disabled={exporting || loadingSlides || loadedProjectIdRef.current !== id || slides.length === 0}>
-            <FileText size={14}/> Xuất PDF
+            <FileText size={14}/> {tr('Xuất PDF')}
           </button>
         </div>
       </div>
@@ -1823,6 +1728,7 @@ export default function EditorPage() {
         style={{
           left: leftPanelWidth + 6,
           right: rightPanelWidth + (rightTab ? 6 : 0),
+          '--formatbar-empty-label': `"${tr('Chọn văn bản trên slide để định dạng')}"`,
         }}
       >
         <div id="editor-format-toolbar-host" />
@@ -1838,26 +1744,26 @@ export default function EditorPage() {
                 <span>Slides</span>
                 <span className="thumbs-header-count">{slides.length}</span>
               </div>
-              <button type="button" className="thumbs-add" onClick={() => addSlide()} title="Thêm slide mới" aria-label="Thêm slide">
+              <button type="button" className="thumbs-add" onClick={() => addSlide()} title={tr('Thêm slide mới')} aria-label={tr('Thêm slide')}>
                 <Plus size={15} strokeWidth={2.4} />
-                <span>Thêm</span>
+                <span>{tr('Thêm')}</span>
               </button>
             </div>
             <button
               type="button"
               className="thumbs-theme"
               onClick={() => handleTabClick('templates')}
-              title={`Template: ${activeTemplate?.name || (isCustomTemplateId(templateId) ? 'Từ file PPTX' : templateId)} — bấm để đổi`}
+              title={tr('Template: {{name}} - bấm để đổi', { name: activeTemplate?.name || (isCustomTemplateId(templateId) ? tr('Từ file PPTX') : templateId) })}
             >
               <i style={{ background: activeTemplate?.colors?.primary || '#888' }} />
-              <span>{activeTemplate?.name || (isCustomTemplateId(templateId) ? 'Từ file PPTX' : templateId)}</span>
+              <span>{activeTemplate?.name || (isCustomTemplateId(templateId) ? tr('Từ file PPTX') : templateId)}</span>
             </button>
           </div>
           <div
             className="thumbs-scroll"
             ref={thumbsRef}
             tabIndex={0}
-            aria-label="Danh sách slide"
+            aria-label={tr('Danh sách slide')}
             onKeyDown={(event) => {
               if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'a') return;
               event.preventDefault();
@@ -1891,9 +1797,9 @@ export default function EditorPage() {
                 <div className="thumb2-preview">
                   <UnifiedSlideView slide={sl} theme={templateId} scale={Math.max(0.1, (leftPanelWidth - 42) / 960)} />
                   <div className="thumb2-actions">
-                    <button type="button" title="Kéo để đổi thứ tự" aria-label="Kéo để đổi thứ tự"><GripVertical size={12} /></button>
-                    <button type="button" title="Nhân bản slide" aria-label="Nhân bản slide" onClick={(event) => { event.stopPropagation(); duplicateSlide(i); }}><Copy size={12} /></button>
-                    <button type="button" title="Xóa slide" aria-label="Xóa slide" onClick={(event) => { event.stopPropagation(); deleteSlide(i); }}><Trash2 size={12} /></button>
+                    <button type="button" title={tr('Kéo để đổi thứ tự')} aria-label={tr('Kéo để đổi thứ tự')}><GripVertical size={12} /></button>
+                    <button type="button" title={tr('Nhân bản slide')} aria-label={tr('Nhân bản slide')} onClick={(event) => { event.stopPropagation(); duplicateSlide(i); }}><Copy size={12} /></button>
+                    <button type="button" title={tr('Xóa slide')} aria-label={tr('Xóa slide')} onClick={(event) => { event.stopPropagation(); deleteSlide(i); }}><Trash2 size={12} /></button>
                   </div>
                 </div>
               </div>
@@ -1904,7 +1810,7 @@ export default function EditorPage() {
         <div
           className={`e2-resizer ${resizingPanel === 'left' ? 'active' : ''}`}
           role="separator"
-          aria-label="Thay đổi chiều rộng danh sách slide"
+          aria-label={tr('Thay đổi chiều rộng danh sách slide')}
           aria-orientation="vertical"
           onPointerDown={(event) => startPanelResize('left', event)}
           onDoubleClick={() => setLeftPanelWidth(DEFAULT_LEFT_PANEL_WIDTH)}
@@ -1922,48 +1828,24 @@ export default function EditorPage() {
                 <div style={{ width: 960, height: 540, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
                   <div ref={slideRef} style={{ width: 960, height: 540 }}>
                   {loadingSlides ? (
-                    <div style={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)',
-                      color: '#999',
-                      fontSize: '18px',
-                      fontWeight: 'bold',
-                      flexDirection: 'column',
-                      gap: '15px'
-                    }}>
-                      <div className="spinner" style={{ width: '40px', height: '40px', borderWidth: '3px' }} />
-                      <span style={{ fontSize: '14px', color: '#888', fontWeight: '500' }}>Đang tải nội dung slide...</span>
+                    <div className="e2-slide-state e2-slide-state-loading">
+                      <div className="spinner" />
+                      <span className="e2-slide-state-message">{tr('Đang tải nội dung slide...')}</span>
                     </div>
                   ) : slides.length === 0 ? (
-                    <div style={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)',
-                      color: '#999',
-                      fontSize: '18px',
-                      fontWeight: 'bold',
-                      flexDirection: 'column',
-                      gap: '10px'
-                    }}>
+                    <div className="e2-slide-state e2-slide-state-empty">
                       {generationProgress.active ? (
                         <div className="e2-generation-wait">
                           <Loader2 size={34} className="spin"/>
-                          <strong>Đang tạo bài trình chiếu</strong>
+                          <strong>{tr('Đang tạo bài trình chiếu')}</strong>
                           <div className="e2-generation-track"><span style={{ width: `${generationProgress.value}%` }}/></div>
                           <span>{generationProgress.value}%</span>
                           <small>{generationProgress.status}</small>
                         </div>
                       ) : (
                         <>
-                          <span>Chưa có slides</span>
-                          <span style={{ fontSize: '14px', color: '#666' }}>Slides sẽ hiển thị khi hoàn tất tạo</span>
+                          <span>{tr('Chưa có slide')}</span>
+                          <span className="e2-slide-state-subtext">{tr('Slide sẽ hiển thị khi hoàn tất tạo')}</span>
                         </>
                       )}
                     </div>
@@ -1988,9 +1870,9 @@ export default function EditorPage() {
               <div className="e2-slide-info">
                 <span className="e2-slide-counter">{activeIdx + 1} / {slides.length || 0}</span>
                 <div className="e2-zoom-controls">
-                  <button type="button" onClick={() => setZoomPercent((value) => Math.max(50, value - 10))} disabled={zoomPercent <= 50} title="Thu nhỏ" aria-label="Thu nhỏ"><ZoomOut size={14} /></button>
-                  <button type="button" className="e2-zoom-value" onClick={() => setZoomPercent(100)} title="Vừa màn hình">{zoomPercent}%</button>
-                  <button type="button" onClick={() => setZoomPercent((value) => Math.min(150, value + 10))} disabled={zoomPercent >= 150} title="Phóng to" aria-label="Phóng to"><ZoomIn size={14} /></button>
+                  <button type="button" onClick={() => setZoomPercent((value) => Math.max(50, value - 10))} disabled={zoomPercent <= 50} title={tr('Thu nhỏ')} aria-label={tr('Thu nhỏ')}><ZoomOut size={14} /></button>
+                  <button type="button" className="e2-zoom-value" onClick={() => setZoomPercent(100)} title={tr('Vừa màn hình')}>{zoomPercent}%</button>
+                  <button type="button" onClick={() => setZoomPercent((value) => Math.min(150, value + 10))} disabled={zoomPercent >= 150} title={tr('Phóng to')} aria-label={tr('Phóng to')}><ZoomIn size={14} /></button>
                 </div>
               </div>
             </div>
@@ -2012,7 +1894,7 @@ export default function EditorPage() {
           <div
             className={`e2-resizer ${resizingPanel === 'right' ? 'active' : ''}`}
             role="separator"
-            aria-label="Thay đổi chiều rộng bảng công cụ"
+            aria-label={tr('Thay đổi chiều rộng bảng công cụ')}
             aria-orientation="vertical"
             onPointerDown={(event) => startPanelResize('right', event)}
             onDoubleClick={() => setRightPanelWidth(DEFAULT_RIGHT_PANEL_WIDTH)}
@@ -2029,8 +1911,8 @@ export default function EditorPage() {
               <div className="e2-panel-header">
                 <h3>
                   {rightTab === 'ai' && 'AI Assistant'}
-                  {rightTab === 'templates' && 'Template giao diện'}
-                  {rightTab === 'info' && 'Thông tin slide'}
+                  {rightTab === 'templates' && tr('Template giao diện')}
+                  {rightTab === 'info' && tr('Thông tin slide')}
                 </h3>
                 <button className="e2-panel-close-btn" onClick={() => setRightTab(null)}>
                   <X size={16} />
@@ -2043,8 +1925,8 @@ export default function EditorPage() {
                     <div className="e2-ai-chat-header">
                       <div className="e2-ai-avatar"><Sparkles size={18} /></div>
                       <div className="e2-ai-greeting">
-                        <h4>Trợ lý chỉnh sửa AI</h4>
-                        <p>Mô tả điều bạn muốn đổi: nội dung, hình ảnh, bảng biểu, hoặc thêm/xóa slide.</p>
+                        <h4>{tr('Trợ lý chỉnh sửa AI')}</h4>
+                        <p>{tr('Mô tả điều bạn muốn đổi: nội dung, hình ảnh, bảng biểu, hoặc thêm/xóa slide.')}</p>
                       </div>
                     </div>
 
@@ -2057,23 +1939,23 @@ export default function EditorPage() {
                         </div>
                         <span className="e2-ai-progress-text">{revisionProgress}%</span>
                         <button className="btn btn-ghost btn-xs text-error mt-2" onClick={handleCancelRevision}>
-                          Hủy tác vụ
+                          {tr('Hủy tác vụ')}
                         </button>
                       </div>
                     ) : (
                       <>
                         <div className="e2-ai-suggestions">
                           <button className="e2-suggest-btn" onClick={() => setRevisionPrompt('Thêm một ảnh minh họa phù hợp, bám sát nội dung và phong cách của slide này.')}>
-                            <ImagePlus size={15} /> Thêm ảnh minh họa
+                            <ImagePlus size={15} /> {tr('Thêm ảnh minh họa')}
                           </button>
                           <button className="e2-suggest-btn" onClick={() => setRevisionPrompt('Rút gọn nội dung slide này, giữ nguyên các thông tin quan trọng và diễn đạt súc tích, dễ thuyết trình.')}>
-                            <Scissors size={15} /> Rút gọn nội dung
+                            <Scissors size={15} /> {tr('Rút gọn nội dung')}
                           </button>
                           <button className="e2-suggest-btn" onClick={() => setRevisionPrompt('Cải thiện tiêu đề slide này để rõ trọng tâm và thu hút hơn, không làm thay đổi ý nghĩa chính.')}>
-                            <Type size={15} /> Cải thiện tiêu đề
+                            <Type size={15} /> {tr('Cải thiện tiêu đề')}
                           </button>
                           <button className="e2-suggest-btn" onClick={() => setRevisionPrompt('Trình bày nội dung slide này trực quan hơn bằng bảng hoặc biểu đồ phù hợp, giữ nguyên dữ liệu và thông điệp chính.')}>
-                            <BarChart3 size={15} /> Trình bày trực quan
+                            <BarChart3 size={15} /> {tr('Trình bày trực quan')}
                           </button>
                         </div>
 
@@ -2084,8 +1966,8 @@ export default function EditorPage() {
                               <strong>{revisionError.title}</strong>
                               <span>{revisionError.detail}</span>
                               <div className="e2-ai-error-actions">
-                                {revisionError.action === 'upgrade' && <button type="button" className="primary" onClick={() => navigate('/pricing')}>Nâng cấp gói</button>}
-                                <button type="button" onClick={() => setRevisionError(null)}>Đóng</button>
+                                {revisionError.action === 'upgrade' && <button type="button" className="primary" onClick={() => navigate('/pricing')}>{tr('Nâng cấp gói')}</button>}
+                                <button type="button" onClick={() => setRevisionError(null)}>{tr('Đóng')}</button>
                               </div>
                             </div>
                           </div>
@@ -2093,7 +1975,7 @@ export default function EditorPage() {
                         <div className="e2-ai-input-area">
                           <textarea
                             className="e2-ai-textarea"
-                            placeholder="Nhập yêu cầu của bạn (ví dụ: 'Đổi tiêu đề thành...', 'Thêm slide mới...')"
+                            placeholder={tr("Nhập yêu cầu của bạn (ví dụ: 'Đổi tiêu đề thành...', 'Thêm slide mới...')")}
                             value={revisionPrompt}
                             onChange={(e) => { setRevisionPrompt(e.target.value); if (revisionError) setRevisionError(null); }}
                             onKeyDown={(e) => {
@@ -2104,7 +1986,7 @@ export default function EditorPage() {
                             }}
                           />
                           <div className="e2-ai-input-footer">
-                            <span className="e2-ai-input-tip">Áp dụng cho <strong>slide {activeIdx + 1}</strong> · Enter để gửi</span>
+                            <span className="e2-ai-input-tip">{tr('Áp dụng cho')} <strong>slide {activeIdx + 1}</strong> · {tr('Enter để gửi')}</span>
                             <button className="e2-ai-send-btn" onClick={() => handleAIRevise()} disabled={!revisionPrompt.trim()}>
                               <ChevronRight size={16} />
                             </button>
@@ -2117,7 +1999,7 @@ export default function EditorPage() {
 
                 {rightTab === 'templates' && (
                   <div className="e2-template-panel">
-                    <div className="e2-template-tabs" role="tablist" aria-label="Nguồn template">
+                    <div className="e2-template-tabs" role="tablist" aria-label={tr('Nguồn template')}>
                       <button
                         type="button"
                         role="tab"
@@ -2125,7 +2007,7 @@ export default function EditorPage() {
                         className={templateMode === 'default' ? 'active' : ''}
                         onClick={() => setTemplateMode('default')}
                       >
-                        Mặc định
+                        {tr('Mặc định')}
                       </button>
                       <button
                         type="button"
@@ -2134,37 +2016,37 @@ export default function EditorPage() {
                         className={templateMode === 'custom' ? 'active' : ''}
                         onClick={() => setTemplateMode('custom')}
                       >
-                        Tùy chỉnh
+                        {tr('Tùy chỉnh')}
                       </button>
                     </div>
 
                     <div className="e2-settings">
                       <div className="e2-set-row">
-                        <span><Hash size={15} /> Số trang</span>
+                        <span><Hash size={15} /> {tr('Số trang')}</span>
                         <button
                           type="button"
                           role="switch"
                           aria-checked={pageNumbersOn}
-                          aria-label="Số trang"
+                          aria-label={tr('Số trang')}
                           className={`e2-switch${pageNumbersOn ? ' on' : ''}`}
                           onClick={togglePageNumbers}
-                          title="Thêm hoặc bỏ số trang ở mọi slide"
+                          title={tr('Thêm hoặc bỏ số trang ở mọi slide')}
                         />
                       </div>
                       <div className="e2-set-row">
-                        <span><Sparkles size={15} /> Hiện từng ý khi trình chiếu</span>
+                        <span><Sparkles size={15} /> {tr('Hiện từng ý khi trình chiếu')}</span>
                         <button
                           type="button"
                           role="switch"
                           aria-checked={deckMaster.revealBullets}
-                          aria-label="Hiện từng ý khi trình chiếu"
+                          aria-label={tr('Hiện từng ý khi trình chiếu')}
                           className={`e2-switch${deckMaster.revealBullets ? ' on' : ''}`}
                           onClick={() => updateDeckMaster({ revealBullets: !deckMaster.revealBullets })}
                         />
                       </div>
                       <div className="e2-set-block">
-                        <span className="e2-set-label">Chuyển trang</span>
-                        <div className="e2-seg" role="radiogroup" aria-label="Hiệu ứng chuyển trang">
+                        <span className="e2-set-label">{tr('Chuyển trang')}</span>
+                        <div className="e2-seg" role="radiogroup" aria-label={tr('Hiệu ứng chuyển trang')}>
                           {[['none', 'Không'], ['fade', 'Mờ'], ['push', 'Trượt'], ['zoom', 'Phóng']].map(([value, label]) => (
                             <button
                               key={value}
@@ -2174,7 +2056,7 @@ export default function EditorPage() {
                               className={deckMaster.transition === value ? 'active' : ''}
                               onClick={() => updateDeckMaster({ transition: value })}
                             >
-                              {label}
+                              {tr(label)}
                             </button>
                           ))}
                         </div>
@@ -2185,7 +2067,7 @@ export default function EditorPage() {
                       <>
                         {ornamentsAdopted && isGeneratedTheme(templateId) && (
                           <button type="button" className="e2-save-theme-btn" style={{ marginTop: 0, marginBottom: 12 }} onClick={restoreOrnaments}>
-                            Khôi phục trang trí của template
+                            {tr('Khôi phục trang trí của template')}
                           </button>
                         )}
                         <div className="e2-template-grid">
@@ -2202,7 +2084,7 @@ export default function EditorPage() {
                         {generatedOption && (
                           <>
                             <button type="button" className="e2-save-theme-btn e2-tune-toggle" onClick={() => setTunerOpen((open) => !open)} aria-expanded={tunerOpen}>
-                              {tunerOpen ? 'Ẩn tuỳ chỉnh' : 'Tuỳ chỉnh màu, chữ, trang trí…'}
+                              {tr(tunerOpen ? 'Ẩn tuỳ chỉnh' : 'Tuỳ chỉnh màu, chữ, trang trí…')}
                             </button>
                             {tunerOpen && (
                               <ThemeTuner
@@ -2217,12 +2099,12 @@ export default function EditorPage() {
                         )}
                         {generatedOption && !savedThemes.some((item) => item.description === templateId) && (
                           <button type="button" className="e2-save-theme-btn" onClick={saveCurrentTheme}>
-                            <Save size={14} /> Lưu template này vào thư viện
+                            <Save size={14} /> {tr('Lưu template này vào thư viện')}
                           </button>
                         )}
                         {savedThemes.length > 0 && (
                           <>
-                            <p className="e2-panel-hint">Template đã lưu của bạn</p>
+                            <p className="e2-panel-hint">{tr('Template đã lưu của bạn')}</p>
                             <div className="e2-template-grid">
                               {savedThemes.map((saved) => savedThemeOption(saved)).map((tmpl) => (
                                 <TemplateCard
@@ -2241,10 +2123,10 @@ export default function EditorPage() {
                     ) : (
                       <>
                         <div className="e2-template-custom-head">
-                          <p className="e2-panel-hint">Template PowerPoint của bạn</p>
+                          <p className="e2-panel-hint">{tr('Template PowerPoint của bạn')}</p>
                           <label className={`e2-template-upload-btn ${(templateUploading || applyingTemplate) ? 'disabled' : ''}`}>
                             {templateUploading ? <Loader2 size={15} className="spin" /> : <UploadCloud size={15} />}
-                            {templateUploading ? 'Đang xử lý...' : 'Upload'}
+                            {templateUploading ? tr('Đang xử lý...') : tr('Upload')}
                             <input
                               type="file"
                               accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -2272,11 +2154,11 @@ export default function EditorPage() {
                         ) : (
                           <div className="e2-template-empty">
                             <div className="e2-template-empty-icon"><Presentation size={30} /></div>
-                            <h4>Chưa có template tùy chỉnh</h4>
-                            <p>Upload file PPTX hoặc POTX để áp dụng thiết kế cho bài trình chiếu.</p>
+                            <h4>{tr('Chưa có template tùy chỉnh')}</h4>
+                            <p>{tr('Upload file PPTX hoặc POTX để áp dụng thiết kế cho bài trình chiếu.')}</p>
                             <label className={`e2-template-upload-primary ${templateUploading ? 'disabled' : ''}`}>
                               {templateUploading ? <Loader2 size={16} className="spin" /> : <UploadCloud size={16} />}
-                              {templateUploading ? 'Đang phân tích...' : 'Upload template'}
+                              {templateUploading ? tr('Đang phân tích...') : tr('Upload template')}
                               <input
                                 type="file"
                                 accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -2294,18 +2176,18 @@ export default function EditorPage() {
 
                 {rightTab === 'info' && (
                   <div className="e2-info-panel">
-                    <InfoRow label="Slide hiện tại" value={`${activeIdx + 1} / ${slides.length}`} />
+                    <InfoRow label={tr('Slide hiện tại')} value={`${activeIdx + 1} / ${slides.length}`} />
                     <label className="e2-layout-field">
-                      <span>Loại nội dung</span>
+                      <span>{tr('Loại nội dung')}</span>
                       <span className="e2-select-wrap">
                       <select
                         value={activeSlide?.type || 'content'}
-                        title="Đổi loại nội dung sẽ dựng lại khung của slide này"
+                        title={tr('Đổi loại nội dung sẽ dựng lại khung của slide này')}
                         onChange={(event) => requestSlideTypeChange(event.target.value)}
                       >
                         {SLIDE_LAYOUTS
                           .filter((layout) => layout.value !== 'twoColumn' || activeSlide?.type === 'twoColumn')
-                          .map((layout) => <option key={layout.value} value={layout.value}>{layout.label}</option>)}
+                          .map((layout) => <option key={layout.value} value={layout.value}>{tr(layout.label)}</option>)}
                       </select>
                       <ChevronDown size={14} />
                       </span>
@@ -2318,27 +2200,27 @@ export default function EditorPage() {
                       onAutoMix={autoMixLayouts}
                       onResetAll={resetAllLayouts}
                     />
-                    <InfoRow label="Template" value={activeTemplate?.name || (isCustomTemplateId(templateId) ? 'Từ file PPTX' : templateId)} />
-                    <InfoRow label="Tiêu đề" value={activeSlide?.title || '—'} stacked />
+                    <InfoRow label="Template" value={activeTemplate?.name || (isCustomTemplateId(templateId) ? tr('Từ file PPTX') : templateId)} />
+                    <InfoRow label={tr('Tiêu đề')} value={activeSlide?.title || '—'} stacked />
                     {activeSlide?.pedagogicalRole && (
                       <InfoRow
-                        label="Vai trò bài giảng"
-                        value={PEDAGOGICAL_ROLE_LABELS[activeSlide.pedagogicalRole] || activeSlide.pedagogicalRole}
+                        label={tr('Vai trò bài giảng')}
+                        value={tr(PEDAGOGICAL_ROLE_LABELS[activeSlide.pedagogicalRole] || activeSlide.pedagogicalRole)}
                       />
                     )}
                     {activeSlide?.sourcePages?.length > 0 && (
-                      <InfoRow label="Trang nguồn" value={activeSlide.sourcePages.join(', ')} />
+                      <InfoRow label={tr('Trang nguồn')} value={activeSlide.sourcePages.join(', ')} />
                     )}
                     
                     <div className="e2-notes-section">
                       <label className="e2-notes-label" htmlFor="speaker-notes">
-                        Ghi chú diễn giả
-                        <span>Lời thuyết trình</span>
+                        {tr('Ghi chú diễn giả')}
+                        <span>{tr('Lời thuyết trình')}</span>
                       </label>
                       <textarea
                         id="speaker-notes"
                         className="e2-notes-textarea"
-                        placeholder="Nhập ghi chú hoặc lời thoại cho slide này..."
+                        placeholder={tr('Nhập ghi chú hoặc lời thoại cho slide này...')}
                         value={activeSlide?.notes || ''}
                         onChange={(e) => {
                           const updated = { ...activeSlide, notes: e.target.value };
@@ -2346,8 +2228,8 @@ export default function EditorPage() {
                         }}
                       />
                       <div className="e2-notes-meta">
-                        <span>{activeSlide?.notes?.trim().split(/\s+/).filter(Boolean).length || 0} từ</span>
-                        <span>{activeSlide?.notes?.length || 0} ký tự</span>
+                        <span>{activeSlide?.notes?.trim().split(/\s+/).filter(Boolean).length || 0} {tr('từ')}</span>
+                        <span>{activeSlide?.notes?.length || 0} {tr('ký tự')}</span>
                       </div>
                     </div>
                   </div>
@@ -2367,7 +2249,7 @@ export default function EditorPage() {
             </button>
             <button className={`e2-vtab-btn ${rightTab === 'info' ? 'active' : ''}`} onClick={() => handleTabClick('info')}>
               <Info size={18} />
-              <span>Thông tin</span>
+              <span>{tr('Thông tin')}</span>
             </button>
           </div>
         </div>
@@ -2422,15 +2304,15 @@ export default function EditorPage() {
           </div>
           )}
           {!presenterMode && <div className="e2-presentation-controls" onClick={(event) => event.stopPropagation()}>
-            <button onClick={presentPrev} disabled={activeIdx === 0 && revealStage === 0} title="Lùi (ý trước / slide trước)">
+            <button onClick={presentPrev} disabled={activeIdx === 0 && revealStage === 0} title={tr('Lùi (ý trước / slide trước)')}>
               <ChevronLeft size={20}/>
             </button>
             <span><Presentation size={16}/> {activeIdx + 1} / {slides.length}</span>
-            <button onClick={presentNext} disabled={activeIdx === slides.length - 1 && (!deckMaster.revealBullets || revealStage >= countRevealStages(activeSlide))} title="Tiếp (ý kế / slide sau)">
+            <button onClick={presentNext} disabled={activeIdx === slides.length - 1 && (!deckMaster.revealBullets || revealStage >= countRevealStages(activeSlide))} title={tr('Tiếp (ý kế / slide sau)')}>
               <ChevronRight size={20}/>
             </button>
           </div>}
-          {!presenterMode && <button className="e2-presentation-exit" onClick={(event) => { event.stopPropagation(); stopPresentation(); }} title="Thoát trình chiếu">
+          {!presenterMode && <button className="e2-presentation-exit" onClick={(event) => { event.stopPropagation(); stopPresentation(); }} title={tr('Thoát trình chiếu')}>
             <X size={20}/>
           </button>}
         </div>

@@ -5,8 +5,11 @@ import { authService } from './services/authService';
 import { subscriptionService } from './services/subscriptionService';
 
 import Navbar from './components/layout/Navbar';
+import AppSidebar from './components/layout/AppSidebar';
 import ToastContainer from './components/common/Toast';
 import DialogHost from './components/common/DialogHost';
+import InterfaceSwitchers from './components/common/InterfaceSwitchers';
+import { useI18n } from './i18n/I18nContext';
 
 import LandingPage from './pages/LandingPage/LandingPage';
 import AuthPage from './pages/AuthPage/AuthPage';
@@ -18,6 +21,7 @@ import EditorPage from './pages/EditorPage/EditorPage';
 import PresentPage from './pages/PresentPage/PresentPage';
 import PricingPage from './pages/PricingPage/PricingPage';
 import DocumentsPage from './pages/DocumentsPage/DocumentsPage';
+import TemplatesPage from './pages/TemplatesPage/TemplatesPage';
 import ScriptPage from './pages/ScriptPage/ScriptPage';
 import AdminPage from './pages/AdminPage/AdminPage';
 import SettingsPage from './pages/SettingsPage/SettingsPage';
@@ -36,11 +40,23 @@ function PublicOnlyRoute({ children }) {
   return !isAuthenticated ? children : <Navigate to="/dashboard" replace />;
 }
 
-function Layout({ children, hideNav }) {
+function Layout({ children, hideNav, hideSwitchers = false, sidebar = false }) {
+  const { isAuthenticated } = useAuthStore();
+  const showSidebar = sidebar === true || (sidebar === 'authenticated' && isAuthenticated);
+
   return (
     <>
-      {!hideNav && <Navbar />}
-      {children}
+      {showSidebar ? (
+        <div className="app-shell">
+          <AppSidebar />
+          <div className="app-shell-content">{children}</div>
+        </div>
+      ) : (
+        <>
+          {hideNav ? (!hideSwitchers && <InterfaceSwitchers floating />) : <Navbar />}
+          {children}
+        </>
+      )}
       <ToastContainer />
       <DialogHost />
     </>
@@ -106,6 +122,7 @@ function GoogleCallback() {
   const navigate = useNavigate();
   const { login } = useAuthStore();
   const { addToast } = useUIStore();
+  const { tr } = useI18n();
   const [error, setError] = React.useState(null);
   const hasRun = React.useRef(false);
 
@@ -117,8 +134,8 @@ function GoogleCallback() {
     
     if (!code) {
       console.warn('GoogleCallback: No code parameter found in URL');
-      setError('Không tìm thấy mã xác thực Google');
-      addToast('Mã xác thực Google không hợp lệ', 'error');
+      setError(tr('Không tìm thấy mã xác thực Google'));
+      addToast(tr('Mã xác thực Google không hợp lệ'), 'error');
       navigate('/login', { replace: true });
       return;
     }
@@ -137,14 +154,14 @@ function GoogleCallback() {
         console.log('GoogleCallback: Backend exchange successful, result:', result);
         
         login(result.user, result.token, result.refreshToken);
-        addToast('Đăng nhập bằng Google thành công! 👋', 'success');
+        addToast(tr('Đăng nhập bằng Google thành công!'), 'success');
         
         console.log('GoogleCallback: Navigating to /dashboard');
         navigate('/dashboard', { replace: true });
       } catch (err) {
         console.error('GoogleCallback: Login process failed. Error detail:', err);
-        setError(err.message || 'Đăng nhập Google thất bại');
-        addToast(err.message || 'Đăng nhập Google thất bại', 'error');
+        setError(err.message || tr('Đăng nhập Google thất bại'));
+        addToast(err.message || tr('Đăng nhập Google thất bại'), 'error');
         navigate('/login', { replace: true });
       }
     };
@@ -165,14 +182,14 @@ function GoogleCallback() {
     }}>
       {error ? (
         <div style={{ textAlign: 'center' }}>
-          <h2 style={{ color: '#ff6584', marginBottom: 16 }}>Đăng nhập thất bại</h2>
+          <h2 style={{ color: '#ff6584', marginBottom: 16 }}>{tr('Đăng nhập thất bại')}</h2>
           <p>{error}</p>
         </div>
       ) : (
         <>
           <div className="spinner" style={{ marginBottom: 20, width: 50, height: 50, borderWidth: 4 }}></div>
-          <h2>Đang xử lý đăng nhập Google...</h2>
-          <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 8 }}>Vui lòng đợi trong giây lát</p>
+          <h2>{tr('Đang xử lý đăng nhập Google...')}</h2>
+          <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 8 }}>{tr('Vui lòng đợi trong giây lát')}</p>
         </>
       )}
     </div>
@@ -190,7 +207,7 @@ export default function App() {
           <Route path="/__layout-lab" element={<React.Suspense fallback={null}><LayoutLab /></React.Suspense>} />
         )}
         <Route path="/" element={<Layout><LandingPage /></Layout>} />
-        <Route path="/pricing" element={<Layout><PricingPage /></Layout>} />
+        <Route path="/pricing" element={<Layout sidebar="authenticated"><PricingPage /></Layout>} />
         <Route path="/success" element={<PrivateRoute><Layout><PaymentResultPage /></Layout></PrivateRoute>} />
         <Route path="/cancel" element={<PrivateRoute><Layout><PaymentResultPage cancelled /></Layout></PrivateRoute>} />
 
@@ -220,17 +237,17 @@ export default function App() {
         {/* Private */}
         <Route path="/dashboard" element={
           <PrivateRoute>
-            <Layout><DashboardPage /></Layout>
+            <Layout sidebar><DashboardPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/generate" element={
           <PrivateRoute>
-            <Layout><GeneratePage /></Layout>
+            <Layout sidebar><GeneratePage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/editor/:id" element={
           <PrivateRoute>
-            <Layout><EditorPage /></Layout>
+            <Layout hideNav hideSwitchers><EditorPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/present/:id" element={
@@ -238,22 +255,27 @@ export default function App() {
         } />
         <Route path="/script" element={
           <PrivateRoute>
-            <Layout><ScriptPage /></Layout>
+            <Layout sidebar><ScriptPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/documents" element={
           <PrivateRoute>
-            <Layout><DocumentsPage /></Layout>
+            <Layout sidebar><DocumentsPage /></Layout>
+          </PrivateRoute>
+        } />
+        <Route path="/templates" element={
+          <PrivateRoute>
+            <Layout sidebar><TemplatesPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/settings" element={
           <PrivateRoute>
-            <Layout><SettingsPage /></Layout>
+            <Layout sidebar><SettingsPage /></Layout>
           </PrivateRoute>
         } />
         <Route path="/admin" element={
           <PrivateRoute>
-            <Layout><AdminPage /></Layout>
+            <Layout sidebar><AdminPage /></Layout>
           </PrivateRoute>
         } />
 

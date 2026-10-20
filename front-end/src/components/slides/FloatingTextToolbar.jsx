@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useI18n } from '../../i18n/I18nContext';
 import './FloatingTextToolbar.css';
 
 // ── Icon Components ──────────────────────────────────────────────────────────
@@ -117,6 +118,7 @@ export default function FloatingTextToolbar({
   onBoxStyleChange,
   batchMode = false,
 }) {
+  const { tr } = useI18n();
   const colorRef = useRef(null);
   const [sizeMenuOpen, setSizeMenuOpen] = useState(false);
   // Only the font-size text input needs a local buffer, for the keystrokes
@@ -273,19 +275,19 @@ export default function FloatingTextToolbar({
         onChange={(e) => handleFontFamily(e.target.value)}
       >
         {FONT_OPTIONS.map((f) => (
-          <option key={f.value} value={f.value}>{f.label}</option>
+          <option key={f.value} value={f.value}>{tr(f.label)}</option>
         ))}
       </select>
 
       {/* ── Font Size ── */}
       <div className="ft-size-control">
-        <button className="ft-size-step" onClick={() => stepFontSize(-1)} title="Giảm cỡ chữ">−</button>
+        <button className="ft-size-step" onClick={() => stepFontSize(-1)} title={tr('Giảm cỡ chữ')}>−</button>
         <input
           type="text"
           inputMode="numeric"
           className="ft-size-input"
           value={fontSize}
-          aria-label="Cỡ chữ"
+          aria-label={tr('Cỡ chữ')}
           onFocus={(e) => {
             e.target.select();
             setSizeMenuOpen(true);
@@ -311,9 +313,9 @@ export default function FloatingTextToolbar({
             }
           }}
         />
-        <button className="ft-size-step" onClick={() => stepFontSize(1)} title="Tăng cỡ chữ">+</button>
+        <button className="ft-size-step" onClick={() => stepFontSize(1)} title={tr('Tăng cỡ chữ')}>+</button>
         {sizeMenuOpen && (
-          <div className="ft-size-menu" role="listbox" aria-label="Danh sách cỡ chữ">
+          <div className="ft-size-menu" role="listbox" aria-label={tr('Danh sách cỡ chữ')}>
             {FONT_SIZE_OPTIONS.map((size) => (
               <button
                 key={size}
@@ -339,21 +341,21 @@ export default function FloatingTextToolbar({
       <button
         className={`ft-btn ${isBold ? 'active' : ''}`}
         onClick={toggleBold}
-        title="In đậm (Ctrl+B)"
+        title={tr('In đậm (Ctrl+B)')}
       ><IconBold /></button>
 
       {/* ── Italic ── */}
       <button
         className={`ft-btn ${isItalic ? 'active' : ''}`}
         onClick={toggleItalic}
-        title="In nghiêng (Ctrl+I)"
+        title={tr('In nghiêng (Ctrl+I)')}
       ><IconItalic /></button>
 
       {/* ── Underline ── */}
       <button
         className={`ft-btn ${isUnderline ? 'active' : ''}`}
         onClick={toggleUnderline}
-        title="Gạch chân (Ctrl+U)"
+        title={tr('Gạch chân (Ctrl+U)')}
       ><IconUnderline /></button>
 
       <div className="ft-divider" />
@@ -362,12 +364,12 @@ export default function FloatingTextToolbar({
       <button
         className={`ft-btn ${listMode === 'bullet' ? 'active' : ''}`}
         onClick={() => applyListMode('bullet')}
-        title="Danh sách dấu đầu dòng"
+        title={tr('Danh sách dấu đầu dòng')}
       ><IconList /></button>
       <button
         className={`ft-btn ${listMode === 'number' ? 'active' : ''}`}
         onClick={() => applyListMode('number')}
-        title="Danh sách đánh số"
+        title={tr('Danh sách đánh số')}
       ><IconNumberedList /></button>
 
       <div className="ft-divider" />
@@ -380,8 +382,8 @@ export default function FloatingTextToolbar({
             onChange={(event) => {
               onBoxStyleChange({ lineHeight: Number(event.target.value) });
             }}
-            title="Khoảng cách dòng"
-            aria-label="Khoảng cách dòng"
+            title={tr('Khoảng cách dòng')}
+            aria-label={tr('Khoảng cách dòng')}
           >
             <option value="1">1.0</option>
             <option value="1.15">1.15</option>
@@ -397,8 +399,8 @@ export default function FloatingTextToolbar({
               key={value}
               className={`ft-btn ${verticalAlign === value ? 'active' : ''}`}
               onClick={() => onBoxStyleChange({ verticalAlign: value })}
-              title={{ top: 'Căn trên', middle: 'Căn giữa theo chiều dọc', bottom: 'Căn dưới' }[value]}
-              aria-label={{ top: 'Căn trên', middle: 'Căn giữa theo chiều dọc', bottom: 'Căn dưới' }[value]}
+              title={tr({ top: 'Căn trên', middle: 'Căn giữa theo chiều dọc', bottom: 'Căn dưới' }[value])}
+              aria-label={tr({ top: 'Căn trên', middle: 'Căn giữa theo chiều dọc', bottom: 'Căn dưới' }[value])}
             >
               <IconVerticalAlign position={value} />
             </button>
@@ -411,17 +413,17 @@ export default function FloatingTextToolbar({
       <button
         className={`ft-btn ${align === 'left' ? 'active' : ''}`}
         onClick={() => applyAlign('left')}
-        title="Căn trái"
+        title={tr('Căn trái')}
       ><IconAlignLeft /></button>
       <button
         className={`ft-btn ${align === 'center' ? 'active' : ''}`}
         onClick={() => applyAlign('center')}
-        title="Căn giữa"
+        title={tr('Căn giữa')}
       ><IconAlignCenter /></button>
       <button
         className={`ft-btn ${align === 'right' ? 'active' : ''}`}
         onClick={() => applyAlign('right')}
-        title="Căn phải"
+        title={tr('Căn phải')}
       ><IconAlignRight /></button>
 
       <div className="ft-divider" />
