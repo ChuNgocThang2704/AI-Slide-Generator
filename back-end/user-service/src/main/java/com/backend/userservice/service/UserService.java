@@ -23,6 +23,7 @@ import com.backend.userservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -125,7 +126,7 @@ public class UserService {
             user.setEmailVerified(request.getEmailVerified());
         }
         if (request.getRoles() != null) {
-            user.setRoles(resolveRoles(request.getRoles()));
+            user.setRoles(resolveAdminRolesWithoutChangingPlan(user.getRoles(), request.getRoles()));
         }
 
         UserProfileEntity profile = user.getProfile();
@@ -291,6 +292,24 @@ public class UserService {
             throw new AppException(ErrorCode.ROLE_NOT_FOUND);
         }
         return new HashSet<>(roles);
+    }
+
+    private Set<RoleEntity> resolveAdminRolesWithoutChangingPlan(
+            Set<RoleEntity> currentRoles,
+            List<String> requestedRoles
+    ) {
+        List<String> preservedRoles = currentRoles.stream()
+                .map(RoleEntity::getName)
+                .filter(roleName -> !RoleEnum.ADMIN.name().equals(roleName))
+                .toList();
+
+        List<String> roleNames = new ArrayList<>(preservedRoles.isEmpty()
+                ? List.of(RoleEnum.USER_FREE.name())
+                : preservedRoles);
+        if (requestedRoles.stream().anyMatch(RoleEnum.ADMIN.name()::equals)) {
+            roleNames.add(RoleEnum.ADMIN.name());
+        }
+        return resolveRoles(roleNames);
     }
 
     private String normalizeEmail(String email) {
