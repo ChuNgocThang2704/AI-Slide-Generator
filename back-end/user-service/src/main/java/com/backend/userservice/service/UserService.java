@@ -21,8 +21,6 @@ import com.backend.userservice.repository.RoleRepository;
 import com.backend.userservice.repository.UserProfileRepository;
 import com.backend.userservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.persistence.criteria.JoinType;
-import jakarta.persistence.criteria.Predicate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -46,7 +44,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -225,22 +222,13 @@ public class UserService {
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, sortProperty));
 
         String normalizedSearch = trimToNull(search);
+        normalizedSearch = normalizedSearch == null
+                ? null
+                : "%" + normalizedSearch.toLowerCase(Locale.ROOT) + "%";
         String normalizedRole = role == null ? null : trimToNull(role.toUpperCase(Locale.ROOT));
-        Specification<UserEntity> specification = buildUserSearchSpecification(
-                normalizedSearch,
-                status,
-                normalizedRole
-        );
-
-        log.info(
-                "[user-service] lấy danh sách user, trang: {}, kích thước: {}, tìm kiếm: {}, trạng thái: {}, vai trò: {}",
-                safePage,
-                safeSize,
-                normalizedSearch,
-                status,
-                normalizedRole
-        );
-        Page<UserResponse> result = userRepository.findAll(specification, pageable).map(this::toUserResponse);
+        Page<UserResponse> result = userRepository
+                .searchUsers(normalizedSearch, status, normalizedRole, pageable)
+                .map(this::toUserResponse);
 
         return UserPagination.builder()
                 .content(result.getContent())
@@ -249,48 +237,6 @@ public class UserService {
                 .totalElements(result.getTotalElements())
                 .totalPages(result.getTotalPages())
                 .build();
-    }
-
-    private Specification<UserEntity> buildUserSearchSpecification(
-            String search,
-            Integer status,
-            String role
-    ) {
-        return (root, query, criteriaBuilder) -> {
-            List<Predicate> predicates = new ArrayList<>();
-
-            if (search != null) {
-                String pattern = "%" + search.toLowerCase(Locale.ROOT) + "%";
-                var profile = root.join("profile", JoinType.LEFT);
-                predicates.add(criteriaBuilder.or(
-                        criteriaBuilder.like(criteriaBuilder.lower(root.get("email")), pattern),
-                        criteriaBuilder.like(criteriaBuilder.lower(root.get("username")), pattern),
-                        criteriaBuilder.like(criteriaBuilder.lower(profile.get("fullName")), pattern)
-                ));
-            }
-            if (status != null) {
-                predicates.add(criteriaBuilder.equal(root.get("status"), status));
-            }
-            if (role != null) {
-                if ("USER".equals(role)) {
-                    var adminSubquery = query.subquery(UUID.class);
-                    var adminUser = adminSubquery.from(UserEntity.class);
-                    var adminRole = adminUser.join("roles");
-                    adminSubquery.select(adminUser.get("id"))
-                            .where(
-                                    criteriaBuilder.equal(adminUser.get("id"), root.get("id")),
-                                    criteriaBuilder.equal(adminRole.get("name"), RoleEnum.ADMIN.name())
-                            );
-                    predicates.add(criteriaBuilder.not(criteriaBuilder.exists(adminSubquery)));
-                } else {
-                    var roles = root.join("roles");
-                    predicates.add(criteriaBuilder.equal(roles.get("name"), role));
-                    query.distinct(true);
-                }
-            }
-
-            return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
-        };
     }
 
     private String resolveUserSortProperty(String sortBy) {
