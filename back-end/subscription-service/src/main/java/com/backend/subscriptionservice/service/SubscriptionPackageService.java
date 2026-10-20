@@ -33,7 +33,7 @@ public class SubscriptionPackageService {
     }
 
     public PackageResponse getPackageByCode(String code) {
-        SubscriptionPackage subscriptionPackage = packageRepository.findByCode(code)
+        SubscriptionPackage subscriptionPackage = packageRepository.findFirstByCodeOrderByBillingCycleAsc(code)
                 .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
         return mapToPackageResponse(subscriptionPackage);
     }

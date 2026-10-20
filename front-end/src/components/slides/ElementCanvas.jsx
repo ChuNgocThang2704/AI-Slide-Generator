@@ -23,6 +23,7 @@ import { BgDecorations } from './SlideRenderer';
 import { fitTextToBox } from '../../utils/textFit';
 import { inferImageFit } from '../../utils/imageFit';
 import { paintReveal } from '../../utils/reveal';
+import { useI18n } from '../../i18n/I18nContext';
 import './ElementCanvas.css';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -75,13 +76,14 @@ const adaptiveCanvasFontSize = (element) => {
 const isPageSizedArt = (item) => isBackdrop(item) || item.width * item.height >= 0.25 * 960 * 540;
 
 function TemplateArt({ art, onPick }) {
+  const { tr } = useI18n();
   return (
     <div className={`element-canvas-art${onPick ? ' pickable' : ''}`} aria-hidden="true">
       {art.map((item) => (
         <div
           key={item.id}
           onPointerDown={onPick && !isPageSizedArt(item) ? (event) => { event.stopPropagation(); onPick(item); } : undefined}
-          title={onPick && !isPageSizedArt(item) ? 'Bấm để tách trang trí thành hình có thể sửa' : undefined}
+          title={onPick && !isPageSizedArt(item) ? tr('Bấm để tách trang trí thành hình có thể sửa') : undefined}
           style={{
             ...(isPageSizedArt(item) ? { pointerEvents: 'none' } : null),
             position: 'absolute',
@@ -112,6 +114,7 @@ export default function ElementCanvas({
   onAdoptArt,
   onCopyToAllSlides,
 }) {
+  const { tr } = useI18n();
   const imageInputRef = useRef(null);
   const canvasRootRef = useRef(null);
   const themeData = useMemo(() => {
@@ -469,11 +472,11 @@ export default function ElementCanvas({
   const uploadImageFile = async (file) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      onNotify?.('Vui lòng chọn tệp ảnh PNG, JPEG, WebP hoặc GIF', 'warning');
+      onNotify?.(tr('Vui lòng chọn tệp ảnh PNG, JPEG, WebP hoặc GIF'), 'warning');
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      onNotify?.('Ảnh không được vượt quá 10 MB', 'warning');
+      onNotify?.(tr('Ảnh không được vượt quá 10 MB'), 'warning');
       return;
     }
 
@@ -481,7 +484,7 @@ export default function ElementCanvas({
     try {
       const uploaded = await documentService.upload(file);
       const src = uploaded?.viewUrl || uploaded?.url;
-      if (!src) throw new Error('Máy chủ không trả về URL ảnh');
+      if (!src) throw new Error(tr('Máy chủ không trả về URL ảnh'));
       if (selectedElement?.type === 'image' && !selectedElement.locked) {
         updateElement(selectedElement.id, {
           src, storageUrl: uploaded.url, assetId: uploaded.id,
@@ -507,7 +510,7 @@ export default function ElementCanvas({
         setSelectedId(image.id);
       }
     } catch (error) {
-      onNotify?.(error.message || 'Không thể tải ảnh lên', 'error');
+      onNotify?.(error.message || tr('Không thể tải ảnh lên'), 'error');
     } finally {
       setUploadingImage(false);
     }
@@ -758,7 +761,7 @@ export default function ElementCanvas({
   };
 
   return (
-    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
+    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
       {preserveTemplate ? (
         <div className="element-canvas-template">
           <EditableSlide slide={{ ...slide, elements: [] }} theme={theme} readonly />
@@ -776,16 +779,16 @@ export default function ElementCanvas({
       )}
       {!readonly && <div className={`element-canvas-actions${pickerOpen || formatOpen || alignOpen ? ' open' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={handleImageUpload}/>
-        <button type="button" onClick={addText} title="Thêm ô chữ"><Plus size={15}/> Chữ</button>
+        <button type="button" onClick={addText} title={tr('Thêm ô chữ')}><Plus size={15}/> {tr('Chữ')}</button>
         <span className="ea-anchor">
           <button
             type="button"
             className={pickerOpen ? 'active' : ''}
             onClick={() => { setPickerOpen((open) => !open); setFormatOpen(false); setAlignOpen(false); }}
-            title="Thêm hình khối hoặc biểu tượng"
+            title={tr('Thêm hình khối hoặc biểu tượng')}
             aria-expanded={pickerOpen}
           >
-            <Shapes size={15}/> Hình
+            <Shapes size={15}/> {tr('Hình')}
           </button>
           {pickerOpen && <ShapePicker color={accentColor} onAddShape={addShape} onAddIcon={addIcon} />}
         </span>
@@ -796,7 +799,7 @@ export default function ElementCanvas({
               className={formatOpen ? 'active' : ''}
               onClick={() => { setFormatOpen((open) => !open); setPickerOpen(false); setAlignOpen(false); }}
               disabled={selectedElement?.locked}
-              title="Định dạng hình: màu, viền, độ mờ"
+              title={tr('Định dạng hình: màu, viền, độ mờ')}
               aria-expanded={formatOpen}
             >
               <Palette size={15}/>
@@ -804,8 +807,8 @@ export default function ElementCanvas({
             {formatOpen && <GraphicInspector element={selectedElement} onChange={(patch) => updateElement(selectedElement.id, patch)} />}
           </span>
         )}
-        <button type="button" onClick={() => imageInputRef.current?.click()} disabled={uploadingImage || selectedElement?.locked} title={selectedElement?.type === 'image' ? 'Thay ảnh' : 'Thêm ảnh'}>
-          {uploadingImage ? <Loader2 size={15} className="spin"/> : <ImagePlus size={15}/>} {selectedElement?.type === 'image' ? 'Thay' : 'Ảnh'}
+        <button type="button" onClick={() => imageInputRef.current?.click()} disabled={uploadingImage || selectedElement?.locked} title={tr(selectedElement?.type === 'image' ? 'Thay ảnh' : 'Thêm ảnh')}>
+          {uploadingImage ? <Loader2 size={15} className="spin"/> : <ImagePlus size={15}/>} {tr(selectedElement?.type === 'image' ? 'Thay' : 'Ảnh')}
         </button>
         {/* Tools that only act on a picture appear with one selected. */}
         {selectedElement?.type === 'image' && (<>
@@ -816,7 +819,7 @@ export default function ElementCanvas({
             fitExplicit: true,
           })}
           disabled={selectedElement?.type !== 'image' || selectedElement?.locked}
-          title="Chuyển giữa vừa khung và phủ khung"
+          title={tr('Chuyển giữa vừa khung và phủ khung')}
         >
           <Scan size={15}/>
         </button>
@@ -825,7 +828,7 @@ export default function ElementCanvas({
           onClick={() => setCroppingId((current) => current === selectedElement?.id ? null : selectedElement?.id)}
           disabled={selectedElement?.type !== 'image' || selectedElement?.locked}
           className={croppingId === selectedElement?.id ? 'active' : ''}
-          title={croppingId === selectedElement?.id ? 'Hoàn tất crop' : 'Crop ảnh'}
+          title={tr(croppingId === selectedElement?.id ? 'Hoàn tất crop' : 'Crop ảnh')}
         >
           <Crop size={15}/>
         </button>
@@ -839,7 +842,7 @@ export default function ElementCanvas({
             ),
           })}
           disabled={selectedElement?.type !== 'image' || selectedElement?.locked}
-          title="Thu nhỏ ảnh bên trong khung"
+          title={tr('Thu nhỏ ảnh bên trong khung')}
         >
           <ZoomOut size={15}/>
         </button>
@@ -849,7 +852,7 @@ export default function ElementCanvas({
             imageScale: clamp(Number(selectedElement.imageScale || 1) + 0.1, 0.5, 4),
           })}
           disabled={selectedElement?.type !== 'image' || selectedElement?.locked}
-          title="Phóng to ảnh bên trong khung"
+          title={tr('Phóng to ảnh bên trong khung')}
         >
           <ZoomIn size={15}/>
         </button>
@@ -861,35 +864,35 @@ export default function ElementCanvas({
             objectPositionY: 50,
           })}
           disabled={selectedElement?.type !== 'image' || selectedElement?.locked}
-          title="Đặt lại vị trí và độ phóng ảnh"
+          title={tr('Đặt lại vị trí và độ phóng ảnh')}
         >
           <RotateCcw size={15}/>
         </button>
         </>)}
         <i className="ea-sep" aria-hidden="true"/>
-        <button type="button" onClick={copySelected} disabled={!selectedId} title="Sao chép (Ctrl+C)"><Copy size={15}/></button>
-        <button type="button" onClick={pasteElement} disabled={!hasClipboard} title="Dán (Ctrl+V)"><ClipboardPaste size={15}/></button>
-        <button type="button" onClick={duplicateSelected} disabled={!selectedId} title="Nhân bản (Ctrl+D)"><Copy size={15}/><Plus size={10}/></button>
+        <button type="button" onClick={copySelected} disabled={!selectedId} title={tr('Sao chép (Ctrl+C)')}><Copy size={15}/></button>
+        <button type="button" onClick={pasteElement} disabled={!hasClipboard} title={tr('Dán (Ctrl+V)')}><ClipboardPaste size={15}/></button>
+        <button type="button" onClick={duplicateSelected} disabled={!selectedId} title={tr('Nhân bản (Ctrl+D)')}><Copy size={15}/><Plus size={10}/></button>
         {onCopyToAllSlides && (
           <button
             type="button"
             onClick={() => selectedElement && onCopyToAllSlides(selectedElement)}
             disabled={!selectedElement}
-            title="Đặt phần tử này lên mọi slide (logo, chân trang, watermark…)"
+            title={tr('Đặt phần tử này lên mọi slide (logo, chân trang, watermark…)')}
           >
             <CopyPlus size={15}/>
           </button>
         )}
         <i className="ea-sep" aria-hidden="true"/>
-        <button type="button" onClick={() => moveLayer('back')} disabled={!selectedId} title="Đưa xuống dưới"><ArrowDownToLine size={15}/></button>
-        <button type="button" onClick={() => moveLayer('front')} disabled={!selectedId} title="Đưa lên trên"><ArrowUpToLine size={15}/></button>
+        <button type="button" onClick={() => moveLayer('back')} disabled={!selectedId} title={tr('Đưa xuống dưới')}><ArrowDownToLine size={15}/></button>
+        <button type="button" onClick={() => moveLayer('front')} disabled={!selectedId} title={tr('Đưa lên trên')}><ArrowUpToLine size={15}/></button>
         <span className="ea-anchor">
           <button
             type="button"
             className={alignOpen ? 'active' : ''}
             onClick={() => { setAlignOpen((open) => !open); setPickerOpen(false); setFormatOpen(false); }}
             disabled={!selectionIds.length}
-            title="Căn chỉnh, phân bố và gộp nhóm"
+            title={tr('Căn chỉnh, phân bố và gộp nhóm')}
             aria-expanded={alignOpen}
           >
             <AlignHorizontalJustifyCenter size={15}/>
@@ -907,10 +910,10 @@ export default function ElementCanvas({
           )}
         </span>
         <i className="ea-sep" aria-hidden="true"/>
-        <button type="button" onClick={toggleLock} disabled={!selectedId} title={selectedElement?.locked ? 'Mở khóa phần tử' : 'Khóa phần tử'}>
+        <button type="button" onClick={toggleLock} disabled={!selectedId} title={tr(selectedElement?.locked ? 'Mở khóa phần tử' : 'Khóa phần tử')}>
           {selectedElement?.locked ? <Unlock size={15}/> : <Lock size={15}/>}
         </button>
-        <button type="button" className="danger" onClick={removeSelected} disabled={!selectedId || selectedElement?.locked} title="Xóa (Delete)"><Trash2 size={15}/></button>
+        <button type="button" className="danger" onClick={removeSelected} disabled={!selectedId || selectedElement?.locked} title={tr('Xóa (Delete)')}><Trash2 size={15}/></button>
       </div>}
 
       {isMulti && selectionBounds && (
@@ -918,7 +921,7 @@ export default function ElementCanvas({
           className="canvas-multi-frame"
           style={{ left: selectionBounds.x - 4, top: selectionBounds.y - 4, width: selectionBounds.width + 8, height: selectionBounds.height + 8 }}
         >
-          <span>{multiIds.length} phần tử{hasGroup(elements, multiIds) ? ' · nhóm' : ''}</span>
+          <span>{tr('{{count}} phần tử', { count: multiIds.length })}{hasGroup(elements, multiIds) ? ` · ${tr('nhóm')}` : ''}</span>
         </div>
       )}
       {marquee && (
@@ -971,7 +974,7 @@ export default function ElementCanvas({
               type="button"
               className="canvas-drag-handle"
               onPointerDown={(event) => startPointerAction(event, element, 'move')}
-              title="Kéo để di chuyển"
+              title={tr('Kéo để di chuyển')}
             >
               <GripHorizontal size={15}/>
             </button>
@@ -981,7 +984,7 @@ export default function ElementCanvas({
               type="button"
               className="canvas-rotate-handle"
               onPointerDown={(event) => startRotate(event, element)}
-              title="Kéo để xoay; giữ Shift để bắt góc 15°"
+              title={tr('Kéo để xoay; giữ Shift để bắt góc 15°')}
             >
               <RotateCw size={13}/>
             </button>
@@ -1006,7 +1009,7 @@ export default function ElementCanvas({
               />
             </div>
             ) : (
-              <div className="canvas-image-placeholder" title="Khung ảnh">
+              <div className="canvas-image-placeholder" title={tr('Khung ảnh')}>
                 <ImagePlus size={32}/>
               </div>
             )
@@ -1069,8 +1072,8 @@ export default function ElementCanvas({
                   type="button"
                   className={`canvas-resize-handle resize-${direction}`}
                   onPointerDown={(event) => startPointerAction(event, element, `resize-${direction}`)}
-                  title="Kéo để đổi kích thước"
-                  aria-label={`Đổi kích thước ${direction}`}
+                  title={tr('Kéo để đổi kích thước')}
+                  aria-label={tr('Đổi kích thước {{direction}}', { direction })}
                 />
               ))}
             </>

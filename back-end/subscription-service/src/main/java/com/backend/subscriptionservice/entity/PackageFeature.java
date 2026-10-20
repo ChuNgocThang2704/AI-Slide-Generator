@@ -29,6 +29,17 @@ public class PackageFeature extends AbstractAuditingEntity {
     @Column(name = "package_id")
     private UUID packageId;
 
+    /** Read-only relationship backed by the existing writable packageId column. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "package_id",
+            referencedColumnName = "id",
+            insertable = false,
+            updatable = false,
+            foreignKey = @ForeignKey(name = "fk_package_features_package")
+    )
+    private SubscriptionPackage subscriptionPackage;
+
     @Column(name = "feature_key")
     private String featureKey;
 

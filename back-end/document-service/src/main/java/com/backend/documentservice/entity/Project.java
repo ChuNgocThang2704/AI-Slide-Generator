@@ -4,9 +4,13 @@ import com.backend.documentservice.converter.StringListConverter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -45,6 +49,21 @@ public class Project extends AbstractAuditingEntity {
     @Column(name = "source_doc_id")
     @JdbcTypeCode(Types.VARCHAR)
     private UUID sourceDocId;
+
+    /**
+     * Read-only JPA view of {@link #sourceDocId}. The UUID field remains the
+     * writable mapping so existing builders, repositories and service logic do
+     * not need to change during the relationship migration.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "source_doc_id",
+            referencedColumnName = "id",
+            insertable = false,
+            updatable = false,
+            foreignKey = @ForeignKey(name = "fk_projects_source_document")
+    )
+    private SourceDocument sourceDocument;
 
     @Column(name = "template_id")
     private String templateId;

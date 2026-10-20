@@ -10,6 +10,7 @@ import { documentService } from '../../services/documentService';
 import AssetImage from './AssetImage';
 import { fitTextToBox } from '../../utils/textFit';
 import { inferImageFit } from '../../utils/imageFit';
+import { useI18n } from '../../i18n/I18nContext';
 
 // ─── Theme map (same as SlideRenderer) ───────────────────────────────────────
 export const BASE_THEMES = {
@@ -167,6 +168,7 @@ function adaptiveTextStyle(value, className, style) {
 }
 
 function InlineText({ value, richValue = '', onSave, slideKey, field, className = '', style = {}, placeholder = '' }) {
+  const { tr } = useI18n();
   const handleSave = (html) => {
     // Strip to plain text for simple fields (title, subtitle, author, role, contact)
     const tmp = document.createElement('div');
@@ -182,7 +184,7 @@ function InlineText({ value, richValue = '', onSave, slideKey, field, className 
       onSave={handleSave}
       className={`es-editable ${className}`}
       style={adaptiveTextStyle(richValue || value, className, style)}
-      placeholder={placeholder}
+      placeholder={tr(placeholder)}
       autoFit={className.includes('es-body-text') || className.includes('es-quote-text')}
       minFontSize={className.includes('es-body-text') ? 11.5 : 12}
     />
@@ -191,6 +193,7 @@ function InlineText({ value, richValue = '', onSave, slideKey, field, className 
 
 // Bullets (Tiptap with BulletList support)
 function InlineBullets({ bullets = [], richValue = '', onSave, slideKey, t }) {
+  const { tr } = useI18n();
   // Convert bullet array → HTML list for Tiptap
   const initialHTML = richValue || (bullets.length
     ? `<ul>${bullets.map((b) => `<li>${b}</li>`).join('')}</ul>`
@@ -249,12 +252,13 @@ function InlineBullets({ bullets = [], richValue = '', onSave, slideKey, t }) {
       autoFit
       minFontSize={8}
       autoFitBaseFontSize={fontSize}
-      placeholder="Nhập bullet points, mỗi dòng một ý..."
+      placeholder={tr('Nhập bullet points, mỗi dòng một ý...')}
     />
   );
 }
 
 function InlinePointList({ points = [], richValue = '', onSave, slideKey, field, t }) {
+  const { tr } = useI18n();
   const initialHTML = richValue || (points.length
     ? `<ul>${points.map((point) => `<li>${point}</li>`).join('')}</ul>`
     : '');
@@ -290,7 +294,7 @@ function InlinePointList({ points = [], richValue = '', onSave, slideKey, field,
       autoFit
       minFontSize={8}
       autoFitBaseFontSize={fontSize}
-      placeholder="Mỗi dòng một ý..."
+      placeholder={tr('Mỗi dòng một ý...')}
     />
   );
 }
@@ -747,6 +751,7 @@ function TwoColumnSlide({ slide, t, sk, onSave }) {
 
 // Image + Text slide
 function ImageTextSlide({ slide, t, sk, onSave, readonly, onPickImage, imageFit = 'cover', uploadingImage }) {
+  const { tr } = useI18n();
   const textLength = plainTextLength(slide.text);
   const titleLength = plainTextLength(slide.title);
   const density = textLength > 980
@@ -795,20 +800,20 @@ function ImageTextSlide({ slide, t, sk, onSave, readonly, onPickImage, imageFit 
             <>
               <InlineText value={slide.imageEmoji || '🖼️'} onSave={onSave} slideKey={sk} field="imageEmoji"
                 className="es-emoji" style={{}} placeholder="🖼️" />
-              <div className="es-img-hint" style={{ color: t.textSub, fontFamily: t.fontBody }}>Click để đổi emoji</div>
+              <div className="es-img-hint" style={{ color: t.textSub, fontFamily: t.fontBody }}>{tr('Click để đổi emoji')}</div>
             </>
           )}
           {!readonly && (
             <div className="es-image-actions">
               <button type="button" onClick={(event) => { event.stopPropagation(); onPickImage?.(); }}>
-                {uploadingImage ? 'Đang tải...' : 'Thay ảnh'}
+                {tr(uploadingImage ? 'Đang tải...' : 'Thay ảnh')}
               </button>
               <button type="button" onClick={(event) => {
                 event.stopPropagation();
                 const nextFit = imageFit === 'cover' ? 'contain' : 'cover';
                 onSave('imageFit', nextFit, nextFit, 'imageFit');
               }}>
-                {imageFit === 'cover' ? 'Vừa khung' : 'Phủ khung'}
+                {tr(imageFit === 'cover' ? 'Vừa khung' : 'Phủ khung')}
               </button>
             </div>
           )}
@@ -894,6 +899,7 @@ function getGradStyle(grad) {
 const SLIDE_MAP = { title: TitleSlide, content: ContentSlide, twoColumn: TwoColumnSlide, imageText: ImageTextSlide, table: StructuredSlide, chart: StructuredSlide, quote: QuoteSlide, thankyou: ThankYouSlide };
 
 export default function EditableSlide({ slide, theme = 'clean-white', slideIndex = 0, onUpdate, onNotify, readonly = false }) {
+  const { tr } = useI18n();
   const imageInputRef = useRef(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const t = THEMES[theme] || THEMES['clean-white'];
@@ -926,18 +932,18 @@ export default function EditableSlide({ slide, theme = 'clean-white', slideIndex
     event.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      onNotify?.('Vui lòng chọn ảnh PNG, JPEG, WebP hoặc GIF', 'warning');
+      onNotify?.(tr('Vui lòng chọn ảnh PNG, JPEG, WebP hoặc GIF'), 'warning');
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      onNotify?.('Ảnh không được vượt quá 10 MB', 'warning');
+      onNotify?.(tr('Ảnh không được vượt quá 10 MB'), 'warning');
       return;
     }
     setUploadingImage(true);
     try {
       const uploaded = await documentService.upload(file);
       const imageUrl = uploaded?.viewUrl || uploaded?.url;
-      if (!imageUrl) throw new Error('Máy chủ không trả về URL ảnh');
+      if (!imageUrl) throw new Error(tr('Máy chủ không trả về URL ảnh'));
       onUpdate?.({
         ...slide,
         imageUrl,
@@ -947,9 +953,9 @@ export default function EditableSlide({ slide, theme = 'clean-white', slideIndex
           imageAssetId: uploaded?.id || '',
         },
       });
-      onNotify?.('Đã thay ảnh', 'success');
+      onNotify?.(tr('Đã thay ảnh'), 'success');
     } catch (error) {
-      onNotify?.(error.message || 'Không thể tải ảnh lên', 'error');
+      onNotify?.(error.message || tr('Không thể tải ảnh lên'), 'error');
     } finally {
       setUploadingImage(false);
     }

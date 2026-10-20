@@ -91,14 +91,12 @@ public class UserSubscriptionService {
 
     @Transactional
     public UpgradeResponse upgrade(UUID userId, UpgradeRequest request) {
-        SubscriptionPackage targetPack = null;
-        if (request.getBillingCycle() != null) {
-            targetPack = packageRepository.findByCodeAndBillingCycle(request.getPackageCode(), request.getBillingCycle()).orElse(null);
-        }
-        if (targetPack == null) {
-            targetPack = packageRepository.findByCode(request.getPackageCode())
-                    .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
-        }
+        int billingCycle = request.getBillingCycle() != null
+                ? request.getBillingCycle()
+                : Constants.BILLING_CYCLE.MONTHLY;
+        SubscriptionPackage targetPack = packageRepository
+                .findByCodeAndBillingCycle(request.getPackageCode().toUpperCase(Locale.ROOT), billingCycle)
+                .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
 
         // Nếu là gói FREE, chuyển thẳng thành ACTIVE
         if (Constants.PACKAGE_CODE.FREE.equalsIgnoreCase(targetPack.getCode())) {
@@ -236,7 +234,7 @@ public class UserSubscriptionService {
 
     public List<QuotaResponse> getQuotas(UUID userId) {
         UserSubscriptionResponse activeSub = getOrCreateActiveSubscription(userId);
-        SubscriptionPackage pack = packageRepository.findByCode(activeSub.getPackageCode())
+        SubscriptionPackage pack = packageRepository.findById(activeSub.getPackageId())
                 .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
 
         List<PackageFeature> features = featureRepository.findByPackageId(pack.getId());
@@ -267,7 +265,7 @@ public class UserSubscriptionService {
     @Transactional
     public QuotaCheckResponse checkQuota(UUID userId, String featureKey) {
         UserSubscriptionResponse activeSub = getOrCreateActiveSubscription(userId);
-        SubscriptionPackage pack = packageRepository.findByCode(activeSub.getPackageCode())
+        SubscriptionPackage pack = packageRepository.findById(activeSub.getPackageId())
                 .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
 
         PackageFeature feature = featureRepository.findByPackageIdAndFeatureKey(pack.getId(), featureKey)
@@ -354,8 +352,10 @@ public class UserSubscriptionService {
         return UserSubscriptionResponse.builder()
                 .id(sub.getId())
                 .userId(sub.getUserId())
+                .packageId(pack.getId())
                 .packageCode(pack.getCode())
                 .packageName(pack.getName())
+                .billingCycle(pack.getBillingCycle())
                 .startDate(sub.getStartDate())
                 .expireDate(sub.getExpireDate())
                 .status(sub.getStatus())

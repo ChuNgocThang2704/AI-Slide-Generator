@@ -122,9 +122,13 @@ export const authService = {
     };
   },
 
-  async register(email, password) {
+  async register(fullName, email, password) {
     // Chỉ gửi đăng ký để tạo mã OTP; tài khoản được kích hoạt sau khi người dùng nhập mã.
-    const response = await apiClient.post('/auth/register', { email, password });
+    const response = await apiClient.post('/auth/register', {
+      full_name: fullName.trim(),
+      email: email.trim(),
+      password
+    });
     return normalizeApiResponse(response.data);
   },
 

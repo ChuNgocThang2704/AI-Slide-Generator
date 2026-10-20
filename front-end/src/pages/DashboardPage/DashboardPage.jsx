@@ -7,6 +7,7 @@ import { isCustomTemplateId, templateService } from '../../services/templateServ
 import ElementCanvas from '../../components/slides/ElementCanvas';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
+import { useI18n } from '../../i18n/I18nContext';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud
@@ -19,21 +20,22 @@ const PLAN_INFO = {
   ultra: { label: 'Ultra', color: '#fbbf24', desc: 'Không giới hạn lượt tạo', price: '499.000đ/tháng' },
 };
 
-const getStatusBadge = (status) => {
+const getStatusBadge = (status, tr) => {
   const key = typeof status === 'string' ? status.toUpperCase() : status;
   const mapping = {
-    0: { label: 'Đang tạo...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    'CREATE': { label: 'Đang tạo...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    'PROCESSING': { label: 'Đang tạo...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    1: { label: 'Hoàn thành', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    'DONE': { label: 'Hoàn thành', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    'COMPLETED': { label: 'Hoàn thành', color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    2: { label: 'Thất bại', color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
-    'FAILED': { label: 'Thất bại', color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+    0: { label: tr('Đang tạo...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
+    'CREATE': { label: tr('Đang tạo...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
+    'PROCESSING': { label: tr('Đang tạo...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
+    1: { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+    'DONE': { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+    'COMPLETED': { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+    2: { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+    'FAILED': { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
   };
-  return mapping[key] || { label: 'Đang xử lý...', color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
+  return mapping[key] || { label: tr('Đang xử lý...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
 };
 const PAGE_SIZE = 12;
+const MAX_PREVIEW_SLIDES = 4;
 
 const looksLikePromptName = (value) => {
   const name = String(value || '').trim();
@@ -53,9 +55,34 @@ const projectDisplayName = (project, previewSlide) => {
   return project?.name || coverTitle || 'Bài trình chiếu';
 };
 
-function ProjectSlideThumbnail({ slide, theme }) {
+function ProjectSlideThumbnail({ slides, theme, isActive }) {
   const [scale, setScale] = useState(0.3);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [isSliding, setIsSliding] = useState(false);
   const hostRef = React.useRef(null);
+  const slidingRef = React.useRef(false);
+  const previewCount = Math.min(slides.length, MAX_PREVIEW_SLIDES);
+  const nextSlideIndex = (slideIndex + 1) % previewCount;
+
+  useEffect(() => {
+    if (!isActive || previewCount < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return undefined;
+    }
+
+    const interval = window.setInterval(() => {
+      if (slidingRef.current) return;
+      slidingRef.current = true;
+      setIsSliding(true);
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [isActive, previewCount]);
+
+  const handleSlideTransitionEnd = (event) => {
+    if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
+    setSlideIndex((current) => (current + 1) % previewCount);
+    setIsSliding(false);
+    slidingRef.current = false;
+  };
 
   useEffect(() => {
     if (!hostRef.current) return undefined;
@@ -71,9 +98,31 @@ function ProjectSlideThumbnail({ slide, theme }) {
 
   return (
     <div ref={hostRef} className="pres-real-thumb" aria-hidden="true">
-      <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
-        <ElementCanvas slide={slide} theme={theme || 'soft-blue'} scale={1} readonly />
-      </div>
+      {isActive && previewCount > 1 ? (
+        <div
+          className="pres-real-thumb-track"
+          style={{
+            transform: isSliding ? 'translateX(-50%)' : 'translateX(0)',
+            transition: isSliding ? 'transform 420ms cubic-bezier(0.22, 0.68, 0.22, 1)' : 'none',
+          }}
+          onTransitionEnd={handleSlideTransitionEnd}
+        >
+          <div className="pres-real-thumb-slide">
+            <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
+              <ElementCanvas slide={slides[slideIndex]} theme={theme || 'soft-blue'} scale={1} readonly />
+            </div>
+          </div>
+          <div className="pres-real-thumb-slide">
+            <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
+              <ElementCanvas slide={slides[nextSlideIndex]} theme={theme || 'soft-blue'} scale={1} readonly />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="pres-real-thumb-canvas" style={{ transform: `scale(${scale})` }}>
+          <ElementCanvas slide={slides[slideIndex]} theme={theme || 'soft-blue'} scale={1} readonly />
+        </div>
+      )}
     </div>
   );
 }
@@ -87,6 +136,7 @@ export default function DashboardPage() {
   const { projects, setProjects, updateProject, deleteProject } = useProjectStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
+  const { tr, locale } = useI18n();
 
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('all');
@@ -94,6 +144,7 @@ export default function DashboardPage() {
   const [deleting, setDeleting] = useState(null);
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
+  const [activePreviewId, setActivePreviewId] = useState(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
@@ -215,21 +266,21 @@ export default function DashboardPage() {
     if (!completed.length) return undefined;
 
     const loadPreviews = async () => {
-      // The current endpoint returns the complete deck, so keep concurrent
-      // preview requests bounded and retain only the first rendered slide.
+      // The endpoint returns the complete deck; retain only the first few slides
+      // for lightweight hover previews on the dashboard.
       for (let offset = 0; offset < completed.length && !cancelled; offset += 4) {
         const batch = completed.slice(offset, offset + 4);
         const results = await Promise.allSettled(batch.map(async (project) => {
           const pages = await projectService.getSlidePages(project.id);
-          const firstSlide = formatSlideDeck(pages || [], project.presentationMode)[0];
-          return { id: project.id, slide: firstSlide || null };
+          const slides = formatSlideDeck(pages || [], project.presentationMode).slice(0, MAX_PREVIEW_SLIDES);
+          return { id: project.id, slides };
         }));
         if (cancelled) return;
         setPreviewById((current) => {
           const next = { ...current };
           results.forEach((result, index) => {
             const id = batch[index].id;
-            next[id] = result.status === 'fulfilled' ? (result.value.slide || false) : false;
+            next[id] = result.status === 'fulfilled' && result.value.slides.length ? result.value.slides : false;
           });
           return next;
         });
@@ -247,10 +298,10 @@ export default function DashboardPage() {
 
   const planInfo = PLAN_INFO[user?.plan || 'free'];
   const upgradeInfo = user?.plan === 'ultra'
-    ? { title: 'Đã mở khóa Ultra', description: 'Toàn bộ tính năng cao cấp', clickable: false }
+      ? { title: tr('Đã mở khóa Ultra'), description: tr('Toàn bộ tính năng cao cấp'), clickable: false }
     : user?.plan === 'pro'
-      ? { title: 'Nâng cấp Ultra', description: 'Giới hạn cao nhất + ảnh chất lượng cao', clickable: true }
-      : { title: 'Nâng cấp Pro', description: '20 bài trình chiếu/ngày', clickable: true };
+      ? { title: tr('Nâng cấp Ultra'), description: tr('Giới hạn cao nhất + ảnh chất lượng cao'), clickable: true }
+      : { title: tr('Nâng cấp Pro'), description: tr('20 bài trình chiếu/ngày'), clickable: true };
 
   // A deck opened from a PPTX keeps a private, hidden template behind it (its pictures live
   // there). It is not in the user's template picker, so once its deck is gone nothing else
@@ -324,7 +375,7 @@ export default function DashboardPage() {
   const formatDate = (d) => {
     if (!d) return '';
     const date = new Date(d);
-    return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return date.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
   };
 
   return (
@@ -335,22 +386,22 @@ export default function DashboardPage() {
         <div className="dash-header">
           <div>
             <h1 className="dash-title">
-              Xin chào, <span className="gradient-text">{user?.name}</span>
+              {tr('Xin chào,')} <span className="gradient-text">{user?.name}</span>
             </h1>
-            <p style={{ color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
-              Quản lý tất cả bài thuyết trình của bạn tại đây
+            <p className="dash-subtitle">
+              {tr('Quản lý tất cả bài thuyết trình của bạn tại đây')}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             {OPEN_PPTX_ENABLED && (
             <label className={`btn btn-ghost btn-lg ${importing ? 'disabled' : ''}`} style={{ cursor: importing ? 'not-allowed' : 'pointer' }}>
               {importing ? <Loader2 size={18} className="spin" /> : <UploadCloud size={18} />}
-              {importing ? 'Đang mở...' : 'Mở file PPTX có sẵn'}
+              {importing ? tr('Đang mở...') : tr('Mở file PPTX có sẵn')}
               <input type="file" accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={handleImportPptx} disabled={importing} hidden />
             </label>
             )}
             <button className="btn btn-primary btn-lg" onClick={() => navigate('/generate')}>
-              <Plus size={18} /> Tạo slide mới
+              <Plus size={18} /> {tr('Tạo slide mới')}
             </button>
           </div>
         </div>
@@ -363,7 +414,7 @@ export default function DashboardPage() {
             </div>
             <div>
               <div className="dsc-value">{loading ? '-' : totalElements}</div>
-              <div className="dsc-label">Tổng bài thuyết trình</div>
+              <div className="dsc-label">{tr('Tổng bài thuyết trình')}</div>
             </div>
           </div>
           <div className="dash-stat-card">
@@ -372,7 +423,7 @@ export default function DashboardPage() {
             </div>
             <div>
               <div className="dsc-value">{loading ? '-' : projects.length}</div>
-              <div className="dsc-label">Bài trên trang này</div>
+              <div className="dsc-label">{tr('Bài trên trang này')}</div>
             </div>
           </div>
           <div className="dash-stat-card">
@@ -381,7 +432,7 @@ export default function DashboardPage() {
             </div>
             <div>
               <div className="dsc-value" style={{ color: planInfo.color }}>{planInfo.label}</div>
-              <div className="dsc-label">Gói hiện tại – {planInfo.price}</div>
+              <div className="dsc-label">{tr('Gói hiện tại')} – {tr(planInfo.price)}</div>
             </div>
           </div>
           <div
@@ -406,7 +457,7 @@ export default function DashboardPage() {
             <Search size={15} className="search-icon" />
             <input
               className="input search-input"
-              placeholder="Tìm bài thuyết trình..."
+              placeholder={tr('Tìm bài thuyết trình...')}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -417,7 +468,7 @@ export default function DashboardPage() {
           <div className="dash-tabs">
             {['all', 'recent'].map((t) => (
               <button key={t} className={`chip ${activeTab === t ? 'active' : ''}`} onClick={() => setActiveTab(t)}>
-                {t === 'all' ? 'Tất cả' : 'Gần đây'}
+                {t === 'all' ? tr('Tất cả') : tr('Gần đây')}
               </button>
             ))}
           </div>
@@ -427,17 +478,17 @@ export default function DashboardPage() {
         {loading ? (
           <div className="dash-empty">
             <div className="spinner-large"></div>
-            <h3>Đang tải projects...</h3>
+            <h3>{tr('Đang tải projects...')}</h3>
           </div>
         ) : filtered.length === 0 ? (
           <div className="dash-empty">
             <div className="empty-icon"><Palette size={44} strokeWidth={1.4} /></div>
-            <h3>Chưa có bài thuyết trình nào</h3>
+            <h3>{tr('Chưa có bài thuyết trình nào')}</h3>
             <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.9rem', marginTop: 8, marginBottom: 24 }}>
-              Bắt đầu tạo slide AI đầu tiên của bạn ngay nào!
+              {tr('Bắt đầu tạo slide AI đầu tiên của bạn ngay nào!')}
             </p>
             <button className="btn btn-primary btn-lg" onClick={() => navigate('/generate')}>
-              <Sparkles size={18} /> Tạo slide đầu tiên
+              <Sparkles size={18} /> {tr('Tạo slide đầu tiên')}
             </button>
           </div>
         ) : (
@@ -445,22 +496,34 @@ export default function DashboardPage() {
             {filtered.map((pres) => {
               const taskProgress = progressById[pres.id];
               const progressPercent = Math.max(0, Math.min(100, Number(taskProgress?.progress) || 0));
-              const previewSlide = previewById[pres.id];
+              const previewSlides = previewById[pres.id];
+              const previewSlide = Array.isArray(previewSlides) ? previewSlides[0] : previewSlides;
               const displayName = projectDisplayName(pres, previewSlide);
               const statusKey = typeof pres.status === 'string' ? pres.status.toUpperCase() : pres.status;
               const isCompleted = statusKey === 1 || statusKey === 'DONE' || statusKey === 'COMPLETED';
               const isPreviewLoading = isCompleted && typeof previewSlide === 'undefined';
               return (
-                <div key={pres.id} className="pres-card" onClick={() => handleOpen(pres)}>
+                <div
+                  key={pres.id}
+                  className="pres-card"
+                  onClick={() => handleOpen(pres)}
+                  onMouseEnter={() => setActivePreviewId(pres.id)}
+                  onMouseLeave={() => setActivePreviewId((current) => current === pres.id ? null : current)}
+                >
                   <div className="pres-thumb" style={{
                     background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)'
                   }}>
                     {isPreviewLoading ? (
-                      <div className="pres-thumb-loading" aria-label="Đang tải ảnh xem trước">
+                      <div className="pres-thumb-loading" aria-label={tr('Đang tải ảnh xem trước')}>
                         <span />
                       </div>
                     ) : previewSlide ? (
-                      <ProjectSlideThumbnail slide={previewSlide} theme={pres.templateId || 'soft-blue'} />
+                      <ProjectSlideThumbnail
+                        key={`${pres.id}-${activePreviewId === pres.id ? 'active' : 'idle'}`}
+                        slides={previewSlides}
+                        theme={pres.templateId || 'soft-blue'}
+                        isActive={activePreviewId === pres.id}
+                      />
                     ) : (
                       <>
                         <div className="pres-thumb-deco" style={{ background: '#6c63ff25' }} />
@@ -473,7 +536,7 @@ export default function DashboardPage() {
                         <div className="pres-thumb-bar" style={{ background: '#6c63ff' }} />
                       </>
                     )}
-                    <div className="pres-thumb-overlay" title="Xem slide" aria-label="Xem slide">
+                    <div className="pres-thumb-overlay" title={tr('Xem slide')} aria-label={tr('Xem slide')}>
                       <Eye size={18} />
                     </div>
                   </div>
@@ -481,7 +544,7 @@ export default function DashboardPage() {
                   <div className="pres-info">
                     <div className="pres-info-top">
                       <h4 className="pres-title-text">{displayName}</h4>
-                      <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title="Xóa" disabled={deleting === pres.id}>
+                      <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id}>
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -492,7 +555,7 @@ export default function DashboardPage() {
                           || String(taskProgress?.aiStatus || '').toLowerCase() === 'completed'
                           ? 1
                           : pres.status;
-                        const badge = getStatusBadge(effectiveStatus);
+                        const badge = getStatusBadge(effectiveStatus, tr);
                         return (
                           <span className="pres-template-tag" style={{ color: badge.color, background: badge.bg }}>
                             {badge.label}
@@ -501,7 +564,7 @@ export default function DashboardPage() {
                       })()}
                     </div>
                     {progressPercent < 100 && (pres.status === 0 || ['CREATE', 'PROCESSING'].includes(String(pres.status).toUpperCase())) && (
-                      <div className="pres-progress" title={taskProgress?.aiStatus || 'Đang tạo slide'}>
+                      <div className="pres-progress" title={taskProgress?.aiStatus || tr('Đang tạo slide')}>
                         <div className="pres-progress-track"><span style={{ width: `${progressPercent}%` }} /></div>
                         <span>{progressPercent}%</span>
                       </div>
@@ -517,13 +580,13 @@ export default function DashboardPage() {
         )}
 
         {!loading && activeTab === 'all' && totalPages > 1 && (
-          <nav className="dash-pagination" aria-label="Phân trang bài trình chiếu">
+          <nav className="dash-pagination" aria-label={tr('Phân trang bài trình chiếu')}>
             <button
               type="button"
               className="dash-page-btn dash-page-arrow"
               onClick={() => setPage((current) => Math.max(0, current - 1))}
               disabled={page === 0}
-              title="Trang trước"
+              title={tr('Trang trước')}
             >
               <ChevronLeft size={17} />
             </button>
@@ -547,11 +610,11 @@ export default function DashboardPage() {
               className="dash-page-btn dash-page-arrow"
               onClick={() => setPage((current) => Math.min(totalPages - 1, current + 1))}
               disabled={page >= totalPages - 1}
-              title="Trang sau"
+              title={tr('Trang sau')}
             >
               <ChevronRight size={17} />
             </button>
-            <span className="dash-page-total">{totalElements} bài trình chiếu</span>
+            <span className="dash-page-total">{totalElements} {tr('bài trình chiếu')}</span>
           </nav>
         )}
       </div>

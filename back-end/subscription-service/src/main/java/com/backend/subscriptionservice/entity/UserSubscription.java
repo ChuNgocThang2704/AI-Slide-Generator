@@ -36,6 +36,21 @@ public class UserSubscription extends AbstractAuditingEntity {
     @Column(name = "package_id", nullable = false)
     private UUID packageId;
 
+    /**
+     * Read-only JPA view of packageId. packageId remains the writable mapping
+     * to preserve the existing subscription service API and repository logic.
+     */
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+            name = "package_id",
+            referencedColumnName = "id",
+            nullable = false,
+            insertable = false,
+            updatable = false,
+            foreignKey = @ForeignKey(name = "fk_user_subscriptions_package")
+    )
+    private SubscriptionPackage subscriptionPackage;
+
     @Column(name = "start_date", nullable = false)
     private LocalDateTime startDate;
 

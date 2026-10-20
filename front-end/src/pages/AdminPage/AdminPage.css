@@ -611,9 +611,12 @@
 }
 
 .role-badge {
-  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 0.78rem;
   font-weight: 600;
-  padding: 3px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
 }
 
@@ -648,11 +651,29 @@
 }
 
 .status-dot {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
   color: rgba(255,255,255,0.65);
+}
+
+.members-table {
+  min-width: 980px;
+  table-layout: fixed;
+}
+
+.members-table th:nth-child(1) { width: 22%; }
+.members-table th:nth-child(2) { width: 29%; }
+.members-table th:nth-child(3) { width: 17%; }
+.members-table th:nth-child(4) { width: 14%; }
+.members-table th:nth-child(5) { width: 14%; }
+.members-table th:nth-child(6) { width: 72px; }
+
+.members-table td:nth-child(1),
+.members-table td:nth-child(2) {
+  overflow-wrap: anywhere;
 }
 
 .status-dot::before {

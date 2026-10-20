@@ -7,6 +7,7 @@ import { projectService } from '../../services/documentService';
 import { isCustomTemplateId } from '../../services/templateService';
 import { formatSlideDeck } from '../../utils/slideMapping';
 import { parseDeckMaster } from '../../utils/deckMaster';
+import { useI18n } from '../../i18n/I18nContext';
 import './PresentPage.css';
 
 /**
@@ -16,6 +17,7 @@ import './PresentPage.css';
  * over a BroadcastChannel scoped to this project (see the "presenting" effect in EditorPage).
  */
 export default function PresentPage() {
+  const { tr } = useI18n();
   const { id } = useParams();
   const [project, setProject] = useState(null);
   const [slides, setSlides] = useState([]);
@@ -25,7 +27,7 @@ export default function PresentPage() {
   const channelRef = useRef(null);
 
   useEffect(() => {
-    document.title = 'Màn hình khán giả — LecGen';
+    document.title = `${tr('Màn hình khán giả')} - LecGen`;
     let cancelled = false;
     (async () => {
       try {
@@ -35,11 +37,11 @@ export default function PresentPage() {
         setProject(proj);
         setSlides(formatSlideDeck(pages || [], proj.presentationMode, isCustomTemplateId(proj.templateId) ? undefined : proj.templateId));
       } catch (err) {
-        if (!cancelled) setError(err.message || 'Không tải được bài trình chiếu');
+        if (!cancelled) setError(err.message || tr('Không tải được bài trình chiếu'));
       }
     })();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, tr]);
 
   useEffect(() => {
     const channel = new BroadcastChannel(`lecgen-present-${id}`);
@@ -70,7 +72,7 @@ export default function PresentPage() {
   }, []);
 
   if (error) return <div className="aud-page aud-msg">{error}</div>;
-  if (!project) return <div className="aud-page aud-msg">Đang tải bài trình chiếu…</div>;
+  if (!project) return <div className="aud-page aud-msg">{tr('Đang tải bài trình chiếu…')}</div>;
 
   const deckMaster = parseDeckMaster(project.deckMaster);
   const slide = slides[state.index];
@@ -87,11 +89,11 @@ export default function PresentPage() {
           />
         </SlideTransition>
       </div>
-      {!connected && <div className="aud-wait">Đang chờ người thuyết trình…</div>}
+      {!connected && <div className="aud-wait">{tr('Đang chờ người thuyết trình…')}</div>}
       <button
         type="button"
         className="aud-full"
-        title="Toàn màn hình"
+        title={tr('Toàn màn hình')}
         onClick={(event) => { event.stopPropagation(); document.documentElement.requestFullscreen?.().catch(() => {}); }}
       >
         <Maximize2 size={16} />
