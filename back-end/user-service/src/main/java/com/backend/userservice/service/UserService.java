@@ -2,9 +2,12 @@ package com.backend.userservice.service;
 
 import com.backend.userservice.constant.RoleEnum;
 import com.backend.userservice.constant.Status;
+import com.backend.userservice.dto.request.AdminCreateUserRequest;
+import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.dto.request.CreateUserRequest;
 import com.backend.userservice.dto.request.EmailRequest;
 import com.backend.userservice.dto.request.UpdateUserRequest;
+import com.backend.userservice.dto.request.UserSearchRequest;
 import com.backend.userservice.dto.request.VerifyCodeRequest;
 import com.backend.userservice.dto.response.RoleResponse;
 import com.backend.userservice.dto.response.UserPagination;
@@ -21,9 +24,11 @@ import com.backend.userservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -69,6 +74,84 @@ public class UserService {
         UserEntity user = userRepository.findById(UUID.fromString(uuid))
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
         return toUserResponse(user);
+    }
+
+    public UserResponse createUserByAdmin(AdminCreateUserRequest request) {
+        String email = normalizeEmail(request.getEmail());
+        if (userRepository.existsByEmail(email)) {
+            throw new AppException(ErrorCode.USER_EXISTED);
+        }
+
+        UserEntity user = UserEntity.builder()
+                .email(email)
+                .username(generateUsernameFromEmail(email))
+                .password(passwordEncoder.encode(request.getPassword()))
+                .status(request.getStatus() != null ? request.getStatus() : Status.USER_STATUS.ACTIVE)
+                .emailVerified(request.getEmailVerified() == null || request.getEmailVerified())
+                .roles(resolveRoles(request.getRoles()))
+                .build();
+
+        user.setProfile(UserProfileEntity.builder()
+                .fullName(request.getFullName().trim())
+                .dateOfBirth(request.getDateOfBirth())
+                .phoneNumber(trimToNull(request.getPhoneNumber()))
+                .avatarUrl(trimToNull(request.getAvatarUrl()))
+                .build());
+
+        try {
+            return toUserResponse(userRepository.save(user));
+        } catch (DataIntegrityViolationException exception) {
+            throw new AppException(ErrorCode.USER_EXISTED);
+        }
+    }
+
+    public UserResponse updateUserByAdmin(UUID userId, AdminUpdateUserRequest request) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+
+        if (request.getEmail() != null) {
+            String email = normalizeEmail(request.getEmail());
+            userRepository.findByEmail(email)
+                    .filter(existing -> !existing.getId().equals(userId))
+                    .ifPresent(existing -> {
+                        throw new AppException(ErrorCode.USER_EXISTED);
+                    });
+            user.setEmail(email);
+        }
+        if (request.getPassword() != null && !request.getPassword().isBlank()) {
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+        }
+        if (request.getStatus() != null) {
+            user.setStatus(request.getStatus());
+        }
+        if (request.getEmailVerified() != null) {
+            user.setEmailVerified(request.getEmailVerified());
+        }
+        if (request.getRoles() != null) {
+            user.setRoles(resolveAdminRolesWithoutChangingPlan(user.getRoles(), request.getRoles()));
+        }
+
+        UserProfileEntity profile = user.getProfile();
+        if (profile == null) {
+            profile = UserProfileEntity.builder().build();
+            user.setProfile(profile);
+        }
+        if (request.getFullName() != null) {
+            profile.setFullName(request.getFullName().trim());
+        }
+        profile.setDateOfBirth(request.getDateOfBirth());
+        if (request.getPhoneNumber() != null) {
+            profile.setPhoneNumber(trimToNull(request.getPhoneNumber()));
+        }
+        if (request.getAvatarUrl() != null) {
+            profile.setAvatarUrl(trimToNull(request.getAvatarUrl()));
+        }
+
+        try {
+            return toUserResponse(userRepository.save(user));
+        } catch (DataIntegrityViolationException exception) {
+            throw new AppException(ErrorCode.USER_EXISTED);
+        }
     }
 
     public UserResponse updateUser(UUID userId, UpdateUserRequest request) {
@@ -122,11 +205,20 @@ public class UserService {
         log.info("[user-service] xóa user thành công: {}", userId);
     }
 
-    public UserPagination getAllUsers(int page, int size) {
-        log.info("[user-service] lấy danh sách user, trang: {}, kích thước: {}", page, size);
-        Pageable pageable = PageRequest.of(page, size, Sort.by("username").ascending());
+    public UserPagination getAllUsers(UserSearchRequest request) {
+        int safePage = Math.max(request.getPage(), 0);
+        int safeSize = Math.min(Math.max(request.getSize(), 1), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
 
-        Page<UserResponse> result = userRepository.findAll(pageable).map(this::toUserResponse);
+        String normalizedSearch = trimToNull(request.getSearch());
+        normalizedSearch = normalizedSearch == null
+                ? null
+                : "%" + normalizedSearch.toLowerCase(Locale.ROOT) + "%";
+        String role = request.getRole();
+        String normalizedRole = role == null ? null : trimToNull(role.toUpperCase(Locale.ROOT));
+        Page<UserResponse> result = userRepository
+                .searchUsers(normalizedSearch, request.getStatus(), normalizedRole, pageable)
+                .map(this::toUserResponse);
 
         return UserPagination.builder()
                 .content(result.getContent())
@@ -200,5 +292,62 @@ public class UserService {
 
     public long countUnverifiedEmails() {
         return userRepository.countByEmailVerifiedFalse();
+    }
+
+    private Set<RoleEntity> resolveRoles(List<String> requestedRoles) {
+        List<String> roleNames = requestedRoles == null || requestedRoles.isEmpty()
+                ? List.of(RoleEnum.USER_FREE.name())
+                : requestedRoles.stream().distinct().toList();
+        List<RoleEntity> roles = roleRepository.findAllById(roleNames);
+        if (roles.size() != roleNames.size()) {
+            throw new AppException(ErrorCode.ROLE_NOT_FOUND);
+        }
+        return new HashSet<>(roles);
+    }
+
+    private Set<RoleEntity> resolveAdminRolesWithoutChangingPlan(
+            Set<RoleEntity> currentRoles,
+            List<String> requestedRoles
+    ) {
+        List<String> preservedRoles = currentRoles.stream()
+                .map(RoleEntity::getName)
+                .filter(roleName -> !RoleEnum.ADMIN.name().equals(roleName))
+                .toList();
+
+        List<String> roleNames = new ArrayList<>(preservedRoles.isEmpty()
+                ? List.of(RoleEnum.USER_FREE.name())
+                : preservedRoles);
+        if (requestedRoles.stream().anyMatch(RoleEnum.ADMIN.name()::equals)) {
+            roleNames.add(RoleEnum.ADMIN.name());
+        }
+        return resolveRoles(roleNames);
+    }
+
+    private String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) {
+            throw new AppException(ErrorCode.EMAIL_IS_REQUIRED);
+        }
+        return email.trim().toLowerCase();
+    }
+
+    private String generateUsernameFromEmail(String email) {
+        String base = email.substring(0, email.indexOf('@')).replaceAll("[^a-zA-Z0-9_]", "_");
+        if (base.isBlank()) {
+            base = "user";
+        }
+        String candidate = base;
+        int suffix = 1;
+        while (userRepository.findByUsername(candidate).isPresent()) {
+            candidate = base + "_" + suffix++;
+        }
+        return candidate;
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

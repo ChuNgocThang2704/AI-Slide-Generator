@@ -19,9 +19,17 @@ const normalizeApiResponse = (response) => {
 
 export const adminService = {
   // ── USER MANAGEMENT ──
-  async getUsers(page = 0, size = 10) {
+  async getUsers({
+    page = 0, size = 10, search = '', status = '', role = ''
+  } = {}) {
     const response = await apiClient.get('/users', {
-      params: { page, size }
+      params: {
+        page,
+        size,
+        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(status !== '' ? { status } : {}),
+        ...(role ? { role } : {})
+      }
     });
     const usersPage = normalizeApiResponse(response.data);
     const users = usersPage?.items || usersPage?.content || [];
@@ -48,6 +56,21 @@ export const adminService = {
 
     if (Array.isArray(usersPage?.items)) return { ...usersPage, items: enrichedUsers };
     return { ...usersPage, content: enrichedUsers };
+  },
+
+  async getUser(userId) {
+    const response = await apiClient.get(`/users/admin/${userId}`);
+    return normalizeApiResponse(response.data);
+  },
+
+  async createUser(payload) {
+    const response = await apiClient.post('/users/admin', payload);
+    return normalizeApiResponse(response.data);
+  },
+
+  async updateUser(userId, payload) {
+    const response = await apiClient.put(`/users/admin/${userId}`, payload);
+    return normalizeApiResponse(response.data);
   },
 
   async deleteUser(userId) {
