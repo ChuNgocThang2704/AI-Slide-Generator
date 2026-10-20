@@ -208,11 +208,7 @@ public class UserService {
     public UserPagination getAllUsers(UserSearchRequest request) {
         int safePage = Math.max(request.getPage(), 0);
         int safeSize = Math.min(Math.max(request.getSize(), 1), 100);
-        Sort.Direction direction = "desc".equalsIgnoreCase(request.getSortDirection())
-                ? Sort.Direction.DESC
-                : Sort.Direction.ASC;
-        String sortProperty = resolveUserSortProperty(request.getSortBy());
-        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, sortProperty));
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
 
         String normalizedSearch = trimToNull(request.getSearch());
         normalizedSearch = normalizedSearch == null
@@ -231,17 +227,6 @@ public class UserService {
                 .totalElements(result.getTotalElements())
                 .totalPages(result.getTotalPages())
                 .build();
-    }
-
-    private String resolveUserSortProperty(String sortBy) {
-        if (sortBy == null) {
-            return "username";
-        }
-        return switch (sortBy) {
-            case "email", "status", "lastLoginAt", "createdAt", "username" -> sortBy;
-            case "fullName" -> "profile.fullName";
-            default -> "username";
-        };
     }
 
     public UserResponse getUser(String id) {

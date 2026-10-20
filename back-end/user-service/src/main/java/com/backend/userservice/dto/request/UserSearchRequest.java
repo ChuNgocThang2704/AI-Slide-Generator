@@ -11,6 +11,4 @@ public class UserSearchRequest {
     private String search;
     private Integer status;
     private String role;
-    private String sortBy = "username";
-    private String sortDirection = "asc";
 }
