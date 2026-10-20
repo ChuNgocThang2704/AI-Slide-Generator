@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from services.content.json_utils import parse_json_response
+from services.text_utils import visible_slide_characters
 
 _DEBUG_DIR = Path("outputs") / "debug"
 _GEMINI_REVIEW_ENABLE = os.getenv("TEXT_GEMINI_REVIEW_ENABLE", "true").lower() in ("1", "true", "yes")
@@ -197,34 +198,9 @@ def _sanitize_inline_markup(text: str) -> str:
     """Chuẩn hóa bất kỳ văn bản slide nào do AI viết thành văn bản thuần túy."""
     if text is None:
         return ""
-    t = unicodedata.normalize("NFKC", html.unescape(str(text))).strip()
+    t = visible_slide_characters(text)
     if not t:
         return ""
-    t = t.translate(str.maketrans({
-        "\u2018": "'",
-        "\u2019": "'",
-        "\u201c": '"',
-        "\u201d": '"',
-        "\u2013": "-",
-        "\u2014": "-",
-        "\u2026": "...",
-    }))
-    t = re.sub(r"<[^>\n]{1,80}>", " ", t)
-    t = re.sub(r"[•◦▪▫■□●○◆◇★☆✓✔✗✘➜→←↑↓↔]", " ", t)
-    cleaned_chars: List[str] = []
-    symbol_keep = set("$€£¥₫%‰+-=<>±×÷°")
-    for ch in t:
-        if ch == "\ufffd":
-            continue
-        cat = unicodedata.category(ch)
-        if cat[0] == "C":
-            cleaned_chars.append(" ")
-            continue
-        if cat[0] == "S" and ch not in symbol_keep:
-            cleaned_chars.append(" ")
-            continue
-        cleaned_chars.append(ch)
-    t = "".join(cleaned_chars)
     # Remove balanced presentation markup while preserving programming
     # operators such as exponentiation (`x ** 2`) and bare identifiers.
     t = re.sub(r"(?<!\*)\*\*([^*\n]+)\*\*(?!\*)", r"\1", t)

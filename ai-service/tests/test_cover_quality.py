@@ -36,3 +36,17 @@ def test_no_body_topic_does_not_invent_subtitle():
         {"title": "Summary", "layout": "thankyou"},
     ]}
     assert normalize_cover(deck)["slides"][0]["bullets"] == ["Definition: some fact"]
+
+
+def test_preview_skips_framing_slides_and_reads_without_colons():
+    deck = {"slides": [
+        {"title": "Chuẩn hóa CSDL", "layout": "intro", "bullets": ["Định nghĩa: quá trình tổ chức dữ liệu"]},
+        {"title": "Mục tiêu Bài học", "layout": "split_columns"},
+        {"title": "Đặt vấn đề: Dị thường trong bảng DANGKY", "layout": "text_only"},
+        {"title": "Phụ thuộc hàm", "layout": "text_only"},
+        {"title": "Executive Summary: A Year", "layout": "text_only"},
+        {"title": "Tổng kết", "layout": "thankyou"},
+    ]}
+    subtitle = normalize_cover(deck)["slides"][0]["bullets"][0]
+    assert subtitle == "Đặt vấn đề – Dị thường trong bảng DANGKY · Phụ thuộc hàm"
+    assert ":" not in subtitle

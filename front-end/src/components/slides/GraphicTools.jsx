@@ -1,48 +1,8 @@
-import { useState } from 'react';
-import { ICON_NAMES, PICKER_SHAPES, isValidColor } from '../../utils/shapeLibrary';
-import { ShapeGlyph } from './ElementGlyphs';
-import { ICON_COMPONENTS } from './iconMap';
+import { isValidColor } from '../../utils/shapeLibrary';
 import './GraphicTools.css';
 import { useI18n } from '../../i18n/I18nContext';
 
 const stop = (event) => event.stopPropagation();
-
-/** Popover for adding a shape or an icon to the slide. */
-export function ShapePicker({ onAddShape, onAddIcon, color }) {
-  const { tr } = useI18n();
-  const [tab, setTab] = useState('shapes');
-  return (
-    <div className="graphic-picker" onPointerDown={stop}>
-      <div className="gp-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'shapes'} className={tab === 'shapes' ? 'active' : ''} onClick={() => setTab('shapes')}>{tr('Hình khối')}</button>
-        <button type="button" role="tab" aria-selected={tab === 'icons'} className={tab === 'icons' ? 'active' : ''} onClick={() => setTab('icons')}>{tr('Biểu tượng')}</button>
-      </div>
-      {tab === 'shapes' ? (
-        <div className="gp-grid shapes">
-          {PICKER_SHAPES.map((shape) => (
-            <button key={shape.id} type="button" className="gp-item" title={shape.label} aria-label={shape.label} onClick={() => onAddShape(shape.id)}>
-              <span className="gp-preview">
-                <ShapeGlyph element={{ shape: shape.id, fill: shape.kind === 'line' ? 'transparent' : color, borderColor: shape.kind === 'line' ? color : 'transparent', borderWidth: shape.kind === 'line' ? 3 : 0 }} />
-              </span>
-              <small>{shape.label}</small>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="gp-grid icons">
-          {ICON_NAMES.map((name) => {
-            const Icon = ICON_COMPONENTS[name];
-            return (
-              <button key={name} type="button" className="gp-item icon" title={name} aria-label={name} onClick={() => onAddIcon(name)}>
-                <Icon size={20} color={color} />
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const hexOr = (value, fallback) => (isValidColor(value) ? value : fallback);
 

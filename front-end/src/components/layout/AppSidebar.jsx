@@ -48,14 +48,16 @@ export default function AppSidebar() {
   const groups = [
     {
       label: tr('Tạo'),
-      items: [{ to: '/generate', label: tr('Tạo slide'), icon: Sparkles }],
+      items: [
+        { to: '/generate', label: tr('Tạo slide'), icon: Sparkles },
+        { to: '/script', label: tr('Kịch bản'), icon: Clapperboard },
+      ],
     },
     {
       label: tr('Thư viện'),
       items: [
         { to: '/documents', label: tr('Tài liệu'), icon: FileText },
         { to: '/templates', label: tr('Mẫu slide'), icon: PanelsTopLeft },
-        { to: '/script', label: tr('Kịch bản'), icon: Clapperboard },
       ],
     },
     {

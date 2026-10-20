@@ -1,6 +1,8 @@
 package com.backend.documentservice.controller;
 
 import com.backend.documentservice.dto.response.ApiResponse;
+import com.backend.documentservice.exception.AppException;
+import com.backend.documentservice.exception.ErrorCode;
 import com.backend.documentservice.service.LectureScriptService;
 import com.backend.documentservice.service.ScriptSetService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -29,6 +31,7 @@ import java.util.UUID;
 public class LectureScriptController {
 
     private static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final String PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
     private final LectureScriptService lectureScriptService;
     private final ScriptSetService scriptSetService;
@@ -67,6 +70,39 @@ public class LectureScriptController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"kich-ban-dung.xlsx\"")
                 .contentType(MediaType.parseMediaType(XLSX))
                 .body(lectureScriptService.export(request));
+    }
+
+    /** The deck with the narration in its notes: from an uploaded file, or the one kept with a saved set. */
+    @PostMapping(value = "/export-pptx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<byte[]> exportPptx(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "setId", required = false) UUID setId,
+            @RequestParam(value = "itemId", required = false) String itemId,
+            @RequestParam("rows") String rows,
+            @RequestParam(value = "language", required = false, defaultValue = "vi") String language,
+            @RequestParam(value = "subtitles", required = false, defaultValue = "false") boolean subtitles) {
+        byte[] body;
+        if ((file == null || file.isEmpty()) && setId != null) {
+            ScriptSetService.Deck deck = scriptSetService.findDeck(setId, currentUserId(), itemId);
+            if (deck == null) {
+                throw new AppException(ErrorCode.DOCUMENT_NOT_FOUND,
+                        "Chưa lưu file slide của kịch bản này, hãy chọn lại file .pptx");
+            }
+            body = lectureScriptService.exportPptx(deck.bytes(), deck.fileName(), rows, language, subtitles);
+        } else {
+            body = lectureScriptService.exportPptx(file, rows, language, subtitles);
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"slides-loi-thoai.pptx\"")
+                .contentType(MediaType.parseMediaType(PPTX))
+                .body(body);
+    }
+
+    @PutMapping(value = "/sets/{id}/decks/{itemId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<Void> saveDeck(@PathVariable UUID id, @PathVariable String itemId,
+                                      @RequestParam("file") MultipartFile file) {
+        scriptSetService.saveDeck(id, currentUserId(), itemId, file);
+        return ApiResponse.<Void>builder().message("Đã lưu file slide").build();
     }
 
     @GetMapping("/sets")

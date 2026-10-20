@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Shapes, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import { GraphicInspector, ShapePicker } from './GraphicTools';
+import { createPortal } from 'react-dom';
+import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { GraphicInspector } from './GraphicTools';
 import { ArtGlyph, IconGlyph, ShapeGlyph } from './ElementGlyphs';
-import { createIconElement, createShapeElement } from '../../utils/shapeLibrary';
 import {
   alignPatches, applyPatches, boundsOf, cloneSelection, distributePatches, expandToGroups, groupElements, hasGroup,
   marqueeSelect, moveWithinSlide, newElementId, reorderLayers, selectable, snapBox, toggleInSelection, ungroupElements,
@@ -195,7 +195,13 @@ export default function ElementCanvas({
   const [editingId, setEditingId] = useState(null);
   const [hasClipboard, setHasClipboard] = useState(Boolean(getClipboard()));
   const [guides, setGuides] = useState({ x: null, y: null });
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [actionsHost, setActionsHost] = useState(null);
+  // The host is committed in the same pass as the canvas, so it is looked up just after.
+  useLayoutEffect(() => {
+    if (readonly) return undefined;
+    const frame = requestAnimationFrame(() => setActionsHost(document.getElementById('element-canvas-actions-host')));
+    return () => cancelAnimationFrame(frame);
+  }, [readonly]);
   const [formatOpen, setFormatOpen] = useState(false);
   const [alignOpen, setAlignOpen] = useState(false);
   // A panel opened for one slide does not follow the user to the next one.
@@ -203,7 +209,7 @@ export default function ElementCanvas({
   const [panelSlideKey, setPanelSlideKey] = useState(slideKey);
   if (panelSlideKey !== slideKey) {
     setPanelSlideKey(slideKey);
-    setPickerOpen(false); setFormatOpen(false); setAlignOpen(false);
+    setFormatOpen(false); setAlignOpen(false);
   }
   const [multi, setMulti] = useState([]);
   const [marquee, setMarquee] = useState(null);
@@ -254,22 +260,6 @@ export default function ElementCanvas({
     const element = createTextElement();
     commit([...latest.current.elements, element]);
     setSelectedId(element.id);
-  };
-
-  const accentColor = themeData.accent || themeData.primary || '#6c63ff';
-
-  const addShape = (shape) => {
-    const element = createShapeElement(shape, { accent: accentColor });
-    commit([...latest.current.elements, element]);
-    setSelectedId(element.id);
-    setPickerOpen(false);
-  };
-
-  const addIcon = (icon) => {
-    const element = createIconElement(icon, { accent: accentColor });
-    commit([...latest.current.elements, element]);
-    setSelectedId(element.id);
-    setPickerOpen(false);
   };
 
   const cloneElementList = (list) => list.map((item) => ({ ...item, style: item.style ? { ...item.style } : undefined }));
@@ -392,7 +382,6 @@ export default function ElementCanvas({
 
   // Dragging on empty canvas draws a selection rectangle.
   const startMarquee = (event) => {
-    setPickerOpen(false);
     setFormatOpen(false);
     setAlignOpen(false);
     if (event.button !== undefined && event.button !== 0) return;
@@ -760,44 +749,18 @@ export default function ElementCanvas({
     window.addEventListener('pointerup', up, { once: true });
   };
 
-  return (
-    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
-      {preserveTemplate ? (
-        <div className="element-canvas-template">
-          <EditableSlide slide={{ ...slide, elements: [] }} theme={theme} readonly />
-        </div>
-      ) : THEMES[theme] && !slide?.richText?._noOrnaments ? (
-        // Custom (uploaded) templates have no built-in ornaments; the fallback
-        // decoration would stamp a stray indigo bar on every one of them.
-        <BgDecorations theme={theme} />
-      ) : null}
-      {Array.isArray(slide?.richText?._decor) && slide.richText._decor.length > 0 && (
-        <TemplateArt
-          art={slide.richText._noOrnaments ? slide.richText._decor.filter(isBackdrop) : slide.richText._decor}
-          onPick={readonly || !onAdoptArt ? undefined : onAdoptArt}
-        />
-      )}
-      {!readonly && <div className={`element-canvas-actions${pickerOpen || formatOpen || alignOpen ? ' open' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
+  // The editor gives the main canvas a place for its tools above the slide (see EditorPage), so the
+  // bar never covers the content; anywhere else it floats over the slide's top-right corner.
+  const actionBar = (
+<div className={`element-canvas-actions${formatOpen || alignOpen ? ' open' : ''}${actionsHost ? ' docked' : ''}`} onPointerDown={(event) => event.stopPropagation()}>
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={handleImageUpload}/>
         <button type="button" onClick={addText} title={tr('Thêm ô chữ')}><Plus size={15}/> {tr('Chữ')}</button>
-        <span className="ea-anchor">
-          <button
-            type="button"
-            className={pickerOpen ? 'active' : ''}
-            onClick={() => { setPickerOpen((open) => !open); setFormatOpen(false); setAlignOpen(false); }}
-            title={tr('Thêm hình khối hoặc biểu tượng')}
-            aria-expanded={pickerOpen}
-          >
-            <Shapes size={15}/> {tr('Hình')}
-          </button>
-          {pickerOpen && <ShapePicker color={accentColor} onAddShape={addShape} onAddIcon={addIcon} />}
-        </span>
         {(selectedElement?.type === 'shape' || selectedElement?.type === 'icon') && (
           <span className="ea-anchor">
             <button
               type="button"
               className={formatOpen ? 'active' : ''}
-              onClick={() => { setFormatOpen((open) => !open); setPickerOpen(false); setAlignOpen(false); }}
+              onClick={() => { setFormatOpen((open) => !open); setAlignOpen(false); }}
               disabled={selectedElement?.locked}
               title={tr('Định dạng hình: màu, viền, độ mờ')}
               aria-expanded={formatOpen}
@@ -890,7 +853,7 @@ export default function ElementCanvas({
           <button
             type="button"
             className={alignOpen ? 'active' : ''}
-            onClick={() => { setAlignOpen((open) => !open); setPickerOpen(false); setFormatOpen(false); }}
+            onClick={() => { setAlignOpen((open) => !open); setFormatOpen(false); }}
             disabled={!selectionIds.length}
             title={tr('Căn chỉnh, phân bố và gộp nhóm')}
             aria-expanded={alignOpen}
@@ -914,7 +877,27 @@ export default function ElementCanvas({
           {selectedElement?.locked ? <Unlock size={15}/> : <Lock size={15}/>}
         </button>
         <button type="button" className="danger" onClick={removeSelected} disabled={!selectedId || selectedElement?.locked} title={tr('Xóa (Delete)')}><Trash2 size={15}/></button>
-      </div>}
+      </div>
+  );
+
+  return (
+    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
+      {preserveTemplate ? (
+        <div className="element-canvas-template">
+          <EditableSlide slide={{ ...slide, elements: [] }} theme={theme} readonly />
+        </div>
+      ) : THEMES[theme] && !slide?.richText?._noOrnaments ? (
+        // Custom (uploaded) templates have no built-in ornaments; the fallback
+        // decoration would stamp a stray indigo bar on every one of them.
+        <BgDecorations theme={theme} />
+      ) : null}
+      {Array.isArray(slide?.richText?._decor) && slide.richText._decor.length > 0 && (
+        <TemplateArt
+          art={slide.richText._noOrnaments ? slide.richText._decor.filter(isBackdrop) : slide.richText._decor}
+          onPick={readonly || !onAdoptArt ? undefined : onAdoptArt}
+        />
+      )}
+      {!readonly && (actionsHost ? createPortal(actionBar, actionsHost) : actionBar)}
 
       {isMulti && selectionBounds && (
         <div

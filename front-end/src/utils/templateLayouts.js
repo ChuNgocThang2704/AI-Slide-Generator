@@ -142,8 +142,15 @@ function measureBody(html, width, size, { lineHeight = 1.5, cols = 1, mode = 'li
   }
   const indent = mode === 'plain' ? 0 : LIST_INDENT_EM;
   const colW = cols > 1 ? (width - 40 * (cols - 1)) / cols : width;
-  const heights = itemHeights(items, colW, size, lineHeight, indent);
   const trailing = mode === 'plain' && items.length > 1 ? size * 0.6 : 0;
+  // A two-column slide breaks at its second heading, not where the columns would balance:
+  // the box is as tall as the longer of its two groups.
+  const breakAt = cols === 2 ? String(html || '').search(/<li\b[^>]*slide-column-start/i) : -1;
+  if (breakAt > 0) {
+    const groupHeight = (part) => packColumns(itemHeights(splitItems(part), colW, size, lineHeight, indent), gap, 1);
+    return Math.ceil(Math.max(groupHeight(html.slice(0, breakAt)), groupHeight(html.slice(breakAt))) + 10 + trailing);
+  }
+  const heights = itemHeights(items, colW, size, lineHeight, indent);
   return Math.ceil(packColumns(heights, gap, cols) + 10 + trailing);
 }
 
@@ -160,16 +167,39 @@ function planBody(html, width, maxHeight, { min = 13, max = 24, ...options } = {
 }
 
 // `extra` is padding a title treatment adds (the underline reserves space below).
+// Lines a title takes when it wraps at word boundaries, as the canvas does: counting characters
+// alone said "Executive Overview: 2025 Performance Review" took two lines where it takes three,
+// and the subtitle placed under two lines was then covered by the third.
+function wrappedLines(text, cpl) {
+  const words = String(text || '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return 1;
+  let lines = 1;
+  let used = 0;
+  words.forEach((word) => {
+    if (word.length > cpl) {
+      lines += (used ? 1 : 0) + Math.ceil(word.length / cpl) - 1;
+      used = word.length % cpl;
+      return;
+    }
+    if (used && used + 1 + word.length > cpl) {
+      lines += 1;
+      used = word.length;
+    } else {
+      used += (used ? 1 : 0) + word.length;
+    }
+  });
+  return lines;
+}
+
 function fitTitle(text, width, { max, min = 22, maxLines = 2, weight = 700, extra = 0 }) {
-  const len = Math.max(1, textLength(text));
-  const glyph = weight >= 700 ? 0.54 : 0.5;
+  // Average advance of a bold display face (Nunito, Plus Jakarta, Playfair ...) is close to 0.58em.
+  const glyph = weight >= 700 ? 0.58 : 0.52;
+  const linesAt = (size) => wrappedLines(text, Math.max(6, Math.floor((width - 16) / (size * glyph))));
   let size = max;
   for (; size > min; size -= 1) {
-    const cpl = Math.max(6, Math.floor((width - 16) / (size * glyph)));
-    if (Math.ceil(len / cpl) <= maxLines) break;
+    if (linesAt(size) <= maxLines) break;
   }
-  const cpl = Math.max(6, Math.floor((width - 16) / (size * glyph)));
-  const lines = Math.max(1, Math.min(maxLines + 1, Math.ceil(len / cpl)));
+  const lines = Math.max(1, Math.min(maxLines + 1, linesAt(size)));
   return { size, lines, height: Math.ceil(lines * size * 1.18 + 8 + extra) };
 }
 
@@ -314,6 +344,7 @@ export function suggestVariant(slide, index, theme) {
   if (kind === 'image') return ['image-right', 'image-left', 'image-focus', 'image-top'][index % 4];
   if (kind === 'data') return index % 2 ? 'data-side' : 'data-full';
   if (kind !== 'text') return null;
+  if (slide?.type === 'twoColumn') return 'columns';
   const body = elements.find((el) => el.type === 'text' && el.role === 'body');
   const html = body?.content || (Array.isArray(slide?.bullets) ? slide.bullets.map((b) => `<li>${b}</li>`).join('') : '');
   const items = itemCount(html);
@@ -332,10 +363,8 @@ export function layoutTemplateElements(slide, source, theme, colors) {
   // An uploaded template's art can reserve part of the slide (see templateArt.js).
   const D = { ...designOf(theme), ...(slide?.richText?._safe || {}) };
   const fitT = (text, width, options) => fitTitle(text, width, { ...options, extra: D.decor ? 12 : 0 });
-  const withoutBodies = source.some((el) => el.type === 'table')
-    ? source.filter((el) => !(el.type === 'text' && el.role === 'body')) : source;
   const elements = normalizeBoundaryElements(
-    mergeColumnPairs(mergeLayoutBodies(withoutBodies)), slide.type, theme,
+    mergeColumnPairs(mergeLayoutBodies(source)), slide.type, theme,
   ).map((el) => ({ ...el, style: el.style ? { ...el.style } : undefined }));
 
   const kind = layoutKindOf(slide, elements);
@@ -353,7 +382,9 @@ export function layoutTemplateElements(slide, source, theme, colors) {
 
   // Compositions centred on the whole canvas would run into art on one side, so a
   // slide with a reserved area uses their left-aligned counterparts.
-  const chosenVariant = resolveVariant(kind, slide?.richText?._layoutVariant, theme, { bullets, chars });
+  // A two-column slide is laid out in columns unless the user picked another composition.
+  const requestedVariant = slide?.richText?._layoutVariant || (slide?.type === 'twoColumn' ? 'columns' : undefined);
+  const chosenVariant = resolveVariant(kind, requestedVariant, theme, { bullets, chars });
   const variant = slide?.richText?._safe
     ? ({ centered: 'classic', 'cover-center': 'cover-left', 'closing-center': 'closing-list' }[chosenVariant] || chosenVariant)
     : chosenVariant;
@@ -560,7 +591,7 @@ export function layoutTemplateElements(slide, source, theme, colors) {
     // width even where a theme keeps text clear of a decoration.
     const RW = 896;
     const WW = RW - P;
-    const describes = bodies.length && bodyHtml && !visuals.some((el) => el.type === 'table');
+    const describes = bodies.length && bodyHtml;
     // The strip above a chart holds a caption of a line or two. Text that only fits there by
     // shrinking below a readable size (several bullets) goes into a rail beside the chart instead
     // of running under it.

@@ -1,4 +1,5 @@
-"""Lecture script for an uploaded deck: write it, rewrite it on request, export it to Excel.
+"""Lecture script for an uploaded deck: write it, rewrite it on request, export it to Excel
+or into the deck's own speaker notes.
 
 A feature of its own: it reads a finished deck and never goes through slide generation.
 """
@@ -6,7 +7,9 @@ A feature of its own: it reads a finished deck and never goes through slide gene
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
+from urllib.parse import quote
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -17,6 +20,7 @@ import routes.api as core
 from services.lecture_script import (
     MAX_SLIDES, estimated_minutes, read_deck, tidy_script, translate_scripts, word_count, write_script,
 )
+from services.lecture_script_pptx import DeckMismatch, write_script_into_deck
 from services.lecture_script_xlsx import build_workbook_of
 
 router = APIRouter(prefix="/api/lecture-script")
@@ -198,3 +202,46 @@ async def export(request: ExportRequest):
             "X-Script-Words": str(sum(word_count(row["script"]) for sheet in sheets for row in sheet["rows"])),
         },
     )
+
+
+@router.post("/export-pptx")
+async def export_pptx(
+    file: UploadFile = File(...), rows: str = Form(...), language: str = Form("vi"), subtitles: str = Form("false"),
+):
+    """The deck the script was made from, with each slide's lines in its speaker notes.
+
+    `rows` is the script as JSON ([{scene, slide, script, alt}]); `subtitles` adds the other
+    language under each slide's lines. Only .pptx: a PDF has no notes to write into."""
+    name = file.filename or "slides.pptx"
+    if not name.lower().endswith(".pptx"):
+        raise HTTPException(status_code=400, detail="Chỉ ghi được lời thoại vào file .pptx (file PDF không có phần ghi chú).")
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="File rỗng")
+    if len(data) > _MAX_FILE_BYTES:
+        raise HTTPException(status_code=400, detail="File quá lớn (tối đa 80MB)")
+    try:
+        parsed = json.loads(rows)
+        script_rows = [ScriptRow(**row).model_dump() for row in parsed if isinstance(row, dict)]
+    except Exception:
+        raise HTTPException(status_code=400, detail="Kịch bản gửi lên không hợp lệ")
+    if not any(row["script"].strip() for row in script_rows):
+        raise HTTPException(status_code=400, detail="Kịch bản trống")
+    try:
+        out = await asyncio.to_thread(
+            write_script_into_deck, data, script_rows,
+            language="en" if language == "en" else "vi",
+            with_subtitles=str(subtitles).strip().lower() in {"1", "true", "yes", "on"},
+        )
+    except DeckMismatch as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except Exception as error:
+        print(f"[lecture_script] cannot write notes into {name!r}: {error!r}")
+        raise HTTPException(status_code=400, detail="Không mở được file. Hãy dùng file .pptx không bị khoá.")
+    stem = name[:-5]
+    return Response(
+        content=out,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"Content-Disposition": f"attachment; filename=\"slides-loi-thoai.pptx\"; filename*=UTF-8''{quote(stem + ' - lời thoại.pptx')}"},
+    )
+

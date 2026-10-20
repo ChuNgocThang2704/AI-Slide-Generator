@@ -120,5 +120,11 @@ class PlanLimitsTest(unittest.TestCase):
         )
 
 
+    def test_slide_count_reads_the_hyphenated_english_compound(self):
+        self.assertEqual(detect_requested_slide_count("An 8-slide presentation for a board meeting"), 8)
+        self.assertEqual(detect_requested_slide_count("a 10-slide deck"), 10)
+        # A range still reads its last figure, as before.
+        self.assertEqual(detect_requested_slide_count("about 2-3 slides"), 3)
+
 if __name__ == "__main__":
     unittest.main()

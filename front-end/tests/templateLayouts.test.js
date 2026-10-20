@@ -122,13 +122,28 @@ test('extra user text, image crop and notes survive layout changes', () => {
   assert.equal(output.elements.find((el) => el.type === 'image').objectPositionX, 30);
 });
 
+// Bullets that only repeat what the table holds.
+const tabled = { ...slide, bullets: ['Year 2020 total 0', 'Year 2021: total 10', 'Year 2022 total 20'] };
+
 test('table layouts contain the title and table, not duplicate bullets', () => {
   for (const theme of [...themes, 'tech-purple']) {
-    const output = reflowSlideTemplate({ ...slide, table }, theme);
+    const output = reflowSlideTemplate({ ...tabled, table }, theme);
     assert.deepEqual(output.elements.map((el) => el.type), ['text', 'table']);
     assert.equal(output.elements[0].content, slide.title);
     assert.equal(output.elements[1].data, table);
-    assert.deepEqual(toSlidePageUpdate(output).bullets, slide.bullets);
+    assert.deepEqual(toSlidePageUpdate(output).bullets, tabled.bullets);
+  }
+});
+
+test('points the table does not hold are shown with it and saved as they were', () => {
+  for (const theme of [...themes, 'tech-purple']) {
+    const mixed = { ...slide, bullets: ['Year 2020 total 0', ...slide.bullets] };
+    const output = reflowSlideTemplate({ ...mixed, table }, theme);
+    const body = output.elements.find((el) => el.role === 'body');
+    assert.ok(body && slide.bullets.every((bullet) => body.content.includes(bullet)));
+    assert.ok(!body.content.includes('Year 2020 total 0'));
+    assert.deepEqual(toSlidePageUpdate(output).bullets, mixed.bullets);
+    for (const el of output.elements) assert.ok(el.x >= 0 && el.y >= 0 && el.x + el.width <= 960 && el.y + el.height <= 540, theme);
   }
 });
 
@@ -166,9 +181,13 @@ test('table title is used if slide title is missing', () => {
 
 test('full-width headings do not leave an empty description column on small tables', () => {
   for (const theme of ['playful-yellow', 'gradient-border', 'nature-green']) {
-    const output = reflowSlideTemplate({ ...slide, table: { headers: ['Year', 'Total'], rows: [[2025, 100]] } }, theme);
+    const small = { headers: ['Year', 'Total'], rows: [[2025, 100]] };
+    const output = reflowSlideTemplate({ ...slide, bullets: ['Year 2025 total 100'], table: small }, theme);
     assert.ok(output.elements.find((el) => el.type === 'table').width >= 800);
     assert.equal(output.elements.filter((el) => el.type === 'text').length, 1);
+    // A short note of its own goes above the table, which keeps the full width.
+    const noted = reflowSlideTemplate({ ...slide, bullets: ['Figures are provisional'], table: small }, theme);
+    assert.ok(noted.elements.find((el) => el.type === 'table').width >= 800);
   }
 });
 
@@ -261,7 +280,7 @@ test('custom templates import styles without importing PPTX geometry or losing c
 });
 
 test('custom table does not reintroduce bullets above the table', () => {
-  const content = prepareTemplateContent({ ...slide, table }, 'soft-blue');
+  const content = prepareTemplateContent({ ...tabled, table }, 'soft-blue');
   const match = customMatch(content);
   match.elements.push({ id: 'template-table', type: 'table', role: 'table', data: table, x: 64, y: 130, width: 832, height: 340 });
   const custom = applyCustomTemplateResult(content, match);
