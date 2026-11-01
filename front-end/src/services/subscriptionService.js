@@ -57,6 +57,11 @@ export const subscriptionService = {
     return normalizeApiResponse(response.data);
   },
 
+  async getPendingPayment() {
+    const response = await apiClient.get('/subscription/users/pending-payment');
+    return normalizeApiResponse(response.data);
+  },
+
   // Hủy gói hiện tại
   async cancel() {
     const response = await apiClient.post('/subscription/users/cancel');

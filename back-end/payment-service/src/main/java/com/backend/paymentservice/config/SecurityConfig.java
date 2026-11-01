@@ -31,6 +31,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/webhook/stripe").permitAll()
                 .requestMatchers(HttpMethod.POST, "/webhook/payos").permitAll()
                 .requestMatchers(HttpMethod.POST, "/create").permitAll()
+                .requestMatchers(HttpMethod.GET, "/internal/**").permitAll()
                 .anyRequest().authenticated());
 
         httpSecurity.oauth2ResourceServer(oauth2 -> oauth2

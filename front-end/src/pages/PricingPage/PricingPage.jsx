@@ -87,6 +87,7 @@ export default function PricingPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [quotas, setQuotas] = useState([]);
   const [history, setHistory] = useState([]);
+  const [pendingPayment, setPendingPayment] = useState(null);
 
   // Payment modal state
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -125,6 +126,7 @@ export default function PricingPage() {
       }
       await loadQuotas();
       await loadHistory();
+      setPendingPayment(await subscriptionService.getPendingPayment());
     } catch (err) {
       console.error('Lỗi lấy subscription:', err);
     } finally {
@@ -138,6 +140,11 @@ export default function PricingPage() {
 
   const handleChoose = async (planId) => {
     if (!isAuthenticated) { navigate('/register'); return; }
+
+    if (planId !== 'free' && pendingPayment) {
+      addToast(tr('Bạn đang có một đơn thanh toán chờ xử lý. Vui lòng hoàn tất đơn này trước.'), 'info');
+      return;
+    }
 
     if (planId === 'free') {
       setLoadingPlan('free');
@@ -347,6 +354,15 @@ export default function PricingPage() {
           </div>
         ) : null)}
 
+        {pendingPayment && (
+          <div className="current-sub-card" style={{ margin: '0 auto 28px', maxWidth: 720, borderColor: 'rgba(251, 191, 36, .5)' }}>
+            <h3 style={{ color: '#fbbf24', marginBottom: 8 }}>{tr('Đang chờ thanh toán')}</h3>
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              {tr('Bạn đang có đơn thanh toán chờ xử lý')} #{pendingPayment.orderCode}. {tr('Vui lòng hoàn tất đơn này trước khi chọn gói khác.')}
+            </p>
+          </div>
+        )}
+
         <div className="plans-grid">
           {PLANS.map((plan) => {
             const isCurrent = user?.plan === plan.id;
@@ -385,12 +401,14 @@ export default function PricingPage() {
                   className={`plan-btn ${plan.popular ? 'plan-btn-primary' : 'plan-btn-secondary'}`}
                   style={plan.popular && !isCurrent ? { background: `linear-gradient(135deg, ${plan.color}, #a855f7)` } : {}}
                   onClick={() => handleChoose(plan.id)}
-                  disabled={loadingPlan !== null || isCurrent}
+                  disabled={loadingPlan !== null || isCurrent || (plan.id !== 'free' && Boolean(pendingPayment))}
                 >
                   {loadingPlan === plan.id ? (
                     <Loader2 size={15} className="spin" style={{ margin: '0 auto' }} />
                   ) : isCurrent ? (
                     tr('Gói hiện tại')
+                  ) : plan.id !== 'free' && pendingPayment ? (
+                    tr('Có đơn chờ thanh toán')
                   ) : plan.id === 'free' ? (
                     tr('Bắt đầu miễn phí')
                   ) : (

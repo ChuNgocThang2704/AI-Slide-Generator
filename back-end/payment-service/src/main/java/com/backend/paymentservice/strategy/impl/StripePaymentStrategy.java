@@ -38,6 +38,9 @@ public class StripePaymentStrategy implements PaymentStrategy {
     @Value("${stripe.currency:usd}")
     private String defaultCurrency;
 
+    @Value("${app.payment-callback-secret}")
+    private String paymentCallbackSecret;
+
     @Override
     public String getProviderName() {
         return Constants.PAYMENT_PROVIDER.STRIPE;
@@ -120,7 +123,7 @@ public class StripePaymentStrategy implements PaymentStrategy {
 
         if (paymentCode != null) {
             try {
-                subscriptionClient.notifyPaymentSuccess(paymentCode);
+                subscriptionClient.notifyPaymentSuccess(paymentCode, paymentCallbackSecret);
             } catch (Exception e) {
                 log.error("[stripe-strategy] Lỗi khi gọi subscription-service kích hoạt gói cho orderCode {}: ", paymentCode, e);
             }

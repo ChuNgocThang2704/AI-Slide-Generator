@@ -48,6 +48,8 @@ jwt:
   signerKey: ${JWT_SIGNER_KEY}
 
 app:
+  payment-callback-secret: ${PAYMENT_CALLBACK_SECRET:change-this-in-production}
+  payment-reconciliation-cron: ${PAYMENT_RECONCILIATION_CRON:0 0 1 * * *}
   payment-service:
     url: ${PAYMENT_SERVICE_URL:http://localhost:8085/api/payment}
   rabbitmq:

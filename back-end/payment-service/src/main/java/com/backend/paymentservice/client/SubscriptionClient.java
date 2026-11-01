@@ -4,6 +4,7 @@ import com.backend.paymentservice.dto.response.ApiResponse;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 @FeignClient(
         name = "subscription-service",
@@ -12,5 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 public interface SubscriptionClient {
 
     @PostMapping("/internal/payment-callback")
-    ApiResponse<Void> notifyPaymentSuccess(@RequestParam("orderCode") Long orderCode);
+    ApiResponse<Void> notifyPaymentSuccess(
+            @RequestParam("orderCode") Long orderCode,
+            @RequestHeader("X-Payment-Callback-Secret") String callbackSecret);
 }

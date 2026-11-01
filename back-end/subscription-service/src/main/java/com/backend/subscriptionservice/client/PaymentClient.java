@@ -26,4 +26,10 @@ public interface PaymentClient {
             @PathVariable("paymentCode") Long paymentCode,
             @RequestParam("provider") String provider,
             @RequestHeader("Authorization") String authorization);
+
+    @GetMapping("/internal/{paymentCode}")
+    ApiResponse<Map<String, Object>> getPaymentLinkInformationInternal(
+            @PathVariable("paymentCode") Long paymentCode,
+            @RequestParam("provider") String provider,
+            @RequestHeader("X-Payment-Callback-Secret") String callbackSecret);
 }

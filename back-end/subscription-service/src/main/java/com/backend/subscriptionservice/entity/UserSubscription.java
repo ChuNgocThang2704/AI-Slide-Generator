@@ -11,7 +11,9 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 @Entity
-@Table(name = "user_subscriptions", indexes = {
+@Table(name = "user_subscriptions", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_user_subscriptions_order_code", columnNames = "order_code")
+}, indexes = {
         @Index(name = "idx_user_subscriptions_user_id", columnList = "user_id"),
         @Index(name = "idx_user_subscriptions_status", columnList = "status"),
         @Index(name = "idx_user_subscriptions_order_code", columnList = "order_code")
@@ -29,6 +31,9 @@ public class UserSubscription extends AbstractAuditingEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
+
+    @Version
+    private Long version;
 
     @Column(name = "user_id", nullable = false)
     private UUID userId;

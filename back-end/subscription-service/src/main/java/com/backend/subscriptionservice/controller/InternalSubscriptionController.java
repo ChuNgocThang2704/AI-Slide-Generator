@@ -6,6 +6,9 @@ import com.backend.subscriptionservice.service.UserSubscriptionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -20,6 +23,9 @@ import java.util.List;
 public class InternalSubscriptionController {
 
     private final UserSubscriptionService subscriptionService;
+
+    @Value("${app.payment-callback-secret}")
+    private String paymentCallbackSecret;
 
     @GetMapping("/quota/check")
     public ApiResponse<QuotaCheckResponse> checkQuota(@RequestParam UUID userId, @RequestParam String featureKey) {
@@ -50,7 +56,12 @@ public class InternalSubscriptionController {
     }
 
     @PostMapping("/payment-callback")
-    public ApiResponse<Void> handlePaymentCallback(@RequestParam Long orderCode) {
+    public ApiResponse<Void> handlePaymentCallback(
+            @RequestParam Long orderCode,
+            @RequestHeader("X-Payment-Callback-Secret") String callbackSecret) {
+        if (!paymentCallbackSecret.equals(callbackSecret)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid payment callback secret");
+        }
         subscriptionService.processPaymentCallback(orderCode);
         return ApiResponse.<Void>builder()
                 .message("Payment callback processed successfully")

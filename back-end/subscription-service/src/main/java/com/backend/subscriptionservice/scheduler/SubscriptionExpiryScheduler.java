@@ -19,5 +19,9 @@ public class SubscriptionExpiryScheduler {
         if (expired > 0) {
             log.info("[subscription-service] Downgraded {} expired subscription(s) to Free", expired);
         }
+        int expiredPayments = subscriptionService.expireStalePendingPayments();
+        if (expiredPayments > 0) {
+            log.info("[subscription-service] Expired {} stale pending payment(s)", expiredPayments);
+        }
     }
 }
