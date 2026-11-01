@@ -34,11 +34,14 @@ public interface UserSubscriptionRepository extends JpaRepository<UserSubscripti
      */
     Optional<UserSubscription> findByOrderCode(Long orderCode);
 
+    @Query("SELECT s FROM UserSubscription s WHERE s.status IN (1, 3) AND s.expireDate IS NOT NULL AND s.expireDate <= :now")
+    List<UserSubscription> findExpiredActiveSubscriptions(@Param("now") LocalDateTime now);
+
     /**
      * Lấy subscription đang hoạt động (ACTIVE hoặc CANCELED nhưng chưa hết hạn)
      */
     @Query("SELECT s FROM UserSubscription s WHERE s.userId = :userId AND " +
-           "(s.status = 1 OR (s.status = 3 AND (s.expireDate IS NULL OR s.expireDate > :now)))")
+           "((s.status = 1 OR s.status = 3) AND (s.expireDate IS NULL OR s.expireDate > :now))")
     Optional<UserSubscription> findActiveOrCanceledNotExpired(@Param("userId") UUID userId, @Param("now") LocalDateTime now);
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1")

@@ -120,6 +120,7 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
             info.put("id", data.getId());
             info.put("orderCode", data.getOrderCode());
             info.put("amount", data.getAmount());
+            info.put("currency", "VND");
             info.put("status", data.getStatus().name());
             return info;
         } catch (Exception e) {

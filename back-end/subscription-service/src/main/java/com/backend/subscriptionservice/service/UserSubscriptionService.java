@@ -18,6 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -181,6 +184,11 @@ public class UserSubscriptionService {
             return;
         }
 
+        if (sub.getStatus() != Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT) {
+            log.warn("[subscription-service] Ignoring payment callback for orderCode {} with status {}", orderCode, sub.getStatus());
+            return;
+        }
+
         deactivateAllActiveSubscriptions(sub.getUserId());
 
         SubscriptionPackage pack = packageRepository.findById(sub.getPackageId())
@@ -201,6 +209,80 @@ public class UserSubscriptionService {
         saveHistoryLog(sub.getUserId(), Constants.SUBSCRIPTION_ACTION.UPGRADE, pack.getCode(),
                 "Thanh toan " + sub.getPaymentProvider() + " thanh cong cho orderCode: " + orderCode);
         log.info("[subscription-service] Nâng cấp thành công gói {} cho userId: {}", pack.getCode(), sub.getUserId());
+    }
+
+    /**
+     * Recovery path for a missed webhook. The browser can request this check, but only the
+     * payment gateway's server-side response may activate the subscription.
+     */
+    @Transactional
+    public PaymentVerificationResponse verifyAndProcessPayment(UUID userId, Long orderCode) {
+        UserSubscription sub = subscriptionRepository.findByOrderCode(orderCode)
+                .orElseThrow(() -> new AppException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (!userId.equals(sub.getUserId())) {
+            throw new AppException(ErrorCode.UNAUTHORIZED);
+        }
+        if (Constants.PAYMENT_STATUS.SUCCESS.equals(sub.getPaymentStatus())) {
+            return PaymentVerificationResponse.builder()
+                    .orderCode(orderCode).paymentStatus(Constants.PAYMENT_STATUS.SUCCESS)
+                    .subscriptionActivated(true).message("Payment was already processed").build();
+        }
+        if (sub.getStatus() != Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT) {
+            return PaymentVerificationResponse.builder()
+                    .orderCode(orderCode).paymentStatus(sub.getPaymentStatus())
+                    .subscriptionActivated(false).message("Payment is not eligible for activation").build();
+        }
+
+        Map<String, Object> gatewayPayment = paymentClient.getPaymentLinkInformation(
+                orderCode, sub.getPaymentProvider(), currentAuthorizationHeader()).getData();
+        if (!isGatewayPaymentSuccessful(sub.getPaymentProvider(), gatewayPayment)
+                || !isGatewayAmountMatching(sub, gatewayPayment)) {
+            return PaymentVerificationResponse.builder()
+                    .orderCode(orderCode).paymentStatus(Constants.PAYMENT_STATUS.PENDING)
+                    .subscriptionActivated(false).message("Payment has not been confirmed by the gateway").build();
+        }
+
+        processPaymentCallback(orderCode);
+        return PaymentVerificationResponse.builder()
+                .orderCode(orderCode).paymentStatus(Constants.PAYMENT_STATUS.SUCCESS)
+                .subscriptionActivated(true).message("Payment verified and subscription activated").build();
+    }
+
+    public PaymentVerificationResponse getPaymentStatus(UUID userId, Long orderCode) {
+        UserSubscription sub = subscriptionRepository.findByOrderCode(orderCode)
+                .orElseThrow(() -> new AppException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (!userId.equals(sub.getUserId())) {
+            throw new AppException(ErrorCode.UNAUTHORIZED);
+        }
+        boolean activated = Constants.PAYMENT_STATUS.SUCCESS.equals(sub.getPaymentStatus())
+                && sub.getStatus() == Constants.SUBSCRIPTION_STATUS.ACTIVE;
+        return PaymentVerificationResponse.builder()
+                .orderCode(orderCode).paymentStatus(sub.getPaymentStatus())
+                .subscriptionActivated(activated)
+                .message(activated ? "Payment processed by webhook" : "Waiting for payment webhook")
+                .build();
+    }
+
+    @Transactional
+    public int expireDueSubscriptions() {
+        List<UserSubscription> expiredSubscriptions = subscriptionRepository
+                .findExpiredActiveSubscriptions(LocalDateTime.now());
+        if (expiredSubscriptions.isEmpty()) return 0;
+
+        SubscriptionPackage freePack = packageRepository
+                .findByCodeAndBillingCycle(Constants.PACKAGE_CODE.FREE, Constants.BILLING_CYCLE.MONTHLY)
+                .orElseThrow(() -> new AppException(ErrorCode.PACKAGE_NOT_FOUND));
+        LocalDateTime now = LocalDateTime.now();
+        for (UserSubscription expiredSub : expiredSubscriptions) {
+            expiredSub.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
+            subscriptionRepository.save(expiredSub);
+            subscriptionRepository.save(UserSubscription.builder()
+                    .userId(expiredSub.getUserId()).packageId(freePack.getId())
+                    .startDate(now).status(Constants.SUBSCRIPTION_STATUS.ACTIVE).build());
+            saveHistoryLog(expiredSub.getUserId(), Constants.SUBSCRIPTION_ACTION.DOWNGRADE,
+                    Constants.PACKAGE_CODE.FREE, "Subscription expired; downgraded to Free");
+        }
+        return expiredSubscriptions.size();
     }
 
     @Transactional
@@ -336,6 +418,43 @@ public class UserSubscriptionService {
                 .status(activeSub.getStatus())
                 .expireDate(activeSub.getExpireDate())
                 .build();
+    }
+
+    private boolean isGatewayPaymentSuccessful(String provider, Map<String, Object> gatewayPayment) {
+        if (gatewayPayment == null || provider == null) return false;
+        String status = String.valueOf(gatewayPayment.get("status"));
+        if (Constants.PAYMENT_PROVIDER.STRIPE.equalsIgnoreCase(provider)) {
+            String paymentStatus = String.valueOf(gatewayPayment.get("paymentStatus"));
+            return "PAID".equalsIgnoreCase(paymentStatus) || "SUCCESS".equalsIgnoreCase(paymentStatus);
+        }
+        return "PAID".equalsIgnoreCase(status) || "SUCCESS".equalsIgnoreCase(status);
+    }
+
+    private String currentAuthorizationHeader() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication instanceof JwtAuthenticationToken jwtAuthentication) {
+            return "Bearer " + jwtAuthentication.getToken().getTokenValue();
+        }
+        throw new AppException(ErrorCode.UNAUTHENTICATED);
+    }
+
+    private boolean isGatewayAmountMatching(UserSubscription subscription, Map<String, Object> gatewayPayment) {
+        Object receivedAmount = gatewayPayment.get("amount");
+        if (receivedAmount == null || subscription.getPaymentAmount() == null) return false;
+        try {
+            BigDecimal expected = subscription.getPaymentAmount();
+            BigDecimal actual = new BigDecimal(String.valueOf(receivedAmount));
+            // Stripe reports USD totals in cents while subscription prices are stored in dollars.
+            if (Constants.PAYMENT_PROVIDER.STRIPE.equalsIgnoreCase(subscription.getPaymentProvider())
+                    && "USD".equalsIgnoreCase(subscription.getPaymentCurrency())) {
+                expected = expected.multiply(BigDecimal.valueOf(100));
+            }
+            return expected.compareTo(actual) == 0;
+        } catch (NumberFormatException exception) {
+            log.warn("[subscription-service] Invalid amount returned by payment gateway for orderCode {}",
+                    subscription.getOrderCode());
+            return false;
+        }
     }
 
     // --- PRIVATE UTILITIES ---

@@ -172,6 +172,7 @@ export default function PricingPage() {
       const response = await subscriptionService.upgrade(pkgCode, paymentProvider, billingCycle);
       
       if (response && response.paymentRedirectUrl) {
+        sessionStorage.setItem('pendingPaymentOrderCode', String(response.paymentCode));
         addToast(tr('Đang chuyển hướng sang trang thanh toán...'), 'success');
         window.location.href = response.paymentRedirectUrl;
       } else {

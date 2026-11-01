@@ -31,10 +31,12 @@ public class PaymentController {
     }
 
     @GetMapping("/{paymentCode}")
-    public ApiResponse<Map<String, Object>> getPaymentLinkInformation(@PathVariable Long paymentCode) {
+    public ApiResponse<Map<String, Object>> getPaymentLinkInformation(
+            @PathVariable Long paymentCode,
+            @RequestParam String provider) {
         log.info("[payment-service] Nhận yêu cầu lấy thông tin thanh toán cho mã: {}", paymentCode);
         return ApiResponse.<Map<String, Object>>builder()
-                .data(paymentService.getPaymentLinkInformation(paymentCode))
+                .data(paymentService.getPaymentLinkInformation(paymentCode, provider))
                 .build();
     }
 
