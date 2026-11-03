@@ -73,6 +73,14 @@ const PLANS = [
   },
 ];
 
+// Fallback only for a temporary API failure. Normal display always uses the
+// package prices configured by an administrator.
+const PRICE_FALLBACKS = {
+  free: { 0: { PAYOS: 0, STRIPE: 0 } },
+  pro: { 0: { PAYOS: 199000, STRIPE: 10 }, 1: { PAYOS: 1990000, STRIPE: 100 } },
+  ultra: { 0: { PAYOS: 499000, STRIPE: 20 }, 1: { PAYOS: 4990000, STRIPE: 200 } }
+};
+
 export default function PricingPage() {
   const { isAuthenticated, user, updateUser } = useAuthStore();
   const { addToast } = useUIStore();
@@ -88,6 +96,7 @@ export default function PricingPage() {
   const [quotas, setQuotas] = useState([]);
   const [history, setHistory] = useState([]);
   const [pendingPayment, setPendingPayment] = useState(null);
+  const [packages, setPackages] = useState([]);
 
   // Payment modal state
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -137,6 +146,25 @@ export default function PricingPage() {
   useEffect(() => {
     loadSubscription();
   }, [isAuthenticated]);
+
+  // Pricing remains public, so load it independently from the signed-in user's subscription.
+  useEffect(() => {
+    subscriptionService.getPackages().then((data) => setPackages(data || [])).catch((err) => {
+      console.error('Lỗi lấy giá gói:', err);
+    });
+  }, []);
+
+  const getPackagePrice = (planId, cycle, provider) => {
+    const subscriptionPackage = packages.find((item) =>
+      String(item.code || '').toLowerCase() === planId && Number(item.billingCycle) === cycle
+    );
+    const configuredPrice = provider === 'PAYOS' ? subscriptionPackage?.priceVnd : subscriptionPackage?.priceUsd;
+    return configuredPrice ?? PRICE_FALLBACKS[planId]?.[cycle]?.[provider] ?? 0;
+  };
+
+  const formatPackagePrice = (amount, provider) => provider === 'PAYOS'
+    ? `${new Intl.NumberFormat('vi-VN').format(Number(amount) || 0)}đ`
+    : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(amount) || 0);
 
   const handleChoose = async (planId) => {
     if (!isAuthenticated) { navigate('/register'); return; }
@@ -376,7 +404,7 @@ export default function PricingPage() {
                 </div>
                 <div className="plan-name" style={{ color: ink(plan.color) }}>{plan.name}</div>
                 <div className="plan-price">
-                  <span className="price-amount">{plan.price}</span>
+                  <span className="price-amount">{plan.id === 'free' ? plan.price : formatPackagePrice(getPackagePrice(plan.id, 0, 'PAYOS'), 'PAYOS')}</span>
                   <span className="price-period">/{tr(plan.period)}</span>
                 </div>
                 <p className="plan-desc">{tr(plan.desc)}</p>
@@ -481,19 +509,7 @@ export default function PricingPage() {
                 <div className="pmc-price-box">
                   <span className="pmc-price-label">{tr('Số tiền cần thanh toán:')}</span>
                   <span className="pmc-price-value">
-                    {selectedPlanId === 'pro' ? (
-                      paymentProvider === 'PAYOS' ? (
-                        billingCycle === 0 ? `199.000 VNĐ / ${tr('tháng')}` : `1.990.000 VNĐ / ${tr('năm')}`
-                      ) : (
-                        billingCycle === 0 ? `$10 USD / ${tr('tháng')}` : `$100 USD / ${tr('năm')}`
-                      )
-                    ) : (
-                      paymentProvider === 'PAYOS' ? (
-                        billingCycle === 0 ? `499.000 VNĐ / ${tr('tháng')}` : `4.990.000 VNĐ / ${tr('năm')}`
-                      ) : (
-                        billingCycle === 0 ? `$20 USD / ${tr('tháng')}` : `$200 USD / ${tr('năm')}`
-                      )
-                    )}
+                    {formatPackagePrice(getPackagePrice(selectedPlanId, billingCycle, paymentProvider), paymentProvider)} / {tr(billingCycle === 0 ? 'tháng' : 'năm')}
                   </span>
                 </div>
               </div>

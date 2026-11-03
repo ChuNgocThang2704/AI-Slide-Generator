@@ -1,7 +1,7 @@
 # Payment Service - Stripe & PayOS Gateway Integrator (Tích hợp Thanh toán)
 
 ## 1. Giới thiệu
-Payment Service là dịch vụ xử lý giao dịch thanh toán không lưu trạng thái (Stateless). Nó chịu trách nhiệm tích hợp trực tiếp các cổng thanh toán Stripe (phục vụ thanh toán thẻ quốc tế) và PayOS (hỗ trợ thanh toán VietQR ngân hàng nội địa), đồng thời kiểm duyệt các cuộc gọi Webhook từ đối tác để kích hoạt gói cước tương ứng.
+Payment Service là dịch vụ xử lý giao dịch thanh toán không lưu trạng thái (Stateless). Nó tích hợp Stripe (thẻ quốc tế) và PayOS (VietQR), xác thực webhook từ đối tác, rồi thông báo `subscription-service` kích hoạt gói tương ứng.
 
 ---
 
@@ -9,7 +9,7 @@ Payment Service là dịch vụ xử lý giao dịch thanh toán không lưu tr�
 - **Framework**: Spring Boot 3.x, Spring Web.
 - **Thư viện tích hợp**: Stripe Java SDK, PayOS Java SDK.
 - **Database**: **Stateless** (Không có database lưu dữ liệu riêng).
-- **Giao tiếp**: RestTemplate (gọi API của `subscription-service`), RabbitMQ (đẩy event giao dịch thành công).
+- **Giao tiếp**: OpenFeign gọi `subscription-service` và `subscription-service` gọi ngược lại để đối soát giao dịch.
 
 ---
 
@@ -18,11 +18,11 @@ Payment Service là dịch vụ xử lý giao dịch thanh toán không lưu tr�
 ### 3.1. Tích hợp Stripe Checkout
 - Khởi tạo phiên thanh toán Stripe (Stripe Checkout Session) khi người dùng chọn gói Pro và click nâng cấp.
 - Trả về đường dẫn của Stripe, FE sẽ điều hướng người dùng tới trang Stripe để thanh toán bảo mật.
-- Cấu hình API nhận Webhook Stripe (`/api/payment/stripe/webhook`). Xác thực chữ ký payload (`Stripe-Signature`) bằng khóa mã hóa `STRIPE_WEBHOOK_SECRET` để đảm bảo request gửi đến thực sự là từ Stripe, tránh bị giả mạo hóa đơn.
+- API nhận Webhook Stripe: `POST /api/payment/webhook/stripe`. Payload được xác thực bằng `Stripe-Signature` và `STRIPE_WEBHOOK_SECRET`.
 
 ### 3.2. Tích hợp PayOS (VietQR)
 - Khởi tạo link thanh toán (Payment Link) qua API PayOS, sinh mã VietQR động có sẵn số tiền và mã hóa đơn nội bộ.
-- Cấu hình nhận Webhook PayOS (`/api/payment/payos/webhook`).
+- API nhận Webhook PayOS: `POST /api/payment/webhook/payos`.
 - Xác thực chữ ký webhook bằng cách tính toán chữ ký SHA256 dựa trên dữ liệu payload và khóa `PAYOS_CHECKSUM_KEY`, đảm bảo thông điệp không bị thay đổi trên đường truyền.
 
 ---
@@ -51,6 +51,7 @@ jwt:
   signerKey: ${JWT_SIGNER_KEY}
 
 app:
+  payment-callback-secret: ${PAYMENT_CALLBACK_SECRET} # dùng chung với subscription-service
   subscription-service:
     url: ${APP_SUBSCRIPTION_SERVICE_URL} # URL đích để kích hoạt gói khi thanh toán xong
 ```
@@ -61,10 +62,10 @@ app:
 
 | Phương thức | Đường dẫn API | Xác thực JWT | Mô tả |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/payment/stripe/create-session` | Có | Tạo phiên thanh toán Stripe (Trả về URL thanh toán) |
-| `POST` | `/api/payment/payos/create-link` | Có | Tạo link thanh toán PayOS VietQR (Trả về URL quét mã) |
-| `POST` | `/api/payment/stripe/webhook` | Không (Public) | Webhook callback nhận kết quả giao dịch tự động từ Stripe |
-| `POST` | `/api/payment/payos/webhook` | Không (Public) | Webhook callback nhận kết quả giao dịch tự động từ PayOS |
+| `POST` | `/api/payment/create` | Nội bộ | Tạo Stripe Checkout hoặc PayOS payment link |
+| `GET` | `/api/payment/internal/{paymentCode}?provider=...` | `X-Payment-Callback-Secret` | Đối soát payment với gateway; chỉ subscription-service sử dụng |
+| `POST` | `/api/payment/webhook/stripe` | Chữ ký Stripe | Webhook Stripe xác nhận giao dịch |
+| `POST` | `/api/payment/webhook/payos` | Chữ ký PayOS | Webhook PayOS xác nhận giao dịch |
 
 ---
 

@@ -8,9 +8,11 @@ import com.backend.paymentservice.service.PaymentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
@@ -34,26 +36,17 @@ public class PaymentController {
                 .build();
     }
 
-    @GetMapping("/{paymentCode}")
-    public ApiResponse<Map<String, Object>> getPaymentLinkInformation(
-            @PathVariable Long paymentCode,
-            @RequestParam String provider) {
-        log.info("[payment-service] Nhận yêu cầu lấy thông tin thanh toán cho mã: {}", paymentCode);
-        return ApiResponse.<Map<String, Object>>builder()
-                .data(paymentService.getPaymentLinkInformation(paymentCode, provider))
-                .build();
-    }
-
-    /** Internal reconciliation route used when a payment webhook was missed. */
+    /** Used by reconciliation paths in subscription-service. */
     @GetMapping("/internal/{paymentCode}")
     public ApiResponse<Map<String, Object>> getPaymentLinkInformationInternal(
             @PathVariable Long paymentCode,
             @RequestParam String provider,
             @RequestHeader("X-Payment-Callback-Secret") String callbackSecret) {
         if (!paymentCallbackSecret.equals(callbackSecret)) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "Invalid payment callback secret");
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Invalid payment callback secret");
         }
+        log.info("[payment-service] Reconcile payment information for orderCode: {}", paymentCode);
         return ApiResponse.<Map<String, Object>>builder()
                 .data(paymentService.getPaymentLinkInformation(paymentCode, provider))
                 .build();

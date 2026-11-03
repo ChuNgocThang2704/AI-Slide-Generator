@@ -18,9 +18,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -252,39 +249,7 @@ public class UserSubscriptionService {
         if (!userId.equals(sub.getUserId())) {
             throw new AppException(ErrorCode.UNAUTHORIZED);
         }
-        if (Constants.PAYMENT_STATUS.SUCCESS.equals(sub.getPaymentStatus())) {
-            return PaymentVerificationResponse.builder()
-                    .orderCode(orderCode).paymentStatus(Constants.PAYMENT_STATUS.SUCCESS)
-                    .subscriptionActivated(true).message("Payment was already processed").build();
-        }
-        if (sub.getStatus() != Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT) {
-            return PaymentVerificationResponse.builder()
-                    .orderCode(orderCode).paymentStatus(sub.getPaymentStatus())
-                    .subscriptionActivated(false).message("Payment is not eligible for activation").build();
-        }
-
-        Map<String, Object> gatewayPayment = paymentClient.getPaymentLinkInformation(
-                orderCode, sub.getPaymentProvider(), currentAuthorizationHeader()).getData();
-        String terminalStatus = gatewayTerminalStatus(sub.getPaymentProvider(), gatewayPayment);
-        if (terminalStatus != null) {
-            sub.setPaymentStatus(terminalStatus);
-            sub.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
-            subscriptionRepository.save(sub);
-            return PaymentVerificationResponse.builder().orderCode(orderCode)
-                    .paymentStatus(terminalStatus).subscriptionActivated(false)
-                    .message("Payment was not completed at the gateway").build();
-        }
-        if (!isGatewayPaymentSuccessful(sub.getPaymentProvider(), gatewayPayment)
-                || !isGatewayAmountMatching(sub, gatewayPayment)) {
-            return PaymentVerificationResponse.builder()
-                    .orderCode(orderCode).paymentStatus(Constants.PAYMENT_STATUS.PENDING)
-                    .subscriptionActivated(false).message("Payment has not been confirmed by the gateway").build();
-        }
-
-        processPaymentCallback(orderCode);
-        return PaymentVerificationResponse.builder()
-                .orderCode(orderCode).paymentStatus(Constants.PAYMENT_STATUS.SUCCESS)
-                .subscriptionActivated(true).message("Payment verified and subscription activated").build();
+        return reconcilePayment(sub);
     }
 
     public PaymentVerificationResponse getPaymentStatus(UUID userId, Long orderCode) {
@@ -355,16 +320,8 @@ public class UserSubscriptionService {
         for (UserSubscription pendingPayment : subscriptionRepository
                 .findAllByStatus(Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT)) {
             try {
-                Map<String, Object> gatewayPayment = paymentClient.getPaymentLinkInformationInternal(
-                        pendingPayment.getOrderCode(), pendingPayment.getPaymentProvider(), paymentCallbackSecret).getData();
-                String terminalStatus = gatewayTerminalStatus(pendingPayment.getPaymentProvider(), gatewayPayment);
-                if (terminalStatus != null) {
-                    pendingPayment.setPaymentStatus(terminalStatus);
-                    pendingPayment.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
-                    subscriptionRepository.save(pendingPayment);
-                } else if (isGatewayPaymentSuccessful(pendingPayment.getPaymentProvider(), gatewayPayment)
-                        && isGatewayAmountMatching(pendingPayment, gatewayPayment)) {
-                    processPaymentCallback(pendingPayment.getOrderCode());
+                PaymentVerificationResponse result = reconcilePayment(pendingPayment);
+                if (result.isSubscriptionActivated()) {
                     reconciled++;
                 }
             } catch (Exception exception) {
@@ -511,12 +468,53 @@ public class UserSubscriptionService {
 
     private boolean isGatewayPaymentSuccessful(String provider, Map<String, Object> gatewayPayment) {
         if (gatewayPayment == null || provider == null) return false;
-        String status = String.valueOf(gatewayPayment.get("status"));
         if (Constants.PAYMENT_PROVIDER.STRIPE.equalsIgnoreCase(provider)) {
             String paymentStatus = String.valueOf(gatewayPayment.get("paymentStatus"));
             return "PAID".equalsIgnoreCase(paymentStatus) || "SUCCESS".equalsIgnoreCase(paymentStatus);
         }
-        return "PAID".equalsIgnoreCase(status) || "SUCCESS".equalsIgnoreCase(status);
+        if (Constants.PAYMENT_PROVIDER.PAYOS.equalsIgnoreCase(provider)) {
+            String status = String.valueOf(gatewayPayment.get("status"));
+            return "PAID".equalsIgnoreCase(status) || "SUCCESS".equalsIgnoreCase(status);
+        }
+        return false;
+    }
+
+    /** Shared by the success page and the scheduled recovery job. */
+    private PaymentVerificationResponse reconcilePayment(UserSubscription subscription) {
+        Long orderCode = subscription.getOrderCode();
+        if (Constants.PAYMENT_STATUS.SUCCESS.equals(subscription.getPaymentStatus())) {
+            return PaymentVerificationResponse.builder().orderCode(orderCode)
+                    .paymentStatus(Constants.PAYMENT_STATUS.SUCCESS)
+                    .subscriptionActivated(true).message("Payment was already processed").build();
+        }
+        if (subscription.getStatus() != Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT) {
+            return PaymentVerificationResponse.builder().orderCode(orderCode)
+                    .paymentStatus(subscription.getPaymentStatus())
+                    .subscriptionActivated(false).message("Payment is not eligible for activation").build();
+        }
+
+        Map<String, Object> gatewayPayment = paymentClient.getPaymentLinkInformation(
+                orderCode, subscription.getPaymentProvider(), paymentCallbackSecret).getData();
+        String terminalStatus = gatewayTerminalStatus(subscription.getPaymentProvider(), gatewayPayment);
+        if (terminalStatus != null) {
+            subscription.setPaymentStatus(terminalStatus);
+            subscription.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
+            subscriptionRepository.save(subscription);
+            return PaymentVerificationResponse.builder().orderCode(orderCode)
+                    .paymentStatus(terminalStatus).subscriptionActivated(false)
+                    .message("Payment was not completed at the gateway").build();
+        }
+        if (!isGatewayPaymentSuccessful(subscription.getPaymentProvider(), gatewayPayment)
+                || !isGatewayAmountMatching(subscription, gatewayPayment)) {
+            return PaymentVerificationResponse.builder().orderCode(orderCode)
+                    .paymentStatus(Constants.PAYMENT_STATUS.PENDING)
+                    .subscriptionActivated(false).message("Payment has not been confirmed by the gateway").build();
+        }
+
+        processPaymentCallback(orderCode);
+        return PaymentVerificationResponse.builder().orderCode(orderCode)
+                .paymentStatus(Constants.PAYMENT_STATUS.SUCCESS)
+                .subscriptionActivated(true).message("Payment verified and subscription activated").build();
     }
 
     private String gatewayTerminalStatus(String provider, Map<String, Object> gatewayPayment) {
@@ -532,14 +530,6 @@ public class UserSubscriptionService {
             return Constants.PAYMENT_STATUS.EXPIRED;
         }
         return null;
-    }
-
-    private String currentAuthorizationHeader() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication instanceof JwtAuthenticationToken jwtAuthentication) {
-            return "Bearer " + jwtAuthentication.getToken().getTokenValue();
-        }
-        throw new AppException(ErrorCode.UNAUTHENTICATED);
     }
 
     private boolean isGatewayAmountMatching(UserSubscription subscription, Map<String, Object> gatewayPayment) {

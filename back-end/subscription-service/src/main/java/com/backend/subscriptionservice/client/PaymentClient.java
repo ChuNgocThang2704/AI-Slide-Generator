@@ -21,14 +21,8 @@ public interface PaymentClient {
     @PostMapping("/create")
     ApiResponse<PaymentCreateResponse> createPaymentLink(@RequestBody PaymentCreateRequest request);
 
-    @GetMapping("/{paymentCode}")
-    ApiResponse<Map<String, Object>> getPaymentLinkInformation(
-            @PathVariable("paymentCode") Long paymentCode,
-            @RequestParam("provider") String provider,
-            @RequestHeader("Authorization") String authorization);
-
     @GetMapping("/internal/{paymentCode}")
-    ApiResponse<Map<String, Object>> getPaymentLinkInformationInternal(
+    ApiResponse<Map<String, Object>> getPaymentLinkInformation(
             @PathVariable("paymentCode") Long paymentCode,
             @RequestParam("provider") String provider,
             @RequestHeader("X-Payment-Callback-Secret") String callbackSecret);

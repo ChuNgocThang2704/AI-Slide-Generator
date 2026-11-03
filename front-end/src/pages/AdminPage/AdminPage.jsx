@@ -104,6 +104,7 @@ const ADMIN_TABS = [
   { id: 'revenue-stats', label: 'Doanh thu & Giao dịch', icon: TrendingUp },
   { id: 'user-stats', label: 'Hoạt động & AI Usage', icon: Activity },
   { id: 'users', label: 'Quản lý thành viên', icon: Users },
+  { id: 'packages', label: 'Giá gói cước', icon: CreditCard },
 ];
 
 const SlideTrendTooltip = ({ active, payload }) => {
@@ -158,6 +159,10 @@ export default function AdminPage() {
   const [userForm, setUserForm] = useState(emptyUserForm);
   const [userDialogLoading, setUserDialogLoading] = useState(false);
   const [userSaving, setUserSaving] = useState(false);
+  const [packages, setPackages] = useState([]);
+  const [packageDialog, setPackageDialog] = useState(null);
+  const [packageForm, setPackageForm] = useState({ priceVnd: '', priceUsd: '' });
+  const [packageSaving, setPackageSaving] = useState(false);
   const [, setAiConfigs] = useState([
     {
       roleCode: 'USER_FREE',
@@ -216,6 +221,8 @@ export default function AdminPage() {
         } else {
           setUsersList(getMockUsers());
         }
+      } else if (activeTab === 'packages') {
+        setPackages(await adminService.getSubscriptionPackages());
       } else if (activeTab === 'configs') {
         try {
           const configs = await adminService.getAIConfigs();
@@ -424,6 +431,43 @@ export default function AdminPage() {
       return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
     }
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
+  };
+
+  const openPackagePriceEditor = (subscriptionPackage) => {
+    setPackageDialog(subscriptionPackage);
+    setPackageForm({
+      priceVnd: String(subscriptionPackage.priceVnd ?? ''),
+      priceUsd: String(subscriptionPackage.priceUsd ?? '')
+    });
+  };
+
+  const handleSavePackagePrice = async (event) => {
+    event.preventDefault();
+    const priceVnd = Number(packageForm.priceVnd);
+    const priceUsd = Number(packageForm.priceUsd);
+    if (!Number.isFinite(priceVnd) || !Number.isFinite(priceUsd) || priceVnd < 0 || priceUsd < 0) {
+      addToast(tr('Giá phải là số không âm'), 'error');
+      return;
+    }
+
+    setPackageSaving(true);
+    try {
+      // Keep package identity, content and billing cycle unchanged; only prices are editable here.
+      const updated = await adminService.updateSubscriptionPackage(packageDialog.id, {
+        name: packageDialog.name,
+        description: packageDialog.description,
+        billingCycle: packageDialog.billingCycle,
+        priceVnd,
+        priceUsd
+      });
+      setPackages((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setPackageDialog(null);
+      addToast(tr('Đã cập nhật giá gói'), 'success');
+    } catch (err) {
+      addToast(err.message || tr('Không thể cập nhật giá gói'), 'error');
+    } finally {
+      setPackageSaving(false);
+    }
   };
 
   const dateFilter = (
@@ -896,6 +940,48 @@ export default function AdminPage() {
               </div>
             )}
 
+            {activeTab === 'packages' && (
+              <div className="tab-pane">
+                <div className="pane-header member-pane-header">
+                  <div>
+                    <h3>{tr('Giá gói cước')}</h3>
+                    <p>{tr('Chỉ cập nhật giá hiển thị và giá thanh toán. Tên, mô tả và quyền lợi của gói được giữ cố định.')}</p>
+                  </div>
+                </div>
+                <div className="table-wrap">
+                  <table className="admin-table members-table">
+                    <thead>
+                      <tr>
+                        <th>{tr('Gói')}</th>
+                        <th>{tr('Chu kỳ')}</th>
+                        <th>{tr('Giá VNĐ')}</th>
+                        <th>{tr('Giá USD')}</th>
+                        <th>{tr('Thao tác')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {packages.map((subscriptionPackage) => (
+                        <tr key={subscriptionPackage.id}>
+                          <td><strong>{subscriptionPackage.name || subscriptionPackage.code}</strong></td>
+                          <td>{Number(subscriptionPackage.billingCycle) === 1 ? tr('Hằng năm') : tr('Hằng tháng')}</td>
+                          <td>{formatCurrency(subscriptionPackage.priceVnd, 'VND')}</td>
+                          <td>{formatCurrency(subscriptionPackage.priceUsd, 'USD')}</td>
+                          <td>
+                            <button type="button" className="admin-icon-btn" onClick={() => openPackagePriceEditor(subscriptionPackage)} title={tr('Sửa giá')} aria-label={`${tr('Sửa giá')} ${subscriptionPackage.name || subscriptionPackage.code}`}>
+                              <Pencil size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {!loading && packages.length === 0 && (
+                        <tr><td colSpan="5">{tr('Chưa có gói cước')}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
             {userDialog && (
               <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !userSaving && setUserDialog(null)}>
                 <section className="admin-user-modal" role="dialog" aria-modal="true" aria-labelledby="admin-user-dialog-title">
@@ -932,6 +1018,30 @@ export default function AdminPage() {
                       </footer>
                     </form>
                   )}
+                </section>
+              </div>
+            )}
+
+            {packageDialog && (
+              <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !packageSaving && setPackageDialog(null)}>
+                <section className="admin-user-modal" role="dialog" aria-modal="true" aria-labelledby="package-price-dialog-title">
+                  <header className="admin-modal-header">
+                    <div>
+                      <h3 id="package-price-dialog-title">{tr('Cập nhật giá gói')} {packageDialog.name || packageDialog.code}</h3>
+                      <p>{Number(packageDialog.billingCycle) === 1 ? tr('Chu kỳ hằng năm') : tr('Chu kỳ hằng tháng')}</p>
+                    </div>
+                    <button type="button" className="admin-icon-btn" onClick={() => setPackageDialog(null)} disabled={packageSaving} aria-label={tr('Đóng')}><X size={18} /></button>
+                  </header>
+                  <form onSubmit={handleSavePackagePrice}>
+                    <div className="admin-user-form">
+                      <label><span>{tr('Giá VNĐ')}</span><input type="number" min="0" step="1" value={packageForm.priceVnd} onChange={({ target }) => setPackageForm((current) => ({ ...current, priceVnd: target.value }))} required /></label>
+                      <label><span>{tr('Giá USD')}</span><input type="number" min="0" step="0.01" value={packageForm.priceUsd} onChange={({ target }) => setPackageForm((current) => ({ ...current, priceUsd: target.value }))} required /></label>
+                    </div>
+                    <footer className="admin-modal-footer">
+                      <button type="button" className="admin-secondary-btn" onClick={() => setPackageDialog(null)} disabled={packageSaving}>{tr('Hủy')}</button>
+                      <button type="submit" className="admin-primary-btn" disabled={packageSaving}>{packageSaving ? <Loader2 className="spin" size={15} /> : <Save size={15} />}{tr('Lưu giá')}</button>
+                    </footer>
+                  </form>
                 </section>
               </div>
             )}
