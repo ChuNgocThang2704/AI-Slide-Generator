@@ -68,15 +68,6 @@ public class UserSubscriptionController {
                 .build();
     }
 
-    @GetMapping("/pending-payment")
-    public ApiResponse<PaymentVerificationResponse> getPendingPayment() {
-        return ApiResponse.<PaymentVerificationResponse>builder()
-                .data(subscriptionService.getPendingPayment(getLoggedInUserId()))
-                .build();
-    }
-
-
-
     @PostMapping("/cancel")
     public ApiResponse<Void> cancel() {
         subscriptionService.cancel(getLoggedInUserId());

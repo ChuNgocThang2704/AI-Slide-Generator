@@ -97,7 +97,7 @@ public class UserSubscriptionService {
 
     @Transactional
     public UpgradeResponse upgrade(UUID userId, UpgradeRequest request) {
-        expireOrRejectPendingPayments(userId);
+        expirePreviousPendingPayments(userId);
         int billingCycle = request.getBillingCycle() != null
                 ? request.getBillingCycle()
                 : Constants.BILLING_CYCLE.MONTHLY;
@@ -264,19 +264,6 @@ public class UserSubscriptionService {
                 .subscriptionActivated(activated)
                 .message(activated ? "Payment processed by webhook" : "Waiting for payment webhook")
                 .build();
-    }
-
-    public PaymentVerificationResponse getPendingPayment(UUID userId) {
-        return subscriptionRepository.findAllByUserIdAndStatus(userId, Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT)
-                .stream()
-                .max(Comparator.comparing(UserSubscription::getCreatedAt))
-                .map(payment -> PaymentVerificationResponse.builder()
-                        .orderCode(payment.getOrderCode())
-                        .paymentStatus(payment.getPaymentStatus())
-                        .subscriptionActivated(false)
-                        .message("A payment is awaiting completion")
-                        .build())
-                .orElse(null);
     }
 
     @Transactional
@@ -568,21 +555,15 @@ public class UserSubscriptionService {
         throw new AppException(ErrorCode.UNCATEGORIZED_EXCEPTION);
     }
 
-    private void expireOrRejectPendingPayments(UUID userId) {
-        Instant cutoff = Instant.now().minus(Duration.ofHours(pendingPaymentExpiryHours));
+    /** A new checkout replaces any unfinished checkout for this user. */
+    private void expirePreviousPendingPayments(UUID userId) {
         List<UserSubscription> pendingPayments = subscriptionRepository.findAllByUserIdAndStatus(
                 userId, Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT);
-        boolean hasCurrentPendingPayment = false;
         for (UserSubscription pendingPayment : pendingPayments) {
-            if (pendingPayment.getCreatedAt().isBefore(cutoff)) {
-                pendingPayment.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
-                pendingPayment.setPaymentStatus(Constants.PAYMENT_STATUS.EXPIRED);
-                subscriptionRepository.save(pendingPayment);
-            } else {
-                hasCurrentPendingPayment = true;
-            }
+            pendingPayment.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
+            pendingPayment.setPaymentStatus(Constants.PAYMENT_STATUS.EXPIRED);
+            subscriptionRepository.save(pendingPayment);
         }
-        if (hasCurrentPendingPayment) throw new AppException(ErrorCode.PENDING_PAYMENT_EXISTS);
     }
 
     private UserSubscriptionResponse mapToSubscriptionResponse(UserSubscription sub) {
