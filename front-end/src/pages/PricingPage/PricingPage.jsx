@@ -410,8 +410,15 @@ export default function PricingPage() {
                 </ul>
 
                 <button
-                  className={`plan-btn ${plan.popular ? 'plan-btn-primary' : 'plan-btn-secondary'}`}
-                  style={plan.popular && !isCurrent ? { background: `linear-gradient(135deg, ${plan.color}, #a855f7)` } : {}}
+                  className={`plan-btn ${plan.popular ? 'plan-btn-primary' : 'plan-btn-secondary'}${isCurrent ? ' plan-btn-current' : ''}`}
+                  style={isCurrent
+                    ? {
+                        background: `${plan.color}1c`,
+                        border: `1px solid ${plan.color}55`,
+                        color: theme === 'light' ? ink(plan.color) : '#fff',
+                        boxShadow: `0 8px 24px ${plan.color}26`
+                      }
+                    : plan.popular ? { background: `linear-gradient(135deg, ${plan.color}, #a855f7)` } : {}}
                   onClick={() => handleChoose(plan.id)}
                   disabled={loadingPlan !== null || isCurrent}
                 >

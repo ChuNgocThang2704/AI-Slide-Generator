@@ -33,7 +33,8 @@ public class UserSubscription extends AbstractAuditingEntity {
     private UUID id;
 
     @Version
-    private Long version;
+    @Builder.Default
+    private Long version = 0L;
 
     @Column(name = "user_id", nullable = false)
     private UUID userId;
