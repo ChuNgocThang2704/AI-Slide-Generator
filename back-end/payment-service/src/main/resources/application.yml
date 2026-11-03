@@ -24,5 +24,6 @@ jwt:
   signerKey: ${JWT_SIGNER_KEY}
 
 app:
+  payment-callback-secret: ${PAYMENT_CALLBACK_SECRET:change-this-in-production}
   subscription-service:
     url: ${APP_SUBSCRIPTION_SERVICE_URL:http://localhost:8084/api/subscription}

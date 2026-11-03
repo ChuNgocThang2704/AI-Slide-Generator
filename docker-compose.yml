@@ -133,6 +133,7 @@ services:
       RABBIT_VHOST: ${RABBIT_VHOST:-/}
       RABBIT_SSL_ENABLED: "false"
       PAYMENT_SERVICE_URL: http://payment-service:8085/api/payment
+      PAYMENT_CALLBACK_SECRET: ${PAYMENT_CALLBACK_SECRET:-change-this-in-production}
       PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:-http://localhost:5173/success}
       PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:-http://localhost:5173/cancel}
       JWT_SIGNER_KEY: ${JWT_SIGNER_KEY}
@@ -162,6 +163,7 @@ services:
       PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      PAYMENT_CALLBACK_SECRET: ${PAYMENT_CALLBACK_SECRET:-change-this-in-production}
       STRIPE_CURRENCY: ${STRIPE_CURRENCY:-usd}
       JWT_SIGNER_KEY: ${JWT_SIGNER_KEY}
       APP_SUBSCRIPTION_SERVICE_URL: ${APP_SUBSCRIPTION_SERVICE_URL_DOCKER:-http://subscription-service:8084/api/subscription}

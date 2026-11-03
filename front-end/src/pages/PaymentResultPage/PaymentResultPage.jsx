@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../store';
 import { subscriptionService } from '../../services/subscriptionService';
 import { useI18n } from '../../i18n/I18nContext';
@@ -9,6 +9,7 @@ import './PaymentResultPage.css';
 export default function PaymentResultPage({ cancelled = false }) {
   const { updateUser } = useAuthStore();
   const { tr } = useI18n();
+  const location = useLocation();
   const [checking, setChecking] = useState(!cancelled);
   const [confirmed, setConfirmed] = useState(false);
 
@@ -16,25 +17,38 @@ export default function PaymentResultPage({ cancelled = false }) {
     if (cancelled) return undefined;
     let disposed = false;
     const verify = async () => {
-      for (let attempt = 0; attempt < 6 && !disposed; attempt += 1) {
-        try {
-          const subscription = await subscriptionService.getMySubscription();
-          const code = String(subscription?.packageCode || subscription?.package?.code || '').toLowerCase();
-          if (code) {
-            updateUser({ plan: code });
-            setConfirmed(true);
-            break;
+      const query = new URLSearchParams(location.search);
+      const orderCode = query.get('paymentCode') || query.get('orderCode') || sessionStorage.getItem('pendingPaymentOrderCode');
+      try {
+        if (orderCode) {
+          // First read our DB. If webhook already activated the plan, do not query the gateway.
+          const localPayment = await subscriptionService.getPaymentStatus(orderCode);
+          let activated = localPayment?.subscriptionActivated;
+
+          // Webhook has not updated the order yet: reconcile directly with PayOS/Stripe now.
+          if (!activated) {
+            const verifiedPayment = await subscriptionService.verifyPayment(orderCode);
+            activated = verifiedPayment?.subscriptionActivated;
           }
-        } catch {
-          // Payment webhook may still be processing.
+
+          if (activated && !disposed) {
+            const subscription = await subscriptionService.getMySubscription();
+            updateUser({ plan: String(subscription?.packageCode || '').toLowerCase() });
+            sessionStorage.removeItem('pendingPaymentOrderCode');
+            setConfirmed(true);
+          }
+          return;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+
+      } catch {
+        // Gateway or webhook may still be processing. User can refresh this result page later.
+      } finally {
+        if (!disposed) setChecking(false);
       }
-      if (!disposed) setChecking(false);
     };
     verify();
     return () => { disposed = true; };
-  }, [cancelled, updateUser]);
+  }, [cancelled, location.search, updateUser]);
 
   return (
     <main className="payment-result-page page-enter">

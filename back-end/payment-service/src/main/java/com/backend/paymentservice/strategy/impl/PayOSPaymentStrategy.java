@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 import vn.payos.PayOS;
 import vn.payos.model.v2.paymentRequests.CreatePaymentLinkRequest;
 import vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse;
@@ -33,6 +34,9 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
     private final PayOS payOS;
     private final SubscriptionClient subscriptionClient;
     private final ObjectMapper objectMapper;
+
+    @Value("${app.payment-callback-secret}")
+    private String paymentCallbackSecret;
 
     @Override
     public String getProviderName() {
@@ -99,7 +103,7 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
 
         if (paymentCode != null && success) {
             try {
-                subscriptionClient.notifyPaymentSuccess(paymentCode);
+                subscriptionClient.notifyPaymentSuccess(paymentCode, paymentCallbackSecret);
             } catch (Exception e) {
                 log.error("[payos-strategy] Lỗi khi gọi subscription-service cho orderCode {}: ", paymentCode, e);
             }
@@ -120,6 +124,7 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
             info.put("id", data.getId());
             info.put("orderCode", data.getOrderCode());
             info.put("amount", data.getAmount());
+            info.put("currency", "VND");
             info.put("status", data.getStatus().name());
             return info;
         } catch (Exception e) {

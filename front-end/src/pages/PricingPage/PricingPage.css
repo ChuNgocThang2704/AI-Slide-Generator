@@ -154,6 +154,7 @@
 
 .plan-btn-primary { color: white; box-shadow: 0 8px 24px rgba(247,37,133,0.35); }
 .plan-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(247,37,133,0.5); filter: brightness(1.1); }
+.plan-btn-current:disabled { opacity: 1; cursor: default; }
 
 .plan-btn-secondary {
   background: rgba(255,255,255,0.07);

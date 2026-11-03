@@ -84,6 +84,19 @@ export const adminService = {
     return normalizeApiResponse(response.data);
   },
 
+  // ── SUBSCRIPTION PACKAGE PRICES ──
+  async getSubscriptionPackages() {
+    const response = await apiClient.get('/subscription/packages');
+    return normalizeApiResponse(response.data);
+  },
+
+  // The backend's update endpoint accepts all package fields. The admin screen
+  // preserves the fixed fields and only changes the two price values.
+  async updateSubscriptionPackage(packageId, payload) {
+    const response = await apiClient.put(`/subscription/admin/packages/${packageId}`, payload);
+    return normalizeApiResponse(response.data);
+  },
+
   // ── STATISTIC & DASHBOARD APIS ──
   async getRevenueDashboard(startDate, endDate) {
     const response = await apiClient.get('/statistic/dashboard/revenue', {
