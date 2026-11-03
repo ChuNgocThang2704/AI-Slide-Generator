@@ -45,6 +45,18 @@ export const subscriptionService = {
     return normalizeApiResponse(response.data);
   },
 
+  // The server, not the browser, asks PayOS/Stripe whether this pending order was paid.
+  async verifyPayment(orderCode) {
+    const response = await apiClient.post(`/subscription/users/payments/${orderCode}/verify`);
+    return normalizeApiResponse(response.data);
+  },
+
+  // Reads our database only. It does not call PayOS/Stripe.
+  async getPaymentStatus(orderCode) {
+    const response = await apiClient.get(`/subscription/users/payments/${orderCode}/status`);
+    return normalizeApiResponse(response.data);
+  },
+
   // Hủy gói hiện tại
   async cancel() {
     const response = await apiClient.post('/subscription/users/cancel');

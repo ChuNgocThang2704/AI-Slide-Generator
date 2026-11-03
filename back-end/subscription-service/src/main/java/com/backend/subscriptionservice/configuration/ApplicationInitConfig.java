@@ -29,6 +29,7 @@ public class ApplicationInitConfig {
         return args -> {
             log.info("Start initializing subscription-service packages and features...");
             migratePackageBillingCycleConstraint();
+            migrateUserSubscriptionVersions();
 
             // 1. Khởi tạo Gói FREE ($0 USD / 0 VNĐ)
             SubscriptionPackage freePack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.FREE, Constants.BILLING_CYCLE.MONTHLY).orElseGet(() ->
@@ -146,6 +147,14 @@ public class ApplicationInitConfig {
                 ON subscription_packages (code, billing_cycle)
                 """);
         log.info("Subscription package uniqueness now uses code and billing_cycle.");
+    }
+
+    /** Backfills rows created before optimistic locking was added to subscriptions. */
+    private void migrateUserSubscriptionVersions() {
+        int updated = jdbcTemplate.update("UPDATE user_subscriptions SET version = 0 WHERE version IS NULL");
+        if (updated > 0) {
+            log.info("Backfilled optimistic-lock version for {} subscription(s).", updated);
+        }
     }
 
     private void updatePackagePricesIfNull(SubscriptionPackage pack, BigDecimal priceVnd, BigDecimal priceUsd) {

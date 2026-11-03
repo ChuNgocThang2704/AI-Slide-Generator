@@ -38,6 +38,9 @@ public class StripePaymentStrategy implements PaymentStrategy {
     @Value("${stripe.currency:usd}")
     private String defaultCurrency;
 
+    @Value("${app.payment-callback-secret}")
+    private String paymentCallbackSecret;
+
     @Override
     public String getProviderName() {
         return Constants.PAYMENT_PROVIDER.STRIPE;
@@ -120,7 +123,7 @@ public class StripePaymentStrategy implements PaymentStrategy {
 
         if (paymentCode != null) {
             try {
-                subscriptionClient.notifyPaymentSuccess(paymentCode);
+                subscriptionClient.notifyPaymentSuccess(paymentCode, paymentCallbackSecret);
             } catch (Exception e) {
                 log.error("[stripe-strategy] Lỗi khi gọi subscription-service kích hoạt gói cho orderCode {}: ", paymentCode, e);
             }
@@ -152,6 +155,8 @@ public class StripePaymentStrategy implements PaymentStrategy {
             info.put("id", session.getId());
             info.put("orderCode", paymentCode);
             info.put("amountTotal", session.getAmountTotal());
+            // Stripe returns the total in the smallest currency unit (cents for USD).
+            info.put("amount", session.getAmountTotal());
             info.put("currency", session.getCurrency());
             info.put("status", session.getStatus() != null ? session.getStatus().toUpperCase() : "UNKNOWN");
             info.put("paymentStatus", session.getPaymentStatus() != null ? session.getPaymentStatus().toUpperCase() : "UNPAID");

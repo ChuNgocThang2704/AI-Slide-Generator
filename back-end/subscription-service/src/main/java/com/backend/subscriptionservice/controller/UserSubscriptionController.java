@@ -52,7 +52,21 @@ public class UserSubscriptionController {
                 .build();
     }
 
+    /** Rechecks a pending order at the payment gateway; it never trusts a client-reported result. */
+    @PostMapping("/payments/{orderCode}/verify")
+    public ApiResponse<PaymentVerificationResponse> verifyPayment(@PathVariable Long orderCode) {
+        return ApiResponse.<PaymentVerificationResponse>builder()
+                .data(subscriptionService.verifyAndProcessPayment(getLoggedInUserId(), orderCode))
+                .build();
+    }
 
+    /** Returns only the locally persisted result; it never calls the payment gateway. */
+    @GetMapping("/payments/{orderCode}/status")
+    public ApiResponse<PaymentVerificationResponse> getPaymentStatus(@PathVariable Long orderCode) {
+        return ApiResponse.<PaymentVerificationResponse>builder()
+                .data(subscriptionService.getPaymentStatus(getLoggedInUserId(), orderCode))
+                .build();
+    }
 
     @PostMapping("/cancel")
     public ApiResponse<Void> cancel() {
