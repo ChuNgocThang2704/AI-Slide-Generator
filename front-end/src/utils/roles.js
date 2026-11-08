@@ -18,3 +18,6 @@ export const hasRole = (token, role) => getRolesFromToken(token).includes(role);
 
 // UI-only check: the signature is not verified here, the backend enforces access.
 export const isAdmin = (token) => hasRole(token, ADMIN_ROLE);
+
+// Where a user lands right after signing in: admins start in the admin area.
+export const homePathFor = (token) => (isAdmin(token) ? '/admin' : '/dashboard');

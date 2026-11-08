@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from
 import { useAuthStore, useUIStore } from './store';
 import { authService } from './services/authService';
 import { subscriptionService } from './services/subscriptionService';
+import { homePathFor } from './utils/roles';
 
 import Navbar from './components/layout/Navbar';
 import AppSidebar from './components/layout/AppSidebar';
@@ -42,8 +43,8 @@ function PrivateRoute({ children }) {
 }
 
 function PublicOnlyRoute({ children }) {
-  const { isAuthenticated } = useAuthStore();
-  return !isAuthenticated ? children : <Navigate to="/dashboard" replace />;
+  const { isAuthenticated, token } = useAuthStore();
+  return !isAuthenticated ? children : <Navigate to={homePathFor(token)} replace />;
 }
 
 function Layout({ children, hideNav, hideSwitchers = false, sidebar = false }) {

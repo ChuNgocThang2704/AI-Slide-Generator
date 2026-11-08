@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { ADMIN_ROLE, getRolesFromToken, hasRole, isAdmin } from '../src/utils/roles.js';
+import { ADMIN_ROLE, getRolesFromToken, hasRole, homePathFor, isAdmin } from '../src/utils/roles.js';
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const makeToken = (payload) => `${encode({ alg: 'HS512', typ: 'JWT' })}.${encode(payload)}.signature`;
@@ -44,4 +44,10 @@ test('hasRole and ADMIN_ROLE agree', () => {
   const token = makeToken({ scope: 'ROLE_ADMIN' });
   assert.equal(hasRole(token, ADMIN_ROLE), true);
   assert.equal(hasRole(token, 'USER_FREE'), false);
+});
+
+test('homePathFor sends admins to /admin and everyone else to /dashboard', () => {
+  assert.equal(homePathFor(makeToken({ scope: 'ROLE_ADMIN ROLE_USER_FREE' })), '/admin');
+  assert.equal(homePathFor(makeToken({ scope: 'ROLE_USER_PRO' })), '/dashboard');
+  assert.equal(homePathFor(null), '/dashboard');
 });

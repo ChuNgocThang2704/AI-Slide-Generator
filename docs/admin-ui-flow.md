@@ -3469,3 +3469,157 @@ trước; số lỗi không đổi sau thay đổi này, và 6 khoá mới khôn
 - Nút mới đặt trên cùng của khối dưới thanh bên, ngay trên hồ sơ người dùng, để dễ thấy nhưng không lẫn với nút đăng xuất.
 - Không thêm route hay logic mới; đây chỉ là liên kết giữa hai giao diện đã tồn tại.
 
+---
+
+### Commit 15 — `feat(front-end): redirect admins to /admin after login`
+
+#### Mục đích
+
+Hoàn tất luồng: ngay sau khi đăng nhập, ADMIN được đưa vào `/admin`, USER vào `/dashboard`. Quy tắc này được viết một lần
+trong `utils/roles.js` và dùng ở cả ba điểm đăng nhập cùng `PublicOnlyRoute`.
+
+#### File thay đổi
+
+| File | Loại | Thay đổi |
+|---|---|---|
+| `front-end/src/utils/roles.js` | Sửa | Thêm `homePathFor(token)` (+3 dòng) |
+| `front-end/tests/roles.test.js` | Sửa | Thêm 1 test |
+| `front-end/src/pages/AuthPage/AuthPage.jsx` | Sửa | Hai chỗ `navigate('/dashboard')` thành `navigate(homePathFor(result.token))` |
+| `front-end/src/App.jsx` | Sửa | `GoogleCallback` và `PublicOnlyRoute` dùng `homePathFor` |
+
+#### Hàm quyết định đích đến
+
+`front-end/src/utils/roles.js`
+
+```js
+// Where a user lands right after signing in: admins start in the admin area.
+export const homePathFor = (token) => (isAdmin(token) ? '/admin' : '/dashboard');
+```
+
+#### Bốn nơi dùng chung một quy tắc
+
+| Nơi | Tình huống | Trước | Sau |
+|---|---|---|---|
+| `AuthPage` | Đăng nhập email và mật khẩu | `/dashboard` | `homePathFor(result.token)` |
+| `AuthPage` | Đăng nhập Google qua tham số `code` trên trang auth | `/dashboard` | `homePathFor(result.token)` |
+| `App.jsx` → `GoogleCallback` | Đăng nhập Google qua `/auth/google/callback` | `/dashboard` | `homePathFor(result.token)` |
+| `App.jsx` → `PublicOnlyRoute` | Đã đăng nhập mà mở `/login`, `/register`... | `/dashboard` | `homePathFor(token)` |
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Người dùng
+    participant A as AuthPage
+    participant S as useAuthStore
+    participant R as homePathFor
+    participant Router as React Router
+    U->>A: Gửi form đăng nhập
+    A->>S: login(user, token, refreshToken)
+    A->>R: homePathFor(result.token)
+    R-->>A: '/admin' hoặc '/dashboard'
+    A->>Router: navigate(đích)
+    Router-->>U: Hiện giao diện tương ứng
+```
+
+#### Vì sao `PublicOnlyRoute` cũng phải đổi
+
+Ngay khi `login(...)` ghi store, `isAuthenticated` thành `true`. Nếu `PublicOnlyRoute` vẫn luôn đẩy về `/dashboard`,
+nó có thể "thắng" cuộc chạy đua với `navigate('/admin')` của `AuthPage` và ADMIN sẽ rơi vào giao diện USER dù mọi thứ khác đúng.
+Cho `PublicOnlyRoute` dùng cùng `homePathFor` thì dù bên nào chạy trước, kết quả vẫn cùng một đích.
+
+```text
+  Không đổi PublicOnlyRoute:
+    login()  →  isAuthenticated = true  →  PublicOnlyRoute: Navigate /dashboard
+    navigate('/admin')                          (có thể bị ghi đè)
+
+  Đổi PublicOnlyRoute:
+    login()  →  isAuthenticated = true  →  PublicOnlyRoute: Navigate homePathFor(token) = /admin
+    navigate('/admin')                          (cùng đích, không xung đột)
+```
+
+#### Hành vi theo từng trường hợp
+
+| Trường hợp | Đích |
+|---|---|
+| Token có `ROLE_ADMIN` (kể cả khi có thêm `ROLE_USER_*`) | `/admin`, sau đó tự sang `/admin/revenue` |
+| Token chỉ có `ROLE_USER_FREE/PRO/ULTRA` | `/dashboard` |
+| Token không giải mã được hoặc không có `scope` | `/dashboard` (mặc định an toàn) |
+| Admin tải lại trang khi đang ở giao diện USER | Ở lại giao diện USER (xem commit 14) |
+
+Điểm cuối cùng được bảo đảm vì `homePathFor` **chỉ** được gọi ở các thời điểm đăng nhập và khi mở trang chỉ dành cho khách
+(`/login`, `/register`...). Không có lời gọi nào ở các trang của USER, nên tải lại ở đó không bị kéo về `/admin`.
+
+#### Kết quả kiểm tra
+
+Đã chạy `vite` và thử trên trình duyệt nhúng bằng token dựng tay (không cần backend):
+
+| # | Tình huống | Kết quả thực tế |
+|---|---|---|
+| 1 | Đã đăng nhập với `scope = ROLE_ADMIN ROLE_USER_FREE`, mở `/login` | Chuyển tới `/admin/revenue` |
+| 2 | Đã đăng nhập với `scope = ROLE_USER_FREE`, mở `/login` | Chuyển tới `/dashboard` |
+
+Bộ kiểm thử hàm thuần: 19 test đạt (5 jwt, 8 roles, 6 adminShared).
+
+```bash
+cd front-end
+node --test tests/jwt.test.js tests/roles.test.js tests/adminShared.test.js
+```
+
+Chưa kiểm tra được luồng đăng nhập thật qua form và Google vì cần backend và tài khoản thật. Cần thử thủ công với backend:
+
+| # | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| 1 | Đăng nhập email, mật khẩu bằng tài khoản ADMIN | Vào `/admin/revenue` |
+| 2 | Đăng nhập bằng USER thường | Vào `/dashboard` |
+| 3 | Đăng nhập Google bằng tài khoản ADMIN | Vào `/admin/revenue` |
+| 4 | Admin bấm "Chuyển sang giao diện người dùng", nhấn F5 | Ở lại `/dashboard` |
+| 5 | Đăng xuất rồi đăng nhập lại bằng ADMIN | Lại vào `/admin/revenue` |
+
+---
+
+## Tổng kết
+
+### Những gì đã đổi
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Giao diện admin | Một trang, bốn tab, dùng chung layout USER | `AdminLayout` riêng, bốn trang, mỗi trang một route |
+| Nguồn role | `user.roles` và email cố định, kiểm tra ở 5 nơi | `isAdmin(token)` đọc từ claim `scope` của JWT, một nơi |
+| Điều hướng sau đăng nhập | Luôn `/dashboard` | ADMIN vào `/admin`, USER vào `/dashboard` |
+| Chuyển giao diện | Không có | Hai nút, hai chiều |
+| Dữ liệu giả khi API lỗi | Hiện 4 người dùng giả | Báo lỗi, bảng trống |
+| Code chết (cấu hình AI) | Còn trong `AdminPage` | Đã bỏ |
+
+### Kích thước thay đổi
+
+| Phạm vi | Số liệu |
+|---|---|
+| `front-end/` so với `fix/backend` | 1712 dòng thêm, 1111 dòng xoá (`git diff --numstat`) |
+| Kiểm thử mới | 3 file, 19 test |
+| Tài liệu này | hơn 3500 dòng |
+
+Số dòng xoá (1111) thấp hơn tổng hai file cũ (1299 dòng) vì git coi `AdminPage.css` thành `Admin.css` là một lần đổi tên kèm
+sửa nhỏ, nên phần giữ nguyên không bị tính là xoá rồi thêm.
+
+### Điều chưa kiểm tra với backend thật
+
+- Dữ liệu thống kê doanh thu và hoạt động.
+- Thêm, sửa, xoá người dùng và đổi vai trò.
+- Sửa giá gói cước.
+- Đăng nhập qua form và Google.
+
+Phần mã xử lý các thao tác này được chép nguyên văn từ `AdminPage` cũ, nên rủi ro thấp, nhưng nên chạy thử một vòng trên
+môi trường có backend trước khi hợp nhất.
+
+### Việc backend vẫn cần giữ
+
+Mọi API quản trị phải tiếp tục có `@PreAuthorize("hasRole('ADMIN')")`. Giao diện chỉ điều hướng; hàng rào bảo mật thật nằm ở server.
+
+### Gợi ý việc tiếp theo (không nằm trong phạm vi nhánh này)
+
+| Việc | Lý do |
+|---|---|
+| Sửa các lỗi lint có từ trước (`set-state-in-effect`, khoá i18n trùng) | Giảm nhiễu khi chạy `npm run lint` toàn dự án |
+| Tách bảng dịch i18n thành nhiều file theo khu vực | `I18nProvider.jsx` đang gần 1000 dòng |
+| Thêm kiểm thử giao diện cho `AdminRoute` | Hiện chỉ kiểm tra bằng tay |
+
