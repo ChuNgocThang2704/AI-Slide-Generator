@@ -1798,3 +1798,334 @@ Nếu khung đặt sẵn đệm, hai kiểu bố cục sẽ phải triệt tiêu
 - Không dùng thư viện CSS ngoài; chỉ dùng thuộc tính hiện đại mà các trình duyệt đang hỗ trợ (`color-mix`, `backdrop-filter`),
   trùng với những gì `AppSidebar.css` và `AdminPage.css` đã dùng.
 
+---
+
+### Commit 6 — `refactor(front-end): extract shared admin utilities`
+
+#### Mục đích
+
+Khi `AdminPage` được tách thành bốn trang, các hằng số và hàm nhỏ mà nhiều tab cùng dùng (định dạng tiền,
+nhãn trạng thái, nhãn gói, phân trang, đọc role của một thành viên...) không thể nằm lại trong file cũ.
+Commit này **chép** chúng ra hai file dùng chung để các trang mới import. `AdminPage.jsx` cũ giữ nguyên,
+nên ứng dụng chạy như trước và có thể so sánh từng hàm giữa bản cũ và bản mới.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/pages/admin/adminShared.js` | Thêm | 14 export: hằng số và hàm thuần |
+| `front-end/src/pages/admin/GrowthBadge.jsx` | Thêm | Huy hiệu tăng trưởng (thay `renderGrowthBadge`) |
+| `front-end/tests/adminShared.test.js` | Thêm | 6 test cho các hàm thuần |
+| `front-end/package.json` | Sửa | Thêm test mới vào script |
+
+#### Cái gì chuyển đi đâu
+
+```mermaid
+flowchart LR
+    subgraph OLD["AdminPage.jsx (cũ, nguyên trạng)"]
+        o1["toLocalDateInput"]
+        o2["USER_STATUS_META, getUserStatusMeta"]
+        o3["PACKAGE_META, getPackageMeta, packageTone"]
+        o4["roleNamesOf, isAdminMember, planRoleOf"]
+        o5["emptyUserForm, initialUserFilters, paginationOf"]
+        o6["formatLastLogin"]
+        o7["formatCurrency (trong component)"]
+        o8["renderGrowthBadge (trong component)"]
+    end
+    subgraph NEW["pages/admin/"]
+        n1["adminShared.js"]
+        n2["GrowthBadge.jsx"]
+    end
+    o1 --> n1
+    o2 --> n1
+    o3 --> n1
+    o4 --> n1
+    o5 --> n1
+    o6 --> n1
+    o7 -->|"đưa ra ngoài component"| n1
+    o8 -->|"thành component"| n2
+```
+
+#### Bảng các export của `adminShared.js`
+
+| Export | Loại | Dùng ở trang | Mô tả |
+|---|---|---|---|
+| `toLocalDateInput(date)` | hàm | Revenue, Activity | Đổi `Date` thành `YYYY-MM-DD` theo giờ **địa phương** cho `<input type="date">` |
+| `USER_STATUS_META` | hằng | Users | Nhãn và lớp CSS của 4 trạng thái người dùng |
+| `getUserStatusMeta(status)` | hàm | Users | Nhận số, chuỗi số hoặc tên (`ACTIVE`...) |
+| `PACKAGE_META` | hằng | Users | Nhãn của gói FREE, PRO, ULTRA |
+| `getPackageMeta(code)` | hàm | Users | Tra theo mã gói, không phân biệt hoa thường |
+| `packageTone(value)` | hàm | Revenue | Suy ra màu gói từ mã hoặc tên tiếng Việt |
+| `roleNamesOf(member)` | hàm | Users | Danh sách tên role của một thành viên |
+| `isAdminMember(member)` | hàm | Users | Thành viên đó có role ADMIN không |
+| `planRoleOf(member)` | hàm | Users | Role gói (`USER_FREE/PRO/ULTRA`), mặc định `USER_FREE` |
+| `emptyUserForm` | hằng | Users | Giá trị khởi tạo của form thêm người dùng |
+| `initialUserFilters` | hằng | Users | Bộ lọc mặc định: trang 0, 10 dòng |
+| `paginationOf(data, fallback)` | hàm | Users | Chuẩn hoá thông tin phân trang từ API |
+| `formatLastLogin(...)` | hàm | Users | Định dạng lần đăng nhập gần nhất theo `locale` |
+| `formatCurrency(amount, currency)` | hàm | Revenue, Packages | Tiền VNĐ hoặc USD |
+
+#### Hai điểm khác bản gốc
+
+1. **`formatCurrency` nằm ngoài component.** Ở bản cũ hàm này là hàm lồng trong `AdminPage`, nên bị tạo lại mỗi lần
+   render. Nó không dùng state hay props nào, nên đưa ra module là an toàn và cho phép test độc lập.
+2. **`renderGrowthBadge` thành component `GrowthBadge`.** Hàm trả về JSX gọi trong `{...}` là một mẫu dễ gây nhầm
+   với component. Chuyển thành component có tên giúp React DevTools hiển thị rõ và cho phép dùng `<GrowthBadge growth={...} />`.
+   Tham số mặc định `growth = 0` thay cho cách gọi cũ `renderGrowthBadge(x ?? 0)`.
+
+#### Mã nguồn `adminShared.js`
+
+`front-end/src/pages/admin/adminShared.js`
+
+```js
+// Constants and small helpers shared by the admin pages.
+
+export const toLocalDateInput = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export const USER_STATUS_META = {
+  0: { label: 'Mới tạo', className: 'created' },
+  1: { label: 'Đã xác thực', className: 'verified' },
+  2: { label: 'Hoạt động', className: 'active' },
+  3: { label: 'Dừng sử dụng', className: 'deactivated' }
+};
+
+export const getUserStatusMeta = (status) => {
+  if (typeof status === 'number' || /^\d+$/.test(String(status ?? ''))) {
+    return USER_STATUS_META[Number(status)] || { label: `Không xác định (${status})`, className: 'unknown' };
+  }
+
+  const normalized = String(status ?? '').toUpperCase();
+  const byName = {
+    CREATED: USER_STATUS_META[0],
+    VERIFIED: USER_STATUS_META[1],
+    ACTIVE: USER_STATUS_META[2],
+    DEACTIVATED: USER_STATUS_META[3]
+  };
+  return byName[normalized] || { label: 'Không xác định', className: 'unknown' };
+};
+
+export const PACKAGE_META = {
+  FREE: { label: 'Gói Miễn Phí', className: 'free' },
+  PRO: { label: 'Gói Chuyên Nghiệp', className: 'pro' },
+  ULTRA: { label: 'Gói Vô Cực', className: 'ultra' }
+};
+
+export const getPackageMeta = (packageCode) => {
+  const normalized = String(packageCode ?? '').toUpperCase();
+  return PACKAGE_META[normalized] || { label: 'Chưa xác định', className: 'unknown' };
+};
+
+// The package a row is about, from its code or its Vietnamese name ("Gói Vô Cực - Hàng năm").
+export const packageTone = (value) => {
+  const text = String(value || '').toLowerCase();
+  if (/ultra|vô cực/.test(text)) return 'ultra';
+  if (/pro|chuyên nghiệp/.test(text)) return 'pro';
+  return 'free';
+};
+
+export const roleNamesOf = (member) => (member?.roles || []).map((role) => role?.name || role?.code).filter(Boolean);
+export const isAdminMember = (member) => roleNamesOf(member).some((name) => name === 'ADMIN' || name === 'ROLE_ADMIN');
+export const planRoleOf = (member) => roleNamesOf(member).find((name) => /^USER_(FREE|PRO|ULTRA)$/.test(name)) || 'USER_FREE';
+
+export const emptyUserForm = {
+  fullName: '', email: '', password: '', phoneNumber: '', dateOfBirth: '', avatarUrl: '',
+  status: 2, emailVerified: true, planRole: 'USER_FREE', isAdmin: false
+};
+
+export const initialUserFilters = {
+  page: 0,
+  size: 10,
+  search: '',
+  status: '',
+  role: ''
+};
+
+export const paginationOf = (data, fallback) => ({
+  page: data?.page ?? fallback.page,
+  size: data?.size ?? fallback.size,
+  totalElements: data?.totalElements ?? 0,
+  totalPages: data?.totalPages ?? 0
+});
+
+export const formatLastLogin = (lastLoginAt, locale, tr) => {
+  if (!lastLoginAt) return tr('Chưa đăng nhập');
+  const date = new Date(lastLoginAt);
+  if (Number.isNaN(date.getTime())) return tr('Không hợp lệ');
+  return new Intl.DateTimeFormat(locale, {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  }).format(date);
+};
+
+export const formatCurrency = (amount, currency = 'VND') => {
+  if (amount === undefined || amount === null) return '0';
+  if (currency === 'VND') {
+    return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
+  }
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
+};
+```
+
+#### Mã nguồn `GrowthBadge.jsx`
+
+`front-end/src/pages/admin/GrowthBadge.jsx`
+
+```jsx
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
+
+// Percentage change against the previous period, green when it rose and red when it fell.
+export default function GrowthBadge({ growth = 0 }) {
+  const isPositive = growth >= 0;
+  return (
+    <span className={`growth-badge ${isPositive ? 'positive' : 'negative'}`}>
+      {isPositive ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+      {Math.abs(growth)}%
+    </span>
+  );
+}
+```
+
+#### Phần cố ý **không** chép
+
+| Mục của `AdminPage` cũ | Lý do không chép |
+|---|---|
+| `ADMIN_TABS` | Menu giờ nằm trong `NAV_GROUPS` của `AdminLayout` |
+| `SlideTrendTooltip` | Chỉ trang Hoạt động dùng, nên sống cùng trang đó ở commit 9 |
+| `getMockUsers()` | Bỏ hẳn: không trả dữ liệu giả khi API lỗi (xem commit 10) |
+| Nhánh `configs`, `getAIConfigs` | Bỏ hẳn: `adminService` không có hàm này và không tab nào dùng |
+| Kiểm tra `isAdmin` trong `useEffect` | Thay bằng `AdminRoute` ở commit 3 |
+
+#### Phân biệt hai hàm `isAdmin...`
+
+Dễ nhầm giữa hai khái niệm có tên giống nhau, nhưng trả lời hai câu hỏi khác nhau:
+
+| Hàm | Câu hỏi | Nguồn dữ liệu | Nằm ở |
+|---|---|---|---|
+| `isAdmin(token)` | **Tôi** (người đang đăng nhập) có phải admin không? | JWT trong store | `utils/roles.js` |
+| `isAdminMember(member)` | Thành viên **này trong danh sách** có phải admin không? | Dữ liệu trả về của API danh sách | `adminShared.js` |
+
+`isAdminMember` được giữ lại vì nó mô tả một hàng trong bảng thành viên, không phải phiên đăng nhập hiện tại.
+Quy tắc "role người đăng nhập phải giải mã từ JWT" chỉ áp dụng cho `isAdmin(token)`.
+
+#### Các hàm có logic đáng chú ý
+
+##### `getUserStatusMeta`
+
+API có thể trả trạng thái dưới ba dạng, hàm chuẩn hoá cả ba:
+
+| Đầu vào | Kết quả `className` |
+|---|---|
+| `2` | `active` |
+| `'3'` | `deactivated` |
+| `'verified'` | `verified` |
+| `99` | `unknown` |
+| `undefined` | `unknown` |
+
+Bảng trạng thái người dùng:
+
+| Giá trị | Tên | Nhãn hiển thị |
+|---|---|---|
+| 0 | CREATED | Mới tạo |
+| 1 | VERIFIED | Đã xác thực |
+| 2 | ACTIVE | Hoạt động |
+| 3 | DEACTIVATED | Dừng sử dụng |
+
+##### `packageTone`
+
+Báo cáo doanh thu trả tên gói tiếng Việt (ví dụ "Gói Vô Cực - Hàng năm") chứ không phải mã. Hàm dò từ khoá để chọn màu:
+
+```text
+  chứa "ultra" hoặc "vô cực"            → ultra
+  chứa "pro" hoặc "chuyên nghiệp"       → pro
+  còn lại                               → free
+```
+
+##### `paginationOf`
+
+Một số API trả đầy đủ `page/size/totalElements/totalPages`, số khác thiếu trường. Hàm điền giá trị mặc định
+từ bộ lọc đang áp dụng để bảng phân trang không hiện `undefined`.
+
+#### Mã kiểm thử
+
+`front-end/tests/adminShared.test.js`
+
+```js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  formatCurrency, getPackageMeta, getUserStatusMeta, isAdminMember, packageTone, paginationOf,
+  planRoleOf, roleNamesOf, toLocalDateInput,
+} from '../src/pages/admin/adminShared.js';
+
+test('toLocalDateInput pads month and day', () => {
+  assert.equal(toLocalDateInput(new Date(2026, 0, 5)), '2026-01-05');
+  assert.equal(toLocalDateInput(new Date(2026, 10, 18)), '2026-11-18');
+});
+
+test('user status accepts numbers, numeric strings and names', () => {
+  assert.equal(getUserStatusMeta(2).className, 'active');
+  assert.equal(getUserStatusMeta('3').className, 'deactivated');
+  assert.equal(getUserStatusMeta('verified').className, 'verified');
+  assert.equal(getUserStatusMeta(99).className, 'unknown');
+  assert.equal(getUserStatusMeta(undefined).className, 'unknown');
+});
+
+test('package meta and tone resolve codes and Vietnamese names', () => {
+  assert.equal(getPackageMeta('pro').className, 'pro');
+  assert.equal(getPackageMeta('nope').className, 'unknown');
+  assert.equal(packageTone('ULTRA'), 'ultra');
+  assert.equal(packageTone('Gói Vô Cực - Hàng năm'), 'ultra');
+  assert.equal(packageTone('Gói Chuyên Nghiệp'), 'pro');
+  assert.equal(packageTone(''), 'free');
+});
+
+test('member roles come from name or code', () => {
+  const member = { roles: [{ name: 'ADMIN' }, { code: 'USER_PRO' }, {}] };
+  assert.deepEqual(roleNamesOf(member), ['ADMIN', 'USER_PRO']);
+  assert.equal(isAdminMember(member), true);
+  assert.equal(planRoleOf(member), 'USER_PRO');
+  assert.equal(isAdminMember({ roles: [{ name: 'USER_FREE' }] }), false);
+  assert.equal(planRoleOf({ roles: [{ name: 'ADMIN' }] }), 'USER_FREE');
+  assert.deepEqual(roleNamesOf(null), []);
+});
+
+test('paginationOf falls back to the requested page when the API omits fields', () => {
+  assert.deepEqual(paginationOf({ totalElements: 25, totalPages: 3 }, { page: 1, size: 10 }), {
+    page: 1, size: 10, totalElements: 25, totalPages: 3,
+  });
+  assert.deepEqual(paginationOf(null, { page: 0, size: 20 }), { page: 0, size: 20, totalElements: 0, totalPages: 0 });
+});
+
+test('formatCurrency shows VND and USD and tolerates missing values', () => {
+  assert.match(formatCurrency(199000, 'VND'), /199\.000/);
+  assert.match(formatCurrency(9.5, 'USD'), /9\.50/);
+  assert.equal(formatCurrency(undefined), '0');
+  assert.equal(formatCurrency(null, 'USD'), '0');
+});
+```
+
+#### Chạy kiểm thử
+
+```bash
+cd front-end
+node --test tests/jwt.test.js tests/roles.test.js tests/adminShared.test.js
+```
+
+Kết quả mong đợi: 18 test đạt (5 + 7 + 6).
+
+#### Vì sao `adminShared.js` không import React hay thư viện giao diện
+
+File chỉ chứa hàm thuần và hằng số. Nhờ đó `node --test` nạp được trực tiếp mà không cần Vite, JSX hay
+trình duyệt. Mọi thứ cần JSX (như huy hiệu tăng trưởng) nằm ở file `.jsx` riêng.
+
+#### Ghi chú cho người review
+
+- Có thể kiểm tra "chép đúng" bằng cách so từng hàm với `AdminPage.jsx` dòng 21 đến 101; thân hàm giống hệt, chỉ thêm `export`.
+- Commit chỉ thêm file nên không thể làm hỏng trang admin hiện tại.
+- `GrowthBadge` dùng lớp CSS `growth-badge` đã có trong `AdminPage.css`; file CSS dùng chung cho các trang mới được tạo ở commit 8.
+
