@@ -3352,3 +3352,120 @@ Lệnh trên không được trả kết quả nào trong thư mục `layout`. E
 - Diff chỉ thay điều kiện; không đổi bố cục, nhãn hay đường dẫn. Nhãn và nút quay lại giao diện admin được chỉnh ở commit 14.
 - `useAuthStore()` vẫn được dùng không selector ở hai component này như trước, để không đổi hành vi render ngoài phạm vi.
 
+---
+
+### Commit 14 — `feat(front-end): add admin and user view switch buttons`
+
+#### Mục đích
+
+Cho phép ADMIN đi lại giữa hai giao diện bằng một cú bấm, đúng quyết định "Admin vẫn là một tài khoản bình thường":
+
+- Trong giao diện **Admin**: nút "Chuyển sang giao diện người dùng".
+- Trong giao diện **USER**: lối vào "Vào trang quản trị", chỉ hiện với ADMIN (đã có từ commit 13, nay đổi nhãn cho rõ).
+
+#### File thay đổi
+
+| File | Loại | Thay đổi |
+|---|---|---|
+| `front-end/src/components/layout/AdminLayout.jsx` | Sửa | Thêm nút chuyển sang giao diện người dùng |
+| `front-end/src/components/layout/AppSidebar.jsx` | Sửa | Nhãn mục quản trị thành "Vào trang quản trị" |
+| `front-end/src/components/layout/Navbar.jsx` | Sửa | Đổi nhãn ở menu ngang, menu thả xuống và menu di động |
+| `front-end/src/i18n/I18nProvider.jsx` | Sửa | Thêm 6 chuỗi tiếng Anh cho các nhãn mới |
+
+#### Hai chiều chuyển
+
+```mermaid
+flowchart LR
+    A["Giao diện ADMIN<br/>/admin/*"] -->|"Chuyển sang giao diện người dùng"| U["Giao diện USER<br/>/dashboard"]
+    U -->|"Vào trang quản trị<br/>(chỉ hiện nếu isAdmin(token))"| A
+```
+
+| Nút | Ở đâu | Điều kiện hiện | Đích |
+|---|---|---|---|
+| Chuyển sang giao diện người dùng | Cuối thanh bên admin | Luôn (đã qua `AdminRoute`) | `/dashboard` |
+| Vào trang quản trị | Sidebar USER, menu ngang, menu thả xuống, menu di động | `isAdmin(token)` | `/admin` (rồi sang `/admin/revenue`) |
+
+Nút chuyển sang giao diện người dùng là một `Link` thường, không phải `NavLink`: nó không bao giờ ở trạng thái "đang chọn" vì
+đích nằm ngoài khu vực admin.
+
+#### Vì sao đây là lựa chọn đúng
+
+Nếu tải lại trang luôn đưa Admin về `/admin`, nút chuyển giao diện sẽ vô nghĩa: Admin sang giao diện người dùng, nhấn F5
+và bị kéo ngược lại. Vì redirect về `/admin` chỉ xảy ra sau **đăng nhập** (commit 15), việc chuyển giao diện là một lựa chọn
+bền vững cho đến khi người dùng chủ động đổi lại hoặc đăng nhập lại.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Admin: Đăng nhập bằng tài khoản ADMIN
+    Admin --> User: Bấm "Chuyển sang giao diện người dùng"
+    User --> User: F5 (ở lại giao diện USER)
+    User --> Admin: Bấm "Vào trang quản trị"
+    Admin --> Admin: F5 (ở lại giao diện Admin)
+    Admin --> [*]: Đăng xuất
+    User --> [*]: Đăng xuất
+```
+
+#### Mã nguồn nút mới trong `AdminLayout`
+
+`front-end/src/components/layout/AdminLayout.jsx`
+
+```jsx
+            <Link to="/dashboard" className="admin-sidebar-link" title={tr('Chuyển sang giao diện người dùng')}>
+              <ArrowLeftRight size={19} />
+              <span>{tr('Chuyển sang giao diện người dùng')}</span>
+            </Link>
+```
+
+Nút tái sử dụng lớp `admin-sidebar-link` của commit 5, nên không cần CSS mới. Khi thanh bên thu gọn, chỉ còn biểu tượng
+`ArrowLeftRight` và nhãn hiện qua `title`.
+
+#### Bảng nhãn sau thay đổi
+
+| Vị trí | Nhãn cũ | Nhãn mới |
+|---|---|---|
+| `AppSidebar`, mục trong nhóm "Không gian làm việc" | Quản trị Admin | Vào trang quản trị |
+| `Navbar`, menu thả xuống | Quản trị Admin | Vào trang quản trị |
+| `Navbar`, menu ngang trên máy tính | Admin | Quản trị |
+| `Navbar`, menu di động | Admin | Vào trang quản trị |
+| `AdminLayout` (mới) | không có | Chuyển sang giao diện người dùng |
+
+Menu ngang đổi thành "Quản trị" (ngắn) vì thanh đã có nhiều mục; ba vị trí còn lại đủ chỗ cho nhãn đầy đủ.
+
+#### Chuỗi i18n thêm mới
+
+| Khoá (tiếng Việt) | Tiếng Anh |
+|---|---|
+| Vào trang quản trị | Go to admin console |
+| Chuyển sang giao diện người dùng | Switch to user interface |
+| Quản trị | Admin |
+| Thống kê | Statistics |
+| Quản lý | Management |
+| Không thể tải danh sách gói cước | Could not load the package list |
+
+Ba chuỗi cuối thực ra thuộc commit 4 và 11 (nhóm menu admin và thông báo lỗi tải gói). Chúng được bổ sung ở đây cùng lúc để
+gom việc dịch vào một chỗ. Các chuỗi khác dùng ở khu vực admin (tên mục, tiêu đề, nút lọc) đã có bản dịch từ `AdminPage` cũ.
+
+#### Kiểm tra
+
+```bash
+cd front-end
+npx eslint src/components/layout/AdminLayout.jsx src/components/layout/Navbar.jsx
+npx vite build
+```
+
+`I18nProvider.jsx` có 4 lỗi `no-dupe-keys` (khoá `Thư viện`, `Xem trước`, `Xóa template`, `Đăng nhập Google thất bại`) có từ
+trước; số lỗi không đổi sau thay đổi này, và 6 khoá mới không trùng với khoá nào.
+
+| # | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| 1 | ADMIN ở `/admin/users`, bấm "Chuyển sang giao diện người dùng" | Sang `/dashboard` với sidebar USER |
+| 2 | Ở bước 1, bấm "Vào trang quản trị" | Về giao diện admin |
+| 3 | Ở giao diện USER, nhấn F5 | Ở lại giao diện USER |
+| 4 | USER thường | Không thấy "Vào trang quản trị" ở bất kỳ menu nào |
+| 5 | Chuyển ngôn ngữ sang tiếng Anh | Nhãn hiện "Go to admin console" và "Switch to user interface" |
+
+#### Ghi chú cho người review
+
+- Nút mới đặt trên cùng của khối dưới thanh bên, ngay trên hồ sơ người dùng, để dễ thấy nhưng không lẫn với nút đăng xuất.
+- Không thêm route hay logic mới; đây chỉ là liên kết giữa hai giao diện đã tồn tại.
+

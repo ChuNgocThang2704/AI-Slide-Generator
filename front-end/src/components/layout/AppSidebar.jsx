@@ -64,7 +64,7 @@ export default function AppSidebar() {
       items: [
         { to: '/pricing', label: tr('Bảng giá'), icon: CreditCard },
         { to: '/settings', label: tr('Tài khoản'), icon: Settings },
-        ...(canManage ? [{ to: '/admin', label: tr('Quản trị Admin'), icon: Shield }] : []),
+        ...(canManage ? [{ to: '/admin', label: tr('Vào trang quản trị'), icon: Shield }] : []),
       ],
     },
   ];

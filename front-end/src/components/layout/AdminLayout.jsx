@@ -1,7 +1,7 @@
 import React from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, CreditCard, LogOut, PanelLeftClose, PanelLeftOpen, Shield, TrendingUp, UserRound, Users,
+  Activity, ArrowLeftRight, CreditCard, LogOut, PanelLeftClose, PanelLeftOpen, Shield, TrendingUp, UserRound, Users,
 } from 'lucide-react';
 import { useAuthStore } from '../../store';
 import { authService } from '../../services/authService';
@@ -114,6 +114,10 @@ export default function AdminLayout() {
           </nav>
 
           <div className="admin-sidebar-bottom">
+            <Link to="/dashboard" className="admin-sidebar-link" title={tr('Chuyển sang giao diện người dùng')}>
+              <ArrowLeftRight size={19} />
+              <span>{tr('Chuyển sang giao diện người dùng')}</span>
+            </Link>
             <div className="admin-sidebar-user" title={user?.name || tr('Tài khoản')}>
               {user?.avatar
                 ? <img src={user.avatar} alt="" />

@@ -80,7 +80,7 @@ export default function Navbar() {
             </Link>
             {canManage && (
               <Link to="/admin" className={`nav-link ${isActive('/admin') ? 'active' : ''}`}>
-                <ShieldAlert size={15} /> Admin
+                <ShieldAlert size={15} /> {tr('Quản trị')}
               </Link>
             )}
             <Link to="/pricing" className={`nav-link ${isActive('/pricing') ? 'active' : ''}`}>{tr('Bảng giá')}</Link>
@@ -118,7 +118,7 @@ export default function Navbar() {
                   </Link>
                   {canManage && (
                     <Link to="/admin" className="dropdown-item" onClick={() => setDropdownOpen(false)}>
-                      <ShieldAlert size={15} /> {tr('Quản trị Admin')}
+                      <ShieldAlert size={15} /> {tr('Vào trang quản trị')}
                     </Link>
                   )}
                   <Link to="/settings" className="dropdown-item" onClick={() => setDropdownOpen(false)}>
@@ -162,7 +162,7 @@ export default function Navbar() {
               <Link to="/documents" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Tài liệu')}</Link>
               <Link to="/script" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Kịch bản bài giảng')}</Link>
               {canManage && (
-                <Link to="/admin" className="mobile-link" onClick={() => setMenuOpen(false)}>Admin</Link>
+                <Link to="/admin" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Vào trang quản trị')}</Link>
               )}
               <button className="mobile-link danger-link" onClick={handleLogout}>{tr('Đăng xuất')}</button>
             </>
