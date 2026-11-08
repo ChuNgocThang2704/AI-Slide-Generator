@@ -242,13 +242,13 @@ services:
     ports:
       - "${AI_SERVICE_PORT:-8000}:8000"
     env_file:
-      - ./ai-service/backend/.env
+      - ./ai-service/app/.env
     environment:
       REDIS_URL: redis://redis:6379/0
     volumes:
       - ./ai-service/uploads:/app/uploads
       - ./ai-service/outputs:/app/outputs
-      - ./ai-service/backend/service-account.json:/app/service-account.json:ro
+      - ./ai-service/app/service-account.json:/app/service-account.json:ro
       - ai-embedding-cache:/app/.cache/fastembed
     depends_on:
       redis:
@@ -261,15 +261,15 @@ services:
       context: ./ai-service
     container_name: ai-slide-worker
     restart: unless-stopped
-    command: ["python", "backend/worker.py"]
+    command: ["python", "app/worker.py"]
     env_file:
-      - ./ai-service/backend/.env
+      - ./ai-service/app/.env
     environment:
       REDIS_URL: redis://redis:6379/0
     volumes:
       - ./ai-service/uploads:/app/uploads
       - ./ai-service/outputs:/app/outputs
-      - ./ai-service/backend/service-account.json:/app/service-account.json:ro
+      - ./ai-service/app/service-account.json:/app/service-account.json:ro
       - ai-embedding-cache:/app/.cache/fastembed
     depends_on:
       redis:

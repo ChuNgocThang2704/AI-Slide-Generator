@@ -124,3 +124,10 @@ front-end/.pw-scratch/
 
 # Claude Code local settings
 .claude/
+
+# Access keys of the self-hosted object store (server only)
+docker/seaweedfs-s3.json
+
+# GPU host secrets
+deploy/gpu-host/vllm.env
+deploy/gpu-host/bench-*.json
