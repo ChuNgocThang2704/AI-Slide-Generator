@@ -1,0 +1,41 @@
+@startuml seq-sua-slide-ai
+title UC03 – Sửa slide bằng AI
+autonumber
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 170
+skinparam ParticipantPadding 4
+
+actor "Người dùng" as U
+participant "EditorPage" as FE
+participant "API Gateway" as GW
+participant "document-service" as DS
+participant "subscription-service" as SS
+database "MySQL\n(document_service_db)" as DB
+participant "ai-service + Worker" as AI
+
+U -> FE : Nhập yêu cầu sửa (vd: "thêm ví dụ cho slide 3")
+FE -> GW : POST /api/document/projects/{id}/revise
+GW -> DS : requestSlideRevision()
+DS -> DB : kiểm tra project thuộc người dùng
+DS -> SS : GET /internal/quota/check (MAX_REVISIONS_PER_DAY)
+alt Hết lượt sửa
+  DS --> FE : QUOTA_EXCEEDED
+else Còn lượt
+  DS -> SS : POST /internal/quota/consume
+  DS -> DB : projects.status = CREATE;\nINSERT ai_task_logs (PROCESSING)
+  DS --> FE : ProjectResponse
+  DS ->> AI : POST /api/revise-slide-spec\n(bộ slide hiện tại + yêu cầu)
+  AI -> AI : LLM sửa các slide liên quan,\ngiữ nguyên phần không yêu cầu
+  loop Theo dõi tiến trình
+    FE -> DS : GET /projects/{id}/progress
+  end
+  alt AI xử lý thành công
+    DS -> DB : cập nhật slide_pages, status = DONE
+    FE --> U : Hiển thị bộ slide đã sửa
+  else AI lỗi
+    DS -> DB : khôi phục task cũ, status = DONE (giữ slide cũ)
+    DS -> SS : POST /internal/quota/revert
+    FE --> U : Báo lỗi, bộ slide không đổi
+  end
+end
+@enduml

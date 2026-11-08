@@ -1,0 +1,38 @@
+@startuml seq-thong-ke-doanh-thu
+title UC06 – Thống kê doanh thu & giao dịch (quản trị viên)
+autonumber
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 170
+skinparam ParticipantPadding 4
+
+actor "Quản trị viên" as A
+participant "AdminPage" as FE
+participant "API Gateway" as GW
+participant "statistic-service" as ST
+participant "subscription-service" as SS
+database "PostgreSQL\n(subscription_service_db)" as DB
+
+A -> FE : Mở tab Báo cáo doanh thu, chọn khoảng thời gian\n(7 ngày / Tháng này / Năm nay / Từ ngày – Đến ngày)
+FE -> GW : GET /api/statistic/dashboard/revenue?startDate&endDate
+GW -> ST : chuyển tiếp
+ST -> ST : SecurityConfig: yêu cầu ROLE_ADMIN
+alt Không phải admin
+  ST --> FE : 403
+  FE --> A : "Bạn không có quyền truy cập trang quản trị!"
+else Admin
+  ST -> ST : đổi ngày sang mốc UTC, ngày kết thúc tính trọn ngày
+  ST -> SS : POST /internal/subscriptions/dashboard-stats
+  SS -> SS : kỳ trước = [start − (end − start), start)
+  SS -> DB : đếm gói đang hoạt động (kỳ này, kỳ trước, tổng)
+  SS -> DB : tổng doanh thu VNĐ (PayOS) và USD (Stripe) theo kỳ
+  SS -> DB : phân bổ theo gói, phân bổ theo trạng thái thanh toán
+  SS --> ST : số liệu thô
+  alt subscription-service lỗi
+    ST --> FE : 500 "Không thể lấy dữ liệu doanh thu"
+  else Thành công
+    ST -> ST : tính tăng trưởng (%) cho doanh thu VNĐ, USD,\nsố gói đang hoạt động
+    ST --> FE : summary, package_distribution,\ntransaction_status_distribution
+    FE --> A : Thẻ KPI có % tăng trưởng, biểu đồ tròn\nphân bổ gói và trạng thái giao dịch
+  end
+end
+@enduml

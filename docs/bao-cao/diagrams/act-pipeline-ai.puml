@@ -1,0 +1,49 @@
+@startuml act-pipeline-ai
+title Quy trình xử lý một yêu cầu sinh slide trong AI Worker
+start
+:Lấy task từ Redis (BLPOP task_queue);
+:Áp giới hạn theo gói\n(số ký tự tài liệu, số slide, số ảnh);
+if (Có tài liệu nguồn?) then (có)
+  :Trích xuất văn bản PDF/DOCX/TXT;
+  if (Dài hơn 30.000 ký tự?) then (có)
+    :Chia trang (PDF) hoặc phần ~400 từ (DOCX/TXT);
+    if (Yêu cầu nói về toàn bộ tài liệu?) then (có)
+      :Lấy đều từ mọi phần theo thứ tự;
+    else (một phần)
+      :Giữ các phần liên quan;
+    endif
+    :Chia đoạn 360 từ;\nđánh chỉ mục BM25 + embedding BGE-M3 (1024 chiều);
+  else (không)
+  endif
+else (không)
+endif
+:Phân loại kiểu bài\n(bài giảng / thuyết trình / trung tính);
+:LLM lập dàn ý; mã chương trình chuẩn hoá cấu trúc\n(bìa, mục tiêu, thứ tự giảng → luyện tập → kiểm tra);
+:Giao diện hiện mờ dàn ý;
+if (Người dùng chọn duyệt dàn ý?) then (có)
+  :Chờ người dùng sửa và duyệt;
+else (không)
+endif
+:Khoá dàn ý;
+:Truy hồi đoạn liên quan cho từng slide\n(BM25 0.45 + vector 0.55, gộp RRF);
+:LLM viết toàn bộ bài theo dàn ý (JSON có ràng buộc);
+:Giao diện hiện mờ bản nháp;
+:Soát mạch lạc cả bài và yêu cầu riêng;
+:Soát từng slide bằng câu hỏi hẹp\n(giải lại ví dụ, ghi chú mâu thuẫn);
+if (Có tài liệu nguồn?) then (có)
+  :Đối chiếu với nguồn (tối đa 2 vòng sửa);
+else (không)
+  :Chặn số liệu, kết quả bịa;
+endif
+:Kiểm tra trùng lặp lần cuối\n(vector lọc cặp nghi trùng, LLM xác nhận);
+:Bảng, biểu đồ, ảnh minh hoạ;
+:Dựng bố cục; ghi kết quả và tiến độ 100% vào Redis;
+stop
+
+note right
+  Mỗi lời gọi LLM thử lần lượt:
+  Qwen3.5-9B tự host → Gemini 3.5 Flash-Lite
+  Tiến độ tăng theo từng lời gọi trong mỗi giai đoạn
+  Nếu task bị huỷ thì dừng ở bước gần nhất
+end note
+@enduml
