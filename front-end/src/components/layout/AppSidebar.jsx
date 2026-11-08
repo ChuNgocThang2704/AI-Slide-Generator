@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../store';
 import { authService } from '../../services/authService';
+import { isAdmin } from '../../utils/roles';
 import { useI18n } from '../../i18n/I18nContext';
 import InterfaceSwitchers from '../common/InterfaceSwitchers';
 import './AppSidebar.css';
@@ -22,7 +23,7 @@ function readCollapsedState() {
 }
 
 export default function AppSidebar() {
-  const { user, logout } = useAuthStore();
+  const { user, token, logout } = useAuthStore();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { tr } = useI18n();
@@ -41,9 +42,7 @@ export default function AppSidebar() {
     setProfileOpen(false);
   }, [pathname]);
 
-  const isAdmin = user?.roles?.some((role) =>
-    ['ADMIN', 'ROLE_ADMIN'].includes(role?.name) || ['ADMIN', 'ROLE_ADMIN'].includes(role?.code),
-  ) || user?.email === 'admin@aislide.com';
+  const canManage = isAdmin(token);
 
   const groups = [
     {
@@ -65,7 +64,7 @@ export default function AppSidebar() {
       items: [
         { to: '/pricing', label: tr('Bảng giá'), icon: CreditCard },
         { to: '/settings', label: tr('Tài khoản'), icon: Settings },
-        ...(isAdmin ? [{ to: '/admin', label: tr('Quản trị Admin'), icon: Shield }] : []),
+        ...(canManage ? [{ to: '/admin', label: tr('Quản trị Admin'), icon: Shield }] : []),
       ],
     },
   ];

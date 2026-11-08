@@ -3249,3 +3249,106 @@ Các file thuộc phạm vi thay đổi không có lỗi lint. Toàn dự án c�
 - Không còn file nào import `AdminPage`; tìm chuỗi `AdminPage/` trong `src` sẽ không có kết quả.
 - Commit 13 đến 15 hoàn thiện phần còn lại: kiểm tra role bằng JWT ở sidebar và navbar, nút chuyển giao diện, điều hướng sau đăng nhập.
 
+---
+
+### Commit 13 — `refactor(front-end): use JWT roles in sidebar and navbar`
+
+#### Mục đích
+
+Thay bốn đoạn kiểm tra quyền viết tay ở giao diện USER bằng một lời gọi `isAdmin(token)`. Từ commit này, **không còn
+nơi nào** dựa vào `user.roles` hay email `admin@aislide.com` để quyết định hiện mục Admin.
+
+#### File thay đổi
+
+| File | Loại | Thay đổi |
+|---|---|---|
+| `front-end/src/components/layout/AppSidebar.jsx` | Sửa | +5, −4 dòng |
+| `front-end/src/components/layout/Navbar.jsx` | Sửa | +6, −4 dòng |
+
+#### Trước và sau
+
+Ở `AppSidebar`:
+
+```jsx
+// Trước
+const isAdmin = user?.roles?.some((role) =>
+  ['ADMIN', 'ROLE_ADMIN'].includes(role?.name) || ['ADMIN', 'ROLE_ADMIN'].includes(role?.code),
+) || user?.email === 'admin@aislide.com';
+
+// Sau
+const { user, token, logout } = useAuthStore();
+const canManage = isAdmin(token);
+```
+
+Ở `Navbar`, cùng một điều kiện dài bị lặp **ba lần** (menu ngang, menu thả xuống của tài khoản, menu di động):
+
+```jsx
+// Trước (lặp 3 lần)
+{user?.roles?.some(r => r.name === 'ADMIN' || r.code === 'ADMIN' || r.name === 'ROLE_ADMIN' || user?.email === 'admin@aislide.com') && (
+  <Link to="/admin" ...>
+
+// Sau (tính một lần ở đầu component, dùng 3 lần)
+const canManage = isAdmin(token);
+{canManage && (
+  <Link to="/admin" ...>
+```
+
+#### Vì sao đặt tên `canManage` thay vì `isAdmin`
+
+Tên `isAdmin` đã được import từ `utils/roles.js`. Biến cục bộ trùng tên sẽ che hàm import và gây lỗi khó thấy
+(`isAdmin is not a function`). `canManage` cũng diễn đạt đúng nghĩa hơn: biến này quyết định có hiện **lối vào quản trị** hay không.
+
+#### Năm nơi kiểm tra quyền nay còn lại một
+
+```mermaid
+flowchart LR
+    subgraph Truoc["Trước"]
+        A1["AppSidebar<br/>user.roles + email"]
+        A2["Navbar (menu ngang)<br/>user.roles + email"]
+        A3["Navbar (menu thả xuống)<br/>user.roles + email"]
+        A4["Navbar (menu di động)<br/>user.roles + email"]
+        A5["AdminPage<br/>user.roles + email"]
+    end
+    subgraph Sau["Sau"]
+        R["utils/roles.js<br/>isAdmin(token)"]
+        B1["AppSidebar"]
+        B2["Navbar x3"]
+        B3["AdminRoute"]
+    end
+    B1 --> R
+    B2 --> R
+    B3 --> R
+```
+
+#### Hệ quả
+
+| Tình huống | Trước | Sau |
+|---|---|---|
+| Quyền admin bị thu hồi ở server, token đã được cấp lại | Mục Admin vẫn hiện (dữ liệu `user.roles` cũ trong localStorage) | Mục Admin biến mất ngay khi token mới được lưu |
+| Ai đó đăng ký bằng email `admin@aislide.com` | Thấy mục Admin | Không thấy, trừ khi token có `ROLE_ADMIN` |
+| Cùng tài khoản đăng nhập hai nơi | Hai nơi có thể thấy hai kết quả khác nhau | Cùng một nguồn là token của từng phiên |
+
+Việc "email cố định `admin@aislide.com`" là lối tắt tạm của giai đoạn đầu; khi bỏ đi, tài khoản quản trị mặc định
+vẫn hoạt động bình thường vì backend cấp cho nó role `ADMIN` và token mang `ROLE_ADMIN`.
+
+#### Kiểm tra
+
+```bash
+cd front-end
+grep -rn "admin@aislide\|ROLE_ADMIN\|roles?.some" src/components/layout
+```
+
+Lệnh trên không được trả kết quả nào trong thư mục `layout`. ESLint báo một lỗi `set-state-in-effect` ở `AppSidebar.jsx`
+(dòng `setProfileOpen(false)` trong effect), đây là lỗi **có sẵn từ trước** và không liên quan đến thay đổi này.
+
+| # | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| 1 | Đăng nhập USER thường | Sidebar và menu không có mục quản trị |
+| 2 | Đăng nhập ADMIN | Sidebar có mục "Quản trị Admin"; Navbar có "Admin" ở cả ba menu |
+| 3 | Xoá `auth-storage` rồi đăng nhập lại bằng USER | Không còn dấu vết của mục Admin |
+
+#### Ghi chú cho người review
+
+- Diff chỉ thay điều kiện; không đổi bố cục, nhãn hay đường dẫn. Nhãn và nút quay lại giao diện admin được chỉnh ở commit 14.
+- `useAuthStore()` vẫn được dùng không selector ở hai component này như trước, để không đổi hành vi render ngoài phạm vi.
+

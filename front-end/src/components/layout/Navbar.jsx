@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../store';
 import { authService } from '../../services/authService';
+import { isAdmin } from '../../utils/roles';
 import {
   Sparkles, LayoutDashboard, LogOut, User, CreditCard,
   ChevronDown, Menu, X, FileText, ShieldAlert, Clapperboard } from 'lucide-react';
@@ -10,7 +11,8 @@ import { useI18n } from '../../i18n/I18nContext';
 import './Navbar.css';
 
 export default function Navbar() {
-  const { user, isAuthenticated, logout } = useAuthStore();
+  const { user, token, isAuthenticated, logout } = useAuthStore();
+  const canManage = isAdmin(token);
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = React.useState(false);
@@ -76,7 +78,7 @@ export default function Navbar() {
             <Link to="/script" className={`nav-link ${isActive('/script') ? 'active' : ''}`}>
               <Clapperboard size={15} /> {tr('Kịch bản')}
             </Link>
-            {user?.roles?.some(r => r.name === 'ADMIN' || r.code === 'ADMIN' || r.name === 'ROLE_ADMIN' || user?.email === 'admin@aislide.com') && (
+            {canManage && (
               <Link to="/admin" className={`nav-link ${isActive('/admin') ? 'active' : ''}`}>
                 <ShieldAlert size={15} /> Admin
               </Link>
@@ -114,7 +116,7 @@ export default function Navbar() {
                   <Link to="/script" className="dropdown-item" onClick={() => setDropdownOpen(false)}>
                     <Clapperboard size={15} /> {tr('Kịch bản bài giảng')}
                   </Link>
-                  {user?.roles?.some(r => r.name === 'ADMIN' || r.code === 'ADMIN' || r.name === 'ROLE_ADMIN' || user?.email === 'admin@aislide.com') && (
+                  {canManage && (
                     <Link to="/admin" className="dropdown-item" onClick={() => setDropdownOpen(false)}>
                       <ShieldAlert size={15} /> {tr('Quản trị Admin')}
                     </Link>
@@ -159,7 +161,7 @@ export default function Navbar() {
               <Link to="/generate" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Tạo slide')}</Link>
               <Link to="/documents" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Tài liệu')}</Link>
               <Link to="/script" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Kịch bản bài giảng')}</Link>
-              {user?.roles?.some(r => r.name === 'ADMIN' || r.code === 'ADMIN' || r.name === 'ROLE_ADMIN' || user?.email === 'admin@aislide.com') && (
+              {canManage && (
                 <Link to="/admin" className="mobile-link" onClick={() => setMenuOpen(false)}>Admin</Link>
               )}
               <button className="mobile-link danger-link" onClick={handleLogout}>{tr('Đăng xuất')}</button>
