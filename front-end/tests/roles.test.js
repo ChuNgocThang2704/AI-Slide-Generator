@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { ADMIN_ROLE, getRolesFromToken, hasRole, isAdmin } from '../src/utils/roles.js';
+
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const makeToken = (payload) => `${encode({ alg: 'HS512', typ: 'JWT' })}.${encode(payload)}.signature`;
+
+test('roles are read from scope without the ROLE_ prefix', () => {
+  const token = makeToken({ scope: 'ROLE_ADMIN ROLE_USER_FREE' });
+  assert.deepEqual(getRolesFromToken(token), ['ADMIN', 'USER_FREE']);
+});
+
+test('a single role and extra whitespace are handled', () => {
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: 'ROLE_USER_PRO' })), ['USER_PRO']);
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: '  ROLE_ADMIN   ROLE_USER_ULTRA ' })), ['ADMIN', 'USER_ULTRA']);
+});
+
+test('a scope entry without the prefix is kept as it is', () => {
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: 'ADMIN' })), ['ADMIN']);
+});
+
+test('missing, empty or malformed scope gives no roles', () => {
+  assert.deepEqual(getRolesFromToken(makeToken({})), []);
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: '' })), []);
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: ['ROLE_ADMIN'] })), []);
+  assert.deepEqual(getRolesFromToken('garbage'), []);
+  assert.deepEqual(getRolesFromToken(null), []);
+});
+
+test('isAdmin is true only when ADMIN is one of the roles', () => {
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_ADMIN ROLE_USER_FREE' })), true);
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_ADMIN' })), true);
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_USER_FREE' })), false);
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_ADMINISTRATOR' })), false);
+  assert.equal(isAdmin(null), false);
+});
+
+test('an admin email or a stale user object cannot grant admin on its own', () => {
+  assert.equal(isAdmin(makeToken({ email: 'admin@aislide.com', scope: 'ROLE_USER_FREE' })), false);
+});
+
+test('hasRole and ADMIN_ROLE agree', () => {
+  const token = makeToken({ scope: 'ROLE_ADMIN' });
+  assert.equal(hasRole(token, ADMIN_ROLE), true);
+  assert.equal(hasRole(token, 'USER_FREE'), false);
+});

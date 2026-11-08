@@ -683,3 +683,233 @@ Không. Nó chỉ đọc nội dung, không xác minh chữ ký. Xem mục 9.5.
 - Nếu lint báo `no-unused-vars` cho `isTokenExpired`, hãy bỏ qua: hàm được xuất ra (`export`) để dùng sau.
 - File `package.json` chỉ sửa đúng một dòng: thêm `tests/jwt.test.js` vào đầu danh sách test.
 
+---
+
+### Commit 2 — `feat(front-end): add role helpers from JWT scope`
+
+#### Mục đích
+
+Dựng lớp "đọc role" trên nền `decodeJwt` của commit 1. Sau commit này, mọi nơi trong ứng dụng chỉ cần
+gọi `isAdmin(token)` để biết tài khoản hiện tại có quyền quản trị hay không, thay cho năm đoạn
+kiểm tra viết tay ở mục 2.3. Các đoạn cũ **chưa bị xoá** ở commit này; chúng được thay ở commit 13.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/utils/roles.js` | Thêm | `getRolesFromToken`, `hasRole`, `isAdmin`, `ADMIN_ROLE` |
+| `front-end/tests/roles.test.js` | Thêm | 7 test |
+| `front-end/package.json` | Sửa | Thêm `tests/roles.test.js` vào script `test:layouts` |
+
+#### Luồng dữ liệu
+
+```mermaid
+flowchart LR
+    T["token<br/>(chuỗi JWT)"] --> D["decodeJwt"]
+    D --> P["payload<br/>{ scope: 'ROLE_ADMIN ROLE_USER_FREE' }"]
+    P --> S["scope.split(/\\s+/)"]
+    S --> F["bỏ tiền tố ROLE_"]
+    F --> R["['ADMIN', 'USER_FREE']"]
+    R --> H["hasRole(token, 'ADMIN')"]
+    H --> A["isAdmin(token)"]
+```
+
+#### Mã nguồn
+
+`front-end/src/utils/roles.js`
+
+```js
+import { decodeJwt } from './jwt.js';
+
+// The backend writes roles into the `scope` claim as "ROLE_ADMIN ROLE_USER_FREE".
+const ROLE_PREFIX = 'ROLE_';
+
+export const ADMIN_ROLE = 'ADMIN';
+
+export function getRolesFromToken(token) {
+  const scope = decodeJwt(token)?.scope;
+  if (typeof scope !== 'string') return [];
+  return scope
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((role) => (role.startsWith(ROLE_PREFIX) ? role.slice(ROLE_PREFIX.length) : role));
+}
+
+export const hasRole = (token, role) => getRolesFromToken(token).includes(role);
+
+// UI-only check: the signature is not verified here, the backend enforces access.
+export const isAdmin = (token) => hasRole(token, ADMIN_ROLE);
+```
+
+#### Giải thích từng hàm
+
+| Hàm | Trả về | Ghi chú |
+|---|---|---|
+| `getRolesFromToken(token)` | Mảng tên role không có `ROLE_` | Mảng rỗng nếu token hỏng hoặc không có `scope` |
+| `hasRole(token, role)` | `boolean` | So khớp chính xác, phân biệt hoa thường |
+| `isAdmin(token)` | `boolean` | Tương đương `hasRole(token, 'ADMIN')` |
+| `ADMIN_ROLE` | `'ADMIN'` | Hằng số để không gõ chuỗi thô ở nơi khác |
+
+#### Vì sao tách theo `\s+` và `filter(Boolean)`
+
+`scope` do `StringJoiner(" ")` tạo ra nên thường chỉ có một dấu cách giữa hai role. Tuy vậy:
+
+- Một `scope` rỗng (user chưa có role nào) cho ra chuỗi `""`. `"".split(/\s+/)` trả về `['']`, một phần tử rỗng.
+  `filter(Boolean)` loại phần tử này nên kết quả là `[]` thay vì `['']`.
+- Khoảng trắng đầu hoặc cuối chuỗi cũng sinh ra phần tử rỗng và được xử lý bởi cùng bước này.
+
+#### Vì sao so khớp chính xác
+
+Hàm không dùng `includes('ADMIN')` trên chuỗi mà so từng phần tử của mảng. Nhờ vậy một role như
+`ROLE_ADMINISTRATOR` **không** bị nhận nhầm thành admin. Test `isAdmin` có kiểm tra đúng trường hợp này.
+
+```text
+scope = "ROLE_ADMINISTRATOR"
+
+  Cách sai:   scope.includes('ADMIN')              → true   (nhận nhầm)
+  Cách đúng:  ['ADMINISTRATOR'].includes('ADMIN')  → false
+```
+
+#### Những thứ cố ý không còn được dùng làm căn cứ
+
+| Căn cứ cũ | Vì sao bỏ |
+|---|---|
+| `user.roles[].name` hoặc `.code` | Dữ liệu lưu trong localStorage, có thể cũ hơn token |
+| `user.email === 'admin@aislide.com'` | Lối tắt tạm, ai đăng ký email này cũng thành admin ở giao diện |
+| `ROLE_ADMIN` viết thẳng ở nhiều nơi | Đã gom về `ADMIN_ROLE` và tiền tố xử lý một lần |
+
+Test `an admin email or a stale user object cannot grant admin on its own` khoá hành vi này:
+token có `email = admin@aislide.com` nhưng `scope = ROLE_USER_FREE` phải cho kết quả `false`.
+
+#### Mã kiểm thử
+
+`front-end/tests/roles.test.js`
+
+```js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { ADMIN_ROLE, getRolesFromToken, hasRole, isAdmin } from '../src/utils/roles.js';
+
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const makeToken = (payload) => `${encode({ alg: 'HS512', typ: 'JWT' })}.${encode(payload)}.signature`;
+
+test('roles are read from scope without the ROLE_ prefix', () => {
+  const token = makeToken({ scope: 'ROLE_ADMIN ROLE_USER_FREE' });
+  assert.deepEqual(getRolesFromToken(token), ['ADMIN', 'USER_FREE']);
+});
+
+test('a single role and extra whitespace are handled', () => {
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: 'ROLE_USER_PRO' })), ['USER_PRO']);
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: '  ROLE_ADMIN   ROLE_USER_ULTRA ' })), ['ADMIN', 'USER_ULTRA']);
+});
+
+test('a scope entry without the prefix is kept as it is', () => {
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: 'ADMIN' })), ['ADMIN']);
+});
+
+test('missing, empty or malformed scope gives no roles', () => {
+  assert.deepEqual(getRolesFromToken(makeToken({})), []);
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: '' })), []);
+  assert.deepEqual(getRolesFromToken(makeToken({ scope: ['ROLE_ADMIN'] })), []);
+  assert.deepEqual(getRolesFromToken('garbage'), []);
+  assert.deepEqual(getRolesFromToken(null), []);
+});
+
+test('isAdmin is true only when ADMIN is one of the roles', () => {
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_ADMIN ROLE_USER_FREE' })), true);
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_ADMIN' })), true);
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_USER_FREE' })), false);
+  assert.equal(isAdmin(makeToken({ scope: 'ROLE_ADMINISTRATOR' })), false);
+  assert.equal(isAdmin(null), false);
+});
+
+test('an admin email or a stale user object cannot grant admin on its own', () => {
+  assert.equal(isAdmin(makeToken({ email: 'admin@aislide.com', scope: 'ROLE_USER_FREE' })), false);
+});
+
+test('hasRole and ADMIN_ROLE agree', () => {
+  const token = makeToken({ scope: 'ROLE_ADMIN' });
+  assert.equal(hasRole(token, ADMIN_ROLE), true);
+  assert.equal(hasRole(token, 'USER_FREE'), false);
+});
+```
+
+#### Ma trận các trường hợp đã kiểm thử
+
+| # | `scope` | `getRolesFromToken` | `isAdmin` |
+|---|---|---|---|
+| 1 | `ROLE_ADMIN ROLE_USER_FREE` | `['ADMIN', 'USER_FREE']` | `true` |
+| 2 | `ROLE_USER_PRO` | `['USER_PRO']` | `false` |
+| 3 | `  ROLE_ADMIN   ROLE_USER_ULTRA ` | `['ADMIN', 'USER_ULTRA']` | `true` |
+| 4 | `ADMIN` (không có tiền tố) | `['ADMIN']` | `true` |
+| 5 | thiếu claim | `[]` | `false` |
+| 6 | `''` | `[]` | `false` |
+| 7 | mảng `['ROLE_ADMIN']` thay vì chuỗi | `[]` | `false` |
+| 8 | `ROLE_ADMINISTRATOR` | `['ADMINISTRATOR']` | `false` |
+| 9 | token không phải JWT | `[]` | `false` |
+| 10 | `null` | `[]` | `false` |
+
+Dòng 4 (không có tiền tố) là phòng hờ: nếu sau này backend đổi cách ghi `scope`, FE vẫn hoạt động.
+
+#### Cách chạy kiểm thử
+
+```bash
+cd front-end
+node --test tests/jwt.test.js tests/roles.test.js
+```
+
+Kết quả mong đợi: 12 test đạt (5 của commit 1 và 7 của commit này).
+
+#### Cách dùng ở các commit sau
+
+Các component sẽ đọc `token` từ store rồi truyền cho `isAdmin`:
+
+```jsx
+import { useAuthStore } from '../../store';
+import { isAdmin } from '../../utils/roles';
+
+function Example() {
+  const token = useAuthStore((state) => state.token);
+  return isAdmin(token) ? <AdminOnlyButton /> : null;
+}
+```
+
+Dùng selector `(state) => state.token` thay vì `useAuthStore()` không đối số để component chỉ render lại
+khi token đổi, không bị ảnh hưởng bởi `user` hay `pendingEmail` thay đổi.
+
+Ngoài component, có thể đọc trực tiếp bằng `useAuthStore.getState().token`, ví dụ trong hàm điều hướng
+sau đăng nhập (commit 15).
+
+```mermaid
+sequenceDiagram
+    participant C as Component
+    participant S as useAuthStore
+    participant R as roles.js
+    participant J as jwt.js
+    C->>S: useAuthStore(state => state.token)
+    S-->>C: token
+    C->>R: isAdmin(token)
+    R->>J: decodeJwt(token)
+    J-->>R: payload hoặc null
+    R-->>C: true / false
+```
+
+#### Câu hỏi thường gặp
+
+**Token được làm mới thì role có cập nhật không?**
+Có. `updateTokens` trong store ghi đè `token`, và `isAdmin` luôn tính lại từ giá trị hiện tại.
+Nếu quyền của người dùng đổi ở server, role mới xuất hiện từ lần token được cấp lại (đăng nhập lại hoặc refresh).
+
+**Có cache kết quả giải mã không?**
+Không. Giải mã một payload nhỏ mất vài micro giây, và ứng dụng chỉ gọi vài lần mỗi lần render.
+Cache làm tăng độ phức tạp mà không có lợi ích đo được.
+
+**Vì sao `ADMIN_ROLE` được xuất ra nhưng chưa thấy dùng?**
+Để các commit sau (route guard, nút chuyển giao diện) cùng dùng một hằng số.
+
+#### Ghi chú cho người review
+
+- Commit này chỉ thêm code thuần, không có thay đổi hành vi nhìn thấy được.
+- Nếu muốn thử nhanh trong Console, chạy `isAdmin(useAuthStore.getState().token)` sau khi import bằng DevTools của Vite.
+
