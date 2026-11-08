@@ -3119,3 +3119,133 @@ Kiểm tra bằng mắt sau commit 12:
 - Việc sửa giá không ảnh hưởng các đơn đang thanh toán dở: đơn lưu số tiền tại thời điểm tạo.
 - Quy tắc nghiệp vụ payment (đơn PENDING cũ chuyển EXPIRED, không hoàn tiền chênh lệch) hoàn toàn không đổi.
 
+---
+
+### Commit 12 — `feat(front-end): route admin pages under /admin`
+
+#### Mục đích
+
+Đây là commit **chuyển hẳn** sang cấu trúc mới: gắn `AdminRoute`, `AdminLayout` và bốn trang vào router, rồi xoá
+`AdminPage` cũ cùng CSS của nó. Từ commit này, khu vực quản trị có giao diện riêng và mỗi mục có URL riêng.
+
+#### File thay đổi
+
+| File | Loại | Thay đổi |
+|---|---|---|
+| `front-end/src/App.jsx` | Sửa | +13 dòng, nhóm route `/admin` mới và các import |
+| `front-end/src/pages/AdminPage/AdminPage.jsx` | Xoá | 1064 dòng |
+| `front-end/src/pages/AdminPage/AdminPage.css` | Xoá | 235 dòng |
+
+Tổng: 13 dòng thêm, 1305 dòng xoá. Toàn bộ nội dung của hai file bị xoá đã có bản tương ứng ở các commit 6 đến 11.
+
+#### Nhóm route mới
+
+`front-end/src/App.jsx`
+
+```jsx
+        <Route path="/admin" element={<AdminRoute><AdminLayout /></AdminRoute>}>
+          <Route index element={<Navigate to="/admin/revenue" replace />} />
+          <Route path="revenue" element={<AdminRevenuePage />} />
+          <Route path="activity" element={<AdminActivityPage />} />
+          <Route path="users" element={<AdminUsersPage />} />
+          <Route path="packages" element={<AdminPackagesPage />} />
+        </Route>
+```
+
+Đây là **route cha có route con** của React Router. Phần tử của route cha (`AdminRoute` bọc `AdminLayout`) được render một
+lần, còn `<Outlet />` trong `AdminLayout` hiển thị trang con khớp với URL.
+
+```mermaid
+flowchart TD
+    R["/admin"] --> G["AdminRoute"]
+    G --> L["AdminLayout"]
+    L --> O["Outlet"]
+    O --> I["index → Navigate /admin/revenue"]
+    O --> A["revenue → AdminRevenuePage"]
+    O --> B["activity → AdminActivityPage"]
+    O --> C["users → AdminUsersPage"]
+    O --> D["packages → AdminPackagesPage"]
+```
+
+Lợi ích so với cách cũ (một trang, bốn tab bằng state):
+
+| | Cách cũ | Cách mới |
+|---|---|---|
+| Mỗi mục có URL riêng | Không (luôn `/admin`) | Có (`/admin/users`...) |
+| Tải lại trang | Về tab đầu tiên | Giữ nguyên mục đang xem |
+| Chia sẻ đường dẫn | Không thể trỏ tới một tab | Có thể |
+| Nút Back của trình duyệt | Rời cả trang admin | Quay lại mục trước |
+| Chuyển mục | Giữ state của cả bốn tab trong một component | Mỗi trang giữ state riêng, tải lại khi vào |
+
+#### Vì sao `Navigate` dùng đường dẫn tuyệt đối
+
+`<Navigate to="/admin/revenue" replace />` được viết đầy đủ thay vì `to="revenue"` để không phụ thuộc vào cách React Router
+tính đường dẫn tương đối trong route cha. `replace` giúp `/admin` không nằm trong lịch sử: bấm Back từ `/admin/revenue`
+không bị đẩy ngược lại `/admin` rồi chuyển hướng tiếp một lần nữa.
+
+#### Điều gì thay đổi với người dùng
+
+| Người dùng | Trước | Sau |
+|---|---|---|
+| Chưa đăng nhập, mở `/admin/...` | Về `/login` | Về `/login` |
+| USER thường mở `/admin/...` | Vào được khung admin rồi bị `navigate('/dashboard')` từ trong trang | `AdminRoute` chuyển về `/dashboard` kèm toast, **không bao giờ** render khung admin |
+| ADMIN mở `/admin` | Trang admin trong layout của USER | Layout admin riêng, vào `/admin/revenue` |
+| Các URL của USER (`/generate`, `/documents`...) | Không đổi | Không đổi |
+
+Mục "Quản trị Admin" trong `AppSidebar` và `Navbar` vẫn trỏ về `/admin`, nay dẫn tới giao diện admin mới.
+Việc đổi cách kiểm tra quyền và nhãn của các mục này nằm ở commit 13 và 14.
+
+#### Code đã bị xoá nằm ở đâu bây giờ
+
+| Trong `AdminPage.jsx` cũ | Chuyển tới | Commit |
+|---|---|---|
+| Hằng số, hàm định dạng, nhãn | `pages/admin/adminShared.js` | 6 |
+| `renderGrowthBadge` | `pages/admin/GrowthBadge.jsx` | 6 |
+| State ngày, preset, `dateFilter` | `useDateRange.js`, `DateFilterBar.jsx` | 7 |
+| Tab doanh thu | `AdminRevenuePage.jsx` | 8 |
+| Tab hoạt động, `SlideTrendTooltip` | `AdminActivityPage.jsx` | 9 |
+| Tab thành viên, hộp thoại người dùng | `AdminUsersPage.jsx` | 10 |
+| Tab giá gói, hộp thoại giá | `AdminPackagesPage.jsx` | 11 |
+| Kiểm tra quyền admin trong `useEffect` | `AdminRoute.jsx` | 3 |
+| `ADMIN_TABS` | `NAV_GROUPS` trong `AdminLayout.jsx` | 4 |
+| `getMockUsers()` | **Bỏ** | 12 |
+| State `aiConfigs`, nhánh `configs` | **Bỏ** | 12 |
+| `AdminPage.css` | `Admin.css` (bỏ phần tab và tiêu đề) | 8 |
+
+#### Kết quả kiểm tra
+
+Đã chạy `vite` ở chế độ phát triển và thử trên trình duyệt nhúng. Không có backend nên các lệnh gọi API báo lỗi kết nối,
+đúng như thiết kế; phần được kiểm tra là **điều hướng và bố cục**:
+
+| # | Tình huống | Kết quả thực tế |
+|---|---|---|
+| 1 | Chưa đăng nhập, mở `/admin/users` | Chuyển về `/login` |
+| 2 | Token có `scope = ROLE_USER_FREE`, mở `/admin/users` | Chuyển về `/dashboard`, đúng **1** toast (không lặp ở StrictMode) |
+| 3 | Token có `scope = ROLE_ADMIN ROLE_USER_FREE`, mở `/admin` | Chuyển sang `/admin/revenue`, khung admin hiện đủ, tiêu đề "Doanh thu & Giao dịch" |
+| 4 | Ở bước 3, API doanh thu lỗi | Log lỗi `[AdminRevenuePage]`, không vỡ giao diện |
+| 5 | Admin mở `/admin/users`, API lỗi | Bảng trống, "Hiển thị 0 / 0", **không** có người dùng giả |
+
+Token trong thử nghiệm là chuỗi dựng tay (không có chữ ký thật). Việc các bước 2 và 3 phân biệt đúng quyền chứng minh
+giao diện đọc role từ `scope` của token chứ không từ dữ liệu khác.
+
+Chưa kiểm tra được với backend thật: dữ liệu thống kê, thao tác thêm, sửa, xoá người dùng và sửa giá gói. Phần mã xử lý
+những thao tác này được chép nguyên văn từ `AdminPage` cũ nên rủi ro thấp, nhưng nên thử trên môi trường có backend.
+
+#### Kiểm tra tĩnh
+
+```bash
+cd front-end
+npx eslint src/App.jsx src/pages/admin src/components/layout/AdminLayout.jsx src/components/layout/AdminRoute.jsx
+npx vite build
+node --test tests/jwt.test.js tests/roles.test.js tests/adminShared.test.js
+```
+
+Các file thuộc phạm vi thay đổi không có lỗi lint. Toàn dự án còn một số lỗi lint có từ trước (ví dụ quy tắc
+`set-state-in-effect` ở `App.jsx` phần `GoogleCallback`, `TemplatesPage`, `ThemeContext`); commit này không thêm lỗi mới.
+
+#### Ghi chú cho người review
+
+- Diff của commit này chủ yếu là xoá. Để thấy nội dung thay đổi thật, đọc 13 dòng thêm vào `App.jsx`.
+- Không còn file nào import `AdminPage`; tìm chuỗi `AdminPage/` trong `src` sẽ không có kết quả.
+- Commit 13 đến 15 hoàn thiện phần còn lại: kiểm tra role bằng JWT ở sidebar và navbar, nút chuyển giao diện, điều hướng sau đăng nhập.
+
