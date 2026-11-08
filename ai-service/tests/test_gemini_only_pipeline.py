@@ -1,3 +1,5 @@
+"""Kiểm tra khi chỉ có Gemini (không có máy tự host), bài làm từ tài liệu vẫn chạy đủ quy trình."""
+
 import asyncio
 
 from services.content.extractor import ContentExtractor
@@ -6,7 +8,6 @@ from services.content.extractor import ContentExtractor
 def test_gemini_only_document_uses_full_generation_pipeline(monkeypatch):
     extractor = ContentExtractor.__new__(ContentExtractor)
     extractor.model_name = "Qwen3-VL-8B"
-    extractor.vllm_available = False
     extractor.gemini_available = True
     extractor._slide_lang_hint = "auto"
     extractor._lecture_mode = False

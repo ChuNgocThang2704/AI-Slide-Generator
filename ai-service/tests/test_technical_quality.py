@@ -1,5 +1,7 @@
-from services.technical_quality import validate_technical_content
-from services.text_utils import plain_slide_block
+"""Kiểm tra làm sạch nội dung kỹ thuật: mã Python không có dấu chấm câu thừa, phát hiện hàm viết dở."""
+
+from services.quality.technical import validate_technical_content
+from services.quality.slide_text import plain_slide_block
 
 
 def test_removes_sentence_period_from_python_code():

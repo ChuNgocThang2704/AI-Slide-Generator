@@ -18,19 +18,32 @@ API nội bộ cho Document Service (Java); front-end không gọi trực tiếp
 ## Kiến trúc
 
 ```
-Document Service ──HTTP──> API (FastAPI)  ──Redis queue──>  Worker
-                              │  /api/status/{task_id}         │
-                              └──────────── Redis ─────────────┘
+Document Service ──HTTP──> API (FastAPI, app/main.py) ──Redis──> Worker (app/worker.py)
+                              │  /api/status/{task_id}               │
+                              └─────────────── Redis ────────────────┘
 ```
 
-- `backend/main.py`: API. Nhận yêu cầu, tạo `task_id`, đẩy vào Redis và trả ngay.
-- `backend/worker.py`: tiến trình xử lý, lấy task bằng `BLPOP`, ghi tiến độ và kết quả vào Redis.
-- `backend/routes/`: các endpoint (`api.py` sinh/sửa slide, `lecture_script.py` kịch bản bài giảng).
-- `backend/services/`: toàn bộ xử lý; `content/` (đọc nguồn, gọi LLM, dựng slide), `images/` (ảnh minh hoạ).
-- `scripts/`: máy chủ sinh ảnh FLUX chạy trên máy GPU riêng.
-- `tests/`: kiểm thử tự động (`python -m pytest tests -q`).
-- `benchmarks/`: bộ tình huống chấm chất lượng (xem `benchmarks/README.md`).
-- `docs/`: ghi chép khảo sát và kết quả đo.
+Mã chia ba lớp, phụ thuộc theo một chiều: `routes` → `services`, không bao giờ ngược lại.
+
+| Lớp | Thư mục | Việc |
+|---|---|---|
+| HTTP | `app/routes/` | Đọc form, kiểm tra đầu vào, gọi service, trả JSON. Không có logic nghiệp vụ. |
+| Dependency injection | `app/dependencies.py` | Tạo các đối tượng dùng chung (hàng đợi, bộ đọc file) một lần lúc khởi động; route nhận qua `Depends`. |
+| Nghiệp vụ | `app/services/` | Toàn bộ việc tạo, sửa bài, gọi AI, soát lỗi. Không import FastAPI hay `routes`. |
+| Task nền | `app/services/tasks/` | Hàng đợi Redis, thanh tiến độ, job tạo bài và sửa bài. API và worker chạy cùng một job. |
+
+- `app/main.py`: dựng ứng dụng, gắn các route, đổi lỗi nghiệp vụ thành mã HTTP.
+- `app/worker.py`: lấy task bằng `BLPOP`, chạy tối đa `WORKER_CONCURRENCY` bài cùng lúc.
+- Không có worker (chạy thử trên máy cá nhân) thì API tự chạy task ở nền, qua đúng job đó.
+
+Mỗi thư mục có README riêng mô tả từng file: bắt đầu từ `app/README.md`.
+
+| Thư mục | Nội dung |
+|---|---|
+| `app/` | Mã của dịch vụ (xem `app/README.md`) |
+| `tests/` | Kiểm thử tự động: `cd ai-service && .venv/Scripts/python -m pytest tests -q` (xem `tests/README.md`) |
+| `benchmarks/` | Bộ đề và công cụ chấm chất lượng AI (xem `benchmarks/README.md`) |
+| `scripts/` | Máy chủ sinh ảnh FLUX chạy trên máy GPU riêng (xem `scripts/README.md`) |
 
 ## Mô hình và thứ tự dự phòng
 
@@ -38,36 +51,25 @@ Document Service ──HTTP──> API (FastAPI)  ──Redis queue──>  Work
 
 | Thứ tự | Nguồn | Biến môi trường |
 |---|---|---|
-| 1 | LLM tự host (Qwen3-VL-8B qua vLLM) | `LLM_PRIMARY_BASE_URL`, `LLM_PRIMARY_MODEL` |
-| 2 | Cổng AI tương thích OpenAI (9Router) | `VLLM_API_BASE_URL`, `VLLM_API_KEY`, `LLM_MODEL` |
-| 3 | Gemini gọi trực tiếp, hoặc Vertex AI | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GCP_*` |
-| 4 | Dựng cấu trúc bằng luật, không dùng AI | — |
+| 1 | Qwen3.5-9B (FP8) tự host bằng vLLM trên máy GPU thuê | `LLM_PRIMARY_BASE_URL`, `LLM_PRIMARY_MODEL`, `LLM_PRIMARY_API_KEY` |
+| 2 | Gemini gọi trực tiếp qua Gemini API (mặc định `gemini-3.5-flash-lite`) | `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| 3 | Dựng cấu trúc bằng luật, không dùng AI (khi mọi nguồn đều lỗi) | — |
 
-Máy tự host bị lỗi sẽ được bỏ qua 3 phút, gấp đôi sau mỗi lần lỗi tiếp theo, tối đa 30 phút
-(`LLM_PRIMARY_COOLDOWN_SEC`), nên một máy đang tắt chỉ tốn một lần thử kết nối ngắn.
+Cổng AI trung gian 9Router đã bỏ: mọi lời gọi thử máy tự host trước rồi sang thẳng Gemini.
 
-Khởi chạy LLM tự host trên máy GPU:
+Chỉ lỗi kết nối mới làm máy tự host bị bỏ qua: 3 phút, gấp đôi sau mỗi lần lỗi tiếp theo, tối đa 30 phút
+(`LLM_PRIMARY_COOLDOWN_SEC`), nên một máy đang tắt chỉ tốn một lần thử kết nối ngắn. Một lời gọi chậm hoặc trả lỗi
+thì chỉ riêng lời gọi đó chuyển sang Gemini.
 
-```bash
-vllm serve Qwen/Qwen3-VL-8B-Instruct \
-  --host 0.0.0.0 \
-  --port 8000 \
-  --dtype auto \
-  --gpu-memory-utilization 0.90 \
-  --max-model-len 16384 \
-  --served-model-name Qwen3-VL-8B \
-  --enable-prefix-caching \
-  --limit-mm-per-prompt '{"image":1}'
-```
-
-Không thêm `/v1` vào các URL; client tự nối đường dẫn chuẩn OpenAI.
+Dựng máy chủ vLLM trên máy GPU: xem `deploy/gpu-host/README.md` ở thư mục gốc của repo (tập lệnh `setup.sh`,
+`run-vllm.sh`, cấu hình `vllm.env.example`). Không thêm `/v1` vào các URL; client tự nối đường dẫn chuẩn OpenAI.
 
 ### Ảnh
 
 1. Ảnh có sẵn trong PDF người dùng tải lên.
 2. Nội dung thực tế hoặc nhạy cảm (bản đồ, lịch sử, người thật…): ưu tiên ảnh kho.
 3. FLUX.1-schnell tự host (`IMAGE_GEN_API_BASE_URL`).
-4. Ảnh AI dự phòng: model ảnh của cổng AI, rồi Gemini Imagen.
+4. Ảnh AI dự phòng: Imagen 4 qua Gemini API (`IMAGE_FALLBACK_MODEL`).
 5. Ảnh kho: Pexels (`PEXELS_API_KEY`) và Wikimedia; nội dung lịch sử, nhạy cảm thì Wikimedia trước.
 
 Mỗi ảnh qua ba lớp kiểm tra: chỉ số điểm ảnh (tương phản, entropy, cạnh), CLIP score so với mô tả,
@@ -88,15 +90,16 @@ giới hạn 77 token của CLIP.
 
 ### Tìm trang liên quan trong tài liệu dài
 
-Kết hợp BM25 với embedding đa ngôn ngữ `paraphrase-multilingual-MiniLM-L12-v2` (chỉ chạy suy luận,
-không cần huấn luyện), gộp thứ hạng bằng Reciprocal Rank Fusion. Kết quả có độ tin cậy dưới
-`SOURCE_RETRIEVAL_MIN_CONFIDENCE` thì không dùng, hệ thống quay về bộ chọn bằng LLM. Model được tải
-ở lần chạy đầu và lưu trong volume `ai-embedding-cache`. Đặt `SOURCE_EMBEDDING_ENABLED=false` nếu môi
-trường không tải được model; khi đó chỉ dùng BM25.
+Chỉ chạy với tài liệu dài hơn 30.000 ký tự. PDF chia theo trang; DOCX và TXT không có số trang nên được chia thành
+các phần khoảng 400 từ. Đoạn liên quan được tìm bằng BM25 kết hợp vector của `BAAI/bge-m3` (bản int8 chạy trên
+CPU, nạp một lần cho mỗi tiến trình), gộp thứ hạng bằng Reciprocal Rank Fusion. Kết quả có độ tin cậy dưới
+`SOURCE_RETRIEVAL_MIN_CONFIDENCE` thì không dùng, hệ thống quay về bộ chọn bằng AI. Model được tải ở lần chạy đầu
+và lưu trong volume `ai-embedding-cache`; worker cần khoảng 2 GB RAM cho nó. Đặt `SOURCE_EMBEDDING_ENABLED=false`
+nếu môi trường không tải được model; khi đó chỉ dùng BM25.
 
 ## Cấu hình
 
-Chép `backend/.env.example` thành `backend/.env` rồi điền khoá. Không commit `.env`,
+Chép `app/.env.example` thành `app/.env` rồi điền khoá. Không commit `.env`,
 `service-account.json` hay `scripts/flux-server.env`.
 
 ## Chạy bằng Docker
@@ -108,7 +111,7 @@ docker compose up -d --build ai-service ai-worker redis
 docker compose logs -f ai-worker
 ```
 
-Trên máy chủ Azure (thêm cổng AI 9Router và các giới hạn bộ nhớ):
+Trên máy chủ Azure (thêm giới hạn bộ nhớ: ai-service 3 GB, ai-worker 4 GB):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.azure.yml up -d --build ai-service ai-worker
@@ -127,9 +130,9 @@ python -m venv .venv
 Windows PowerShell:
 
 ```powershell
-$env:PYTHONPATH="backend"
-.venv\Scripts\python.exe backend\main.py
-.venv\Scripts\python.exe backend\worker.py
+$env:PYTHONPATH="app"
+.venv\Scripts\python.exe app\main.py      # API ở http://localhost:8000
+.venv\Scripts\python.exe app\worker.py    # worker (tuỳ chọn: không có thì API tự chạy task)
 ```
 
 ## API

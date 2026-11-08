@@ -1,9 +1,11 @@
-from routes.api import _new_task_content_extractor
+"""Kiểm tra mỗi task có ContentExtractor riêng, không lẫn trạng thái giữa các bài chạy cùng lúc."""
+
+from services.content.factory import new_task_extractor
 
 
 def test_each_task_gets_isolated_content_extractor_state():
-    first = _new_task_content_extractor("task-a")
-    second = _new_task_content_extractor("task-b")
+    first = new_task_extractor("task-a")
+    second = new_task_extractor("task-b")
 
     first._source_content = "private source A"
     first._presentation_mode = "lecture"
@@ -13,4 +15,3 @@ def test_each_task_gets_isolated_content_extractor_state():
     assert getattr(second, "_presentation_mode", "") != "lecture"
     assert first._telemetry_task_id == "task-a"
     assert second._telemetry_task_id == "task-b"
-

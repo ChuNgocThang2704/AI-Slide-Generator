@@ -1,7 +1,9 @@
+"""Kiểm tra lập kế hoạch cho tài liệu dài vẫn chạy tiếp mà không mất kế hoạch khi một bước lỗi."""
+
 import asyncio
 
 from services.content.chunking import ChunkingMixin
-from services.content_plan import content_plan_from_sections
+from services.source.content_plan import content_plan_from_sections
 
 
 class PlanningHarness(ChunkingMixin):
@@ -25,7 +27,7 @@ def test_content_plan_pipeline_falls_back_without_losing_plan(monkeypatch):
     async def fail_planner(*args, **kwargs):
         raise TimeoutError("planner unavailable")
 
-    monkeypatch.setattr("services.deck_planner.generate_outline_first_deck", fail_planner)
+    monkeypatch.setattr("services.deck.outline_first.generate_outline_first_deck", fail_planner)
     harness = PlanningHarness()
     plan = content_plan_from_sections(
         deck_goal="Teach the source",

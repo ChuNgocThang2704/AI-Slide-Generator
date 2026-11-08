@@ -1,6 +1,8 @@
+"""Kiểm tra thứ tự các bước: dàn ý đã khoá thì bỏ bước bám nguồn, bài theo quy trình cũ thì bám nguồn trước khi chốt."""
+
 import asyncio
 
-import services.generation_workflow as workflow
+import services.deck.ground_and_lock as workflow
 
 
 class _Extractor:
@@ -37,7 +39,7 @@ def test_locked_outline_skips_grounding(monkeypatch):
     assert deck["_structure_locked"] is True
 
 
-def test_legacy_deck_preserves_optional_count_repair(monkeypatch):
+def test_legacy_deck_is_grounded_before_it_is_finalized(monkeypatch):
     calls = []
 
     async def grounding(_extractor, deck, *_args, **_kwargs):
@@ -56,9 +58,7 @@ def test_legacy_deck_preserves_optional_count_repair(monkeypatch):
     asyncio.run(workflow.ground_finalize_and_lock(
         extractor, {"slides": [{}]}, raw_content="source", user_instruction="request",
         task_id="task", plan="pro", target_slides=1,
-        restore_exact_count_after_grounding=True,
     ))
 
     assert calls == ["ground", "finalize"]
-    assert extractor.force_calls == 1
-
+    assert extractor.force_calls == 0

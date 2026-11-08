@@ -1,10 +1,10 @@
-"""The lecture script written into the speaker notes of its own deck."""
+"""Kiểm tra ghi kịch bản giảng vào phần ghi chú của chính bộ slide gốc."""
 import io
 
 import pytest
 from pptx import Presentation
 
-from services.lecture_script_pptx import DeckMismatch, notes_by_slide, write_script_into_deck
+from services.lecture_script.pptx_export import DeckMismatch, notes_by_slide, write_script_into_deck
 
 
 def _deck(count: int, notes: dict | None = None) -> bytes:

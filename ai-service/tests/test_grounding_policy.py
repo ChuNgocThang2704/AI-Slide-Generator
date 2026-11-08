@@ -1,5 +1,7 @@
-from services.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
-from services.grounding_policy import (
+"""Kiểm tra chính sách bám nguồn cho bài có tài liệu và bài chỉ có lời nhắn, và việc giảm số slide khi tài liệu ít."""
+
+from services.deck.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
+from services.quality.grounding_policy import (
     GroundingMode,
     extract_numeric_anchors,
     policy_for_extractor,

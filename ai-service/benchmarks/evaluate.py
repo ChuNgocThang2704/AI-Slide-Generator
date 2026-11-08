@@ -1,6 +1,6 @@
-"""Offline benchmark scorer; it never calls an LLM.
+"""Chấm một bài đã sinh theo bộ đề trong cases.json; không gọi AI.
 
-Usage: python benchmarks/evaluate.py CASE_ID path/to/result.json
+Cách dùng: python benchmarks/evaluate.py CASE_ID duong/dan/ket-qua.json
 """
 
 from __future__ import annotations

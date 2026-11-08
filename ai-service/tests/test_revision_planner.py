@@ -1,3 +1,5 @@
+"""Kiểm tra lập kế hoạch sửa bài: slide đang mở là ngữ cảnh chứ không bắt buộc là slide bị sửa."""
+
 import unittest
 from unittest.mock import AsyncMock, patch
 

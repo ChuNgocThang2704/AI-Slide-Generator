@@ -1,5 +1,5 @@
-"""A table does not repeat what the slide's bullets say, and two tables do not repeat each other."""
-from services.slide_tables import drop_duplicate_tables, drop_tabled_bullets
+"""Kiểm tra bảng không lặp lại các ý đã ghi trên slide, và hai bảng không lặp nhau."""
+from services.visuals.tables import drop_duplicate_tables, drop_tabled_bullets
 
 T8 = {"headers": ["Tiêu chí so sánh", "Dạng chuẩn 3NF", "Dạng chuẩn BCNF"], "rows": [
     ["Điều kiện với X → Y", "X là siêu khóa HOẶC Y là thuộc tính khóa", "Bắt buộc X phải là siêu khóa"],

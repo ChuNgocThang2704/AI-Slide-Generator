@@ -1,7 +1,9 @@
+"""Kiểm tra phát hiện ghi chú yếu (quá ngắn, còn chỗ trống chưa điền) và soát chúng theo lô."""
+
 import asyncio
 import json
 
-from services.slide_text_quality import _review_speaker_notes, _speaker_note_issues
+from services.quality.text_review import _review_speaker_notes, _speaker_note_issues
 
 
 class _NotesExtractor:

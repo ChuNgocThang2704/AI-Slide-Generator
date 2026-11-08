@@ -1,6 +1,8 @@
+"""Kiểm tra ngữ cảnh tạo bài không bị sửa ngầm và không lộ nội dung nguồn khi in ra."""
+
 from dataclasses import FrozenInstanceError
 
-from services.generation_context import (
+from services.deck.generation_context import (
     GenerationContext,
     GenerationMode,
     bind_legacy_extractor_state,
@@ -45,4 +47,3 @@ def test_context_does_not_expose_source_or_instruction_in_repr():
         raise AssertionError("frozen context accepted mutation")
     except FrozenInstanceError:
         pass
-

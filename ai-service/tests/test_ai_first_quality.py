@@ -1,17 +1,18 @@
+"""Kiểm tra các quyết định do AI đưa ra trước (số slide, ý định vẽ hình, chuẩn hoá bài) và luật từ khoá chỉ là dự phòng."""
+
 import json
 import unittest
 
 from services.content.slide_normalizer import SlideNormalizerMixin
-from services.slide_quality import build_visual_plan
-from services.slide_charts import (
+from services.visuals.visual_plan import build_visual_plan
+from services.visuals.charts import (
     _chart_from_inline_table,
     _chart_spec_has_text_evidence,
     build_chart_specs_for_slides,
     normalize_chart_spec,
 )
-from services.slide_text_quality import improve_slide_titles_quality
-from routes.api import _detect_generate_images_request
-from services.revision_rules import revision_prompt_mentions_image, revision_prompt_mentions_table
+from services.quality.text_review import improve_slide_titles_quality
+from services.source.plan_limits import text_asks_for_images
 
 
 class SlideCountExtractor(SlideNormalizerMixin):
@@ -305,13 +306,28 @@ class AiFirstQualityTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["slides"][0]["title"], "API")
 
     def test_image_generation_negation_wins_over_image_keyword(self):
-        self.assertFalse(_detect_generate_images_request("Tạo 6 slide, không sinh ảnh"))
-        self.assertFalse(_detect_generate_images_request("Create 6 slides without images"))
-        self.assertTrue(_detect_generate_images_request("Tạo 6 slide có hình minh họa"))
+        self.assertFalse(text_asks_for_images("Tạo 6 slide, không sinh ảnh"))
+        self.assertFalse(text_asks_for_images("Create 6 slides without images"))
+        self.assertTrue(text_asks_for_images("Tạo 6 slide có hình minh họa"))
 
-    def test_revision_negation_does_not_trigger_visual_operation(self):
-        self.assertFalse(revision_prompt_mentions_image("Giữ nguyên ảnh slide 3"))
-        self.assertFalse(revision_prompt_mentions_table("Không dùng bảng, chỉ trình bày bằng text"))
+    def test_normalizer_keeps_a_slide_that_is_all_table(self):
+        extractor = SlideCountExtractor()
+        table = {"headers": ["Công cụ", "Vai trò"], "rows": [["Git", "Quản lý mã nguồn"]]}
+        deck = {"title": "Deck", "slides": [
+            {"title": "Kiến trúc hệ thống", "bullets": ["Ba tầng độc lập", "Dễ mở rộng", "Dễ kiểm thử"]},
+            {"title": "Công cụ triển khai", "bullets": [], "table": table},
+            {"title": "Kết luận và hướng phát triển", "bullets": ["Tóm tắt", "Hướng mở rộng", "Câu hỏi"]},
+        ]}
+
+        slides = extractor._normalize_structured_content(deck)["slides"]
+
+        self.assertEqual([s["title"] for s in slides], [s["title"] for s in deck["slides"]])
+        self.assertEqual(slides[1]["table"], table)
+
+    def test_the_in_process_generation_path_can_reach_the_structure_lock(self):
+        # With no worker alive the API runs the same job; a missing import once failed every such deck at the last step.
+        from services.tasks import generation_job
+        self.assertTrue(callable(generation_job.assert_deck_structure_locked))
 
     def test_normalizer_does_not_write_notes_or_cut_long_bullet(self):
         extractor = SlideCountExtractor()
