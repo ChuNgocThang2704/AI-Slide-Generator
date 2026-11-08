@@ -2942,3 +2942,180 @@ Kiểm tra bằng mắt sau commit 12:
 - Các chuỗi báo lỗi và xác nhận không đổi nên không phải cập nhật từ điển i18n.
 - Việc xoá hàm `getMockUsers` khỏi mã nguồn xảy ra ở commit 12, khi `AdminPage.jsx` cũ bị xoá hoàn toàn.
 
+---
+
+### Commit 11 — `refactor(front-end): add AdminPackagesPage`
+
+#### Mục đích
+
+Tách tab "Giá gói cước" thành trang `AdminPackagesPage`: bảng các gói (theo từng chu kỳ tháng hoặc năm) và hộp thoại sửa giá
+VNĐ và USD. Đây là trang cuối trong bốn trang; sau commit này mọi nội dung của `AdminPage` đã có bản mới tương ứng.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/pages/admin/AdminPackagesPage.jsx` | Thêm | Trang giá gói cước (137 dòng) |
+
+#### Phạm vi chỉnh sửa
+
+Trang chỉ cho sửa **giá**. Tên, mô tả, chu kỳ và quyền lợi của gói được giữ cố định để không làm lệch với luồng
+thanh toán. Khi lưu, payload gửi lên vẫn mang đủ các trường cũ, chỉ hai giá trị tiền thay đổi:
+
+```js
+await adminService.updateSubscriptionPackage(packageDialog.id, {
+  name: packageDialog.name,
+  description: packageDialog.description,
+  billingCycle: packageDialog.billingCycle,
+  priceVnd,
+  priceUsd,
+});
+```
+
+| Trường | Sửa được | Ghi chú |
+|---|---|---|
+| `priceVnd` | Có | Số không âm, bước 1 |
+| `priceUsd` | Có | Số không âm, bước 0,01 |
+| `name`, `description` | Không | Gửi lại nguyên giá trị hiện có |
+| `billingCycle` | Không | `0` là tháng, `1` là năm |
+
+Hai loại tiền đi theo hai nhà cung cấp thanh toán: VNĐ qua PayOS và USD qua Stripe, nên cả hai giá đều phải hợp lệ.
+
+#### Luồng sửa giá
+
+```mermaid
+sequenceDiagram
+    actor A as Admin
+    participant P as AdminPackagesPage
+    participant S as adminService
+    participant B as subscription-service
+    A->>P: Bấm biểu tượng bút ở một dòng
+    P->>P: openPackagePriceEditor → mở hộp thoại với giá hiện tại
+    A->>P: Nhập giá mới, bấm "Lưu giá"
+    P->>P: Kiểm tra số hữu hạn và không âm
+    alt không hợp lệ
+        P-->>A: Toast "Giá phải là số không âm"
+    else hợp lệ
+        P->>S: updateSubscriptionPackage(id, payload)
+        S->>B: PUT gói cước
+        B-->>S: gói đã cập nhật
+        S-->>P: gói đã cập nhật
+        P->>P: Thay dòng tương ứng trong bảng, đóng hộp thoại
+        P-->>A: Toast "Đã cập nhật giá gói"
+    end
+```
+
+#### Bảng hiển thị
+
+```text
+┌───────────────────────┬──────────┬──────────────┬──────────┬──────────┐
+│ Gói                   │ Chu kỳ   │ Giá VNĐ      │ Giá USD  │ Thao tác │
+├───────────────────────┼──────────┼──────────────┼──────────┼──────────┤
+│ Gói Chuyên Nghiệp     │ Hằng tháng│ 199.000 ₫    │ $9.00    │   ✎      │
+│ Gói Chuyên Nghiệp     │ Hằng năm │ 1.990.000 ₫  │ $90.00   │   ✎      │
+│ Gói Vô Cực            │ Hằng tháng│ 399.000 ₫    │ $17.00   │   ✎      │
+└───────────────────────┴──────────┴──────────────┴──────────┴──────────┘
+  (số liệu minh hoạ, giá thật lấy từ subscription-service)
+```
+
+Khi danh sách trống và không đang tải, bảng hiện một dòng "Chưa có gói cước" thay vì để trống.
+
+#### Mã nguồn phần đầu của trang
+
+`front-end/src/pages/admin/AdminPackagesPage.jsx`
+
+```jsx
+import { useCallback, useEffect, useState } from 'react';
+import { Loader2, Pencil, Save, X } from 'lucide-react';
+import { useUIStore } from '../../store';
+import { adminService } from '../../services/adminService';
+import { useI18n } from '../../i18n/I18nContext';
+import { formatCurrency } from './adminShared.js';
+import AdminPageFrame from './AdminPageFrame.jsx';
+import './Admin.css';
+
+export default function AdminPackagesPage() {
+  const { tr } = useI18n();
+  const { addToast } = useUIStore();
+  const [loading, setLoading] = useState(false);
+  const [packages, setPackages] = useState([]);
+  const [packageDialog, setPackageDialog] = useState(null);
+  const [packageForm, setPackageForm] = useState({ priceVnd: '', priceUsd: '' });
+  const [packageSaving, setPackageSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setPackages(await adminService.getSubscriptionPackages());
+    } catch (error) {
+      addToast(error.message || tr('Không thể tải danh sách gói cước'), 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [addToast, tr]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const openPackagePriceEditor = (subscriptionPackage) => {
+    setPackageDialog(subscriptionPackage);
+    setPackageForm({
+      priceVnd: String(subscriptionPackage.priceVnd ?? ''),
+      priceUsd: String(subscriptionPackage.priceUsd ?? '')
+    });
+  };
+
+  const handleSavePackagePrice = async (event) => {
+    event.preventDefault();
+    const priceVnd = Number(packageForm.priceVnd);
+```
+
+#### Bỏ cấu hình AI
+
+Ở `AdminPage` cũ còn hai dấu vết của một tính năng "cấu hình AI theo gói" chưa bao giờ hoàn thiện:
+
+| Dấu vết | Tình trạng |
+|---|---|
+| State `aiConfigs` với hai bản ghi mẫu (`USER_FREE`, `USER_PRO`) | Không có JSX nào hiển thị |
+| Nhánh `activeTab === 'configs'` gọi `adminService.getAIConfigs()` | `adminService` **không có** hàm này, và không tab nào đặt `activeTab = 'configs'` |
+
+Cả hai là code chết, không được chép sang trang mới. Nếu sau này cần quản lý cấu hình AI, nên thiết kế lại như một trang
+riêng với API rõ ràng thay vì phục hồi đoạn này.
+
+#### Khác biệt với tab cũ
+
+| Hạng mục | Tab cũ | Trang mới |
+|---|---|---|
+| Lỗi khi tải gói | Chỉ ghi `console.error`, bảng trống không báo | Hiện toast lỗi và vẫn ghi log nếu cần |
+| Trạng thái `loading` | Dùng chung bốn tab | Riêng của trang |
+| Hàm `formatCurrency` | Lồng trong `AdminPage` | Import từ `adminShared.js` |
+| Chuỗi mới | Không | `Không thể tải danh sách gói cước` (dùng khi tải lỗi) |
+
+Điểm "toast khi lỗi" là cải thiện nhỏ có chủ ý: bản cũ không báo gì khi `subscription-service` tắt, nên quản trị viên
+thấy bảng "Chưa có gói cước" và không biết nguyên nhân thật là lỗi kết nối.
+
+#### Kiểm tra
+
+```bash
+cd front-end
+npx eslint src/pages/admin
+```
+
+Kiểm tra bằng mắt sau commit 12:
+
+| # | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| 1 | Mở `/admin/packages` | Bảng gói với chu kỳ, giá VNĐ và USD |
+| 2 | Bấm bút, đặt giá VNĐ là `-1`, lưu | Toast "Giá phải là số không âm", hộp thoại giữ nguyên |
+| 3 | Đặt giá hợp lệ rồi lưu | Dòng cập nhật, hộp thoại đóng, toast thành công |
+| 4 | Mở trang `/pricing` của người dùng | Giá mới được hiển thị |
+| 5 | Tắt `subscription-service`, tải lại | Toast lỗi tải gói |
+
+#### Ghi chú cho người review
+
+- Sau commit 11, bốn trang mới đã đủ thay thế `AdminPage`, nhưng router vẫn dùng bản cũ cho đến commit 12.
+- Việc sửa giá không ảnh hưởng các đơn đang thanh toán dở: đơn lưu số tiền tại thời điểm tạo.
+- Quy tắc nghiệp vụ payment (đơn PENDING cũ chuyển EXPIRED, không hoàn tiền chênh lệch) hoàn toàn không đổi.
+
