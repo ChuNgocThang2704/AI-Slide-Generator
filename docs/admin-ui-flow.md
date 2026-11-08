@@ -913,3 +913,169 @@ Cache làm tăng độ phức tạp mà không có lợi ích đo được.
 - Commit này chỉ thêm code thuần, không có thay đổi hành vi nhìn thấy được.
 - Nếu muốn thử nhanh trong Console, chạy `isAdmin(useAuthStore.getState().token)` sau khi import bằng DevTools của Vite.
 
+---
+
+### Commit 3 — `feat(front-end): add AdminRoute guard`
+
+#### Mục đích
+
+Tạo một component bọc ngoài khu vực `/admin`: chỉ người đã đăng nhập **và** có role ADMIN trong token
+mới được render nội dung bên trong. Commit này chưa gắn component vào router (việc đó ở commit 12),
+nên ứng dụng chưa thay đổi hành vi.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/components/layout/AdminRoute.jsx` | Thêm | Route guard theo role |
+
+#### Quy tắc quyết định
+
+| Trạng thái | Kết quả | Cách chuyển hướng |
+|---|---|---|
+| Chưa đăng nhập | Về trang đăng nhập | `<Navigate to="/login" replace />` |
+| Đã đăng nhập, không có role ADMIN | Về trang chủ của USER, kèm thông báo lỗi | `<Navigate to="/dashboard" replace />` |
+| Đã đăng nhập, có role ADMIN | Hiển thị nội dung bên trong | `return children` |
+
+```mermaid
+flowchart TD
+    R(["Render AdminRoute"]) --> A{"isAuthenticated?"}
+    A -- "không" --> L["Navigate /login"]
+    A -- "có" --> B{"isAdmin(token)?"}
+    B -- "không" --> W["Hiện toast 1 lần"] --> D["Navigate /dashboard"]
+    B -- "có" --> C["Render children"]
+```
+
+#### Mã nguồn
+
+`front-end/src/components/layout/AdminRoute.jsx`
+
+```jsx
+import React from 'react';
+import { Navigate } from 'react-router-dom';
+import { useAuthStore, useUIStore } from '../../store';
+import { useI18n } from '../../i18n/I18nContext';
+import { isAdmin } from '../../utils/roles';
+
+// Wraps the /admin area. This only steers the interface: the backend still rejects
+// every admin API call that does not carry the ADMIN role.
+export default function AdminRoute({ children }) {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const token = useAuthStore((state) => state.token);
+  const addToast = useUIStore((state) => state.addToast);
+  const { tr } = useI18n();
+  const warned = React.useRef(false);
+
+  const allowed = isAuthenticated && isAdmin(token);
+  const denied = isAuthenticated && !allowed;
+
+  React.useEffect(() => {
+    // StrictMode runs effects twice in development; warn only once per visit.
+    if (denied && !warned.current) {
+      warned.current = true;
+      addToast(tr('Bạn không có quyền truy cập trang quản trị!'), 'error');
+    }
+  }, [denied, addToast, tr]);
+
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!allowed) return <Navigate to="/dashboard" replace />;
+  return children;
+}
+```
+
+#### So sánh với `PrivateRoute` hiện có
+
+`App.jsx` đã có `PrivateRoute` chỉ kiểm tra đăng nhập:
+
+```jsx
+function PrivateRoute({ children }) {
+  const { isAuthenticated } = useAuthStore();
+  return isAuthenticated ? children : <Navigate to="/login" replace />;
+}
+```
+
+`AdminRoute` làm thêm bước kiểm tra role. Hai component có cùng kiểu dùng (`children`), nên khi
+gắn vào router ở commit 12 chỉ cần thay `PrivateRoute` bằng `AdminRoute` cho nhóm `/admin`.
+
+| | `PrivateRoute` | `AdminRoute` |
+|---|---|---|
+| Kiểm tra đăng nhập | Có | Có |
+| Kiểm tra role | Không | `isAdmin(token)` |
+| Thông báo khi bị chặn | Không | Toast lỗi |
+| Đích khi bị chặn | `/login` | `/login` hoặc `/dashboard` |
+
+#### Các quyết định thiết kế
+
+**1. Vì sao chuyển người không phải admin về `/dashboard` mà không phải `/login`?**
+Họ đã đăng nhập hợp lệ, chỉ thiếu quyền. Đưa về trang đăng nhập sẽ khiến họ tưởng phiên đã hết hạn,
+và `PublicOnlyRoute` lại đẩy ngược về `/dashboard` nên gây một vòng chuyển hướng thừa.
+
+**2. Vì sao dùng `replace`?**
+Với `replace`, URL `/admin/...` bị thay thế trong lịch sử trình duyệt. Nếu không, nút Back sẽ quay về
+`/admin/...` rồi bị chặn lần nữa, tạo cảm giác bị kẹt.
+
+**3. Vì sao toast nằm trong `useEffect` chứ không gọi trực tiếp lúc render?**
+Gọi `addToast` trong lúc render là một tác dụng phụ (side effect) làm cập nhật store trong khi React
+đang render, dẫn đến cảnh báo và có thể lặp vô hạn. `useEffect` là chỗ đúng cho việc này.
+
+**4. Vì sao có `useRef` chặn lặp?**
+`main.jsx` bọc ứng dụng trong `React.StrictMode`. Ở môi trường phát triển, StrictMode cố ý chạy mỗi effect
+hai lần để lộ lỗi. Không có chốt chặn, người dùng sẽ thấy hai toast giống hệt nhau (và vì id của toast là
+`Date.now()`, hai toast tạo cùng mili giây còn trùng `key`). Ref được giữ nguyên giữa hai lần chạy giả lập,
+nên toast chỉ hiện một lần. Ở bản production không có StrictMode nên ref cũng không gây hại.
+
+**5. Vì sao dùng selector `useAuthStore((state) => state.token)`?**
+Component chỉ render lại khi `isAuthenticated` hoặc `token` đổi. Cách viết `const { isAuthenticated } = useAuthStore()`
+của `PrivateRoute` đăng ký theo dõi toàn bộ store, nên render lại khi bất kỳ trường nào đổi (ví dụ `user.plan`
+được `SubscriptionSync` cập nhật).
+
+#### Hành vi khi token thay đổi giữa chừng
+
+```mermaid
+sequenceDiagram
+    participant U as Admin đang ở /admin/users
+    participant G as AdminRoute
+    participant S as useAuthStore
+    participant X as Axios interceptor
+    U->>X: Gọi API, access token hết hạn
+    X->>S: updateTokens(tokenMới, refreshTokenMới)
+    S-->>G: token đổi → render lại
+    G->>G: isAdmin(tokenMới)
+    alt Vẫn còn scope ROLE_ADMIN
+        G-->>U: Giữ nguyên trang
+    else Quyền đã bị thu hồi ở server
+        G-->>U: Navigate /dashboard + toast
+    end
+```
+
+Nhờ vậy, nếu quản trị viên khác thu hồi quyền của một Admin, sau lần refresh token kế tiếp giao diện
+sẽ tự đưa người đó ra khỏi `/admin`.
+
+#### Những gì component này không làm
+
+| Không làm | Lý do |
+|---|---|
+| Kiểm tra chữ ký JWT | FE không có khóa bí mật |
+| Từ chối token hết hạn | Xem mục 9.4: tránh đá Admin ra khi tải lại trang trước khi token được làm mới |
+| Thay thế `@PreAuthorize` | Đây chỉ là điều hướng giao diện |
+| Hiển thị trang 403 riêng | Dùng toast và chuyển hướng cho gọn, đủ cho quy mô đồ án |
+
+#### Danh sách kiểm tra thủ công (làm sau khi commit 12 gắn route)
+
+| # | Bước | Kết quả mong đợi |
+|---|---|---|
+| 1 | Chưa đăng nhập, mở `/admin/users` | Về `/login`, không có toast |
+| 2 | Đăng nhập USER thường, gõ `/admin/users` | Về `/dashboard`, có đúng 1 toast lỗi |
+| 3 | Đăng nhập ADMIN, mở `/admin/users` | Thấy trang quản lý thành viên |
+| 4 | Ở bước 2, bấm Back | Không quay lại `/admin/users` (đã `replace`) |
+| 5 | Đăng nhập ADMIN, xoá `auth-storage` trong localStorage, tải lại | Về `/login` |
+| 6 | Dán `scope` giả vào token trong localStorage | Thấy khung admin nhưng mọi API trả lỗi quyền |
+
+Bước 6 minh hoạ điều đã nói ở mục 9.5: giao diện chỉ là lớp tiện lợi, không phải lớp bảo mật.
+
+#### Ghi chú cho người review
+
+- Component dùng `useI18n()` để dịch thông báo, giống các trang khác. Chuỗi tiếng Việt gốc làm khoá dịch.
+- Chuỗi `Bạn không có quyền truy cập trang quản trị!` đã tồn tại trong `AdminPage` cũ nên không cần thêm bản dịch mới.
+- Commit chưa import `AdminRoute` ở đâu, nên ESLint và build không bị ảnh hưởng.
+
