@@ -2782,3 +2782,163 @@ Kiểm tra bằng mắt sau commit 12:
 - Các `className` (`warning-banner`, `kpi-card`, `trend-panel`...) đã có sẵn trong `Admin.css` từ commit 8.
 - Chuỗi dịch giữ nguyên bản tiếng Việt của tab cũ nên không cần cập nhật từ điển.
 
+---
+
+### Commit 10 — `refactor(front-end): add AdminUsersPage`
+
+#### Mục đích
+
+Tách tab "Quản lý thành viên" thành trang `AdminUsersPage`. Đây là trang phức tạp nhất: danh sách có lọc, tìm kiếm và phân trang
+phía server, đổi vai trò, xem/sửa/xoá người dùng và hộp thoại thêm mới. Commit này cũng thực hiện quyết định **bỏ dữ liệu
+người dùng giả**.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/pages/admin/AdminUsersPage.jsx` | Thêm | Trang thành viên (347 dòng) |
+
+#### Chức năng của trang
+
+| Nhóm | Chức năng | Gọi API |
+|---|---|---|
+| Danh sách | Tìm theo tên hoặc email, lọc trạng thái, lọc vai trò, đổi số dòng, chuyển trang | `getUsers(filters)` |
+| Vai trò | Chuyển một thành viên giữa User và Admin | `updateUserRoles(id, roles)` |
+| Thêm | Mở hộp thoại tạo người dùng | `createUser(payload)` |
+| Xem, sửa | Mở hộp thoại chi tiết, tải bản đầy đủ trước khi hiển thị | `getUser(id)`, `updateUser(id, payload)` |
+| Xoá | Xác nhận rồi xoá | `deleteUser(id)` |
+
+#### Bỏ dữ liệu giả
+
+Bản cũ có hàm `getMockUsers()` và dùng nó ở hai chỗ: khi API trả dữ liệu không có `items`/`content`, và khi API ném lỗi.
+Kết quả là bảng vẫn hiện 4 tài khoản như `admin@aislide.com` hay `userpro@example.com` dù không có kết nối tới server.
+Quản trị viên dễ tưởng đó là người dùng thật và thao tác trên chúng.
+
+| Tình huống | Bản cũ | Trang mới |
+|---|---|---|
+| API lỗi khi mở trang | Hiện 4 người dùng giả | Toast lỗi, bảng trống |
+| API lỗi khi chuyển trang | Toast lỗi (đã đúng) | Giống |
+| API trả rỗng | Hiện 4 người dùng giả | Bảng trống |
+
+```mermaid
+flowchart TD
+    M["Mở /admin/users"] --> L["loadUsersPage({})"]
+    L --> A["adminService.getUsers"]
+    A -->|"thành công"| T["Hiện danh sách + phân trang"]
+    A -->|"lỗi"| E["Toast lỗi, bảng trống"]
+```
+
+#### Luồng đổi vai trò
+
+```mermaid
+sequenceDiagram
+    actor A as Admin
+    participant P as AdminUsersPage
+    participant D as confirmDialog
+    participant S as adminService
+    A->>P: Bấm "Admin" trên một hàng
+    P->>D: Hỏi xác nhận (nêu rõ có hiệu lực từ lần đăng nhập sau)
+    D-->>P: đồng ý
+    P->>P: Giữ nguyên role gói USER_*, thêm hoặc bớt ADMIN
+    P->>S: updateUserRoles(id, roles)
+    S-->>P: user đã cập nhật
+    P->>P: Cập nhật hàng trong bảng + toast thành công
+```
+
+Ba ràng buộc ngăn thao tác nguy hiểm, thể hiện bằng nút bị vô hiệu hoá kèm gợi ý (`title`):
+
+| Ràng buộc | Điều kiện | Lý do |
+|---|---|---|
+| Không tự đổi vai trò của chính mình | `u.email === user?.email` | Tránh vô tình tự hạ quyền |
+| Phải giữ ít nhất một Admin | Admin cuối cùng (`adminCount <= 1`) | Tránh khoá cả hệ thống ngoài khu vực quản trị |
+| Không tự xoá tài khoản của mình | Nút xoá `disabled` ở hàng của mình | Cùng lý do |
+
+Ghi chú quan trọng: vai trò được đổi ở server, nhưng token đang dùng của người bị đổi vẫn mang `scope` cũ cho đến khi
+được cấp lại. Đó là lý do hộp thoại xác nhận ghi "có hiệu lực từ lần đăng nhập tiếp theo của họ".
+
+#### Quyền gói không sửa ở đây
+
+Form chỉ gửi `roles: [planRole, ...(isAdmin ? ['ADMIN'] : [])]` trong đó `planRole` lấy từ dữ liệu hiện có (`planRoleOf(member)`),
+người dùng không chọn được. Việc cấp gói FREE, PRO, ULTRA phải đi qua luồng subscription và thanh toán, đúng như
+quy ước của dự án.
+
+#### Những gì lấy từ người đăng nhập
+
+Trang vẫn đọc `user?.email` từ store, nhưng **chỉ để** nhận ra hàng của chính mình (không tự đổi vai trò, không tự xoá).
+Việc "tôi có phải admin không" không còn được trang quyết định; `AdminRoute` đã làm trước khi trang được hiển thị.
+
+#### Phần mã quan trọng
+
+Hàm tải trang, được bọc `useCallback` để dùng làm phụ thuộc của `useEffect` mà không gây vòng lặp:
+
+`front-end/src/pages/admin/AdminUsersPage.jsx`
+
+```jsx
+  const loadUsersPage = useCallback(async (filters) => {
+    const nextFilters = { ...userFiltersRef.current, ...filters };
+    userFiltersRef.current = nextFilters;
+    setUserFilters(nextFilters);
+    setLoading(true);
+    try {
+      const data = await adminService.getUsers(nextFilters);
+      setUsersList(data?.items || data?.content || []);
+      setUsersPagination(paginationOf(data, nextFilters));
+    } catch (err) {
+      addToast(err.message || tr('Không thể tải danh sách người dùng'), 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [addToast, tr]);
+```
+
+Hiệu ứng tải lần đầu:
+
+`front-end/src/pages/admin/AdminUsersPage.jsx`
+
+```jsx
+  // First visit: load page 0. Errors show a toast and leave the table empty (no placeholder users).
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadUsersPage({}), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadUsersPage]);
+
+```
+
+#### Đối chiếu với tab cũ
+
+| Hạng mục | Tab cũ | Trang mới |
+|---|---|---|
+| Tải lần đầu | `loadTabData` nhánh `users` | `loadUsersPage({})` trong `useEffect` |
+| Dữ liệu giả | `getMockUsers()` | Không còn |
+| Trạng thái `loading` | Dùng chung bốn tab | Riêng của trang |
+| Kiểm tra quyền admin | Trong `useEffect` của `AdminPage` | `AdminRoute` |
+| Hộp thoại người dùng | Trong `AdminPage`, cùng cấp với tab | Trong trang, truyền cho `AdminPageFrame` làm `children` |
+| `isAdminMember`, `planRoleOf`... | Hàm cục bộ | Import từ `adminShared.js` |
+
+#### Kiểm tra
+
+```bash
+cd front-end
+npx eslint src/pages/admin
+```
+
+Kiểm tra bằng mắt sau commit 12:
+
+| # | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| 1 | Mở `/admin/users` | Bảng 10 dòng, phân trang đúng tổng số |
+| 2 | Gõ từ khoá, bấm "Áp dụng" | Danh sách lọc, trở về trang 1 |
+| 3 | Bấm "Đặt lại" | Bộ lọc về mặc định |
+| 4 | Tắt `user-service`, tải lại | Toast lỗi, **không** có người dùng giả |
+| 5 | Chuyển một user sang Admin | Có hộp thoại xác nhận, hàng đổi trạng thái |
+| 6 | Thử đổi vai trò của chính mình | Nút vô hiệu hoá, có gợi ý |
+| 7 | Bấm biểu tượng mắt | Hộp thoại chi tiết ở chế độ chỉ đọc |
+| 8 | Thêm người dùng với mật khẩu 5 ký tự | Toast "Mật khẩu phải có ít nhất 6 ký tự" |
+
+#### Ghi chú cho người review
+
+- Logic nghiệp vụ (validate form, chuẩn bị payload, cập nhật bảng cục bộ) được chép nguyên văn từ `AdminPage`; chỉ thay đổi
+  `loadUsersPage` thành `useCallback` và bỏ nhánh dùng dữ liệu giả.
+- Các chuỗi báo lỗi và xác nhận không đổi nên không phải cập nhật từ điển i18n.
+- Việc xoá hàm `getMockUsers` khỏi mã nguồn xảy ra ở commit 12, khi `AdminPage.jsx` cũ bị xoá hoàn toàn.
+
