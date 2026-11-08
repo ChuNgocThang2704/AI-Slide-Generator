@@ -115,6 +115,7 @@ public class AuthenticationService {
                 .build());
 
         userEntity.setPassword(passwordEncoder.encode(createUserRequest.getPassword()));
+        userEntity.setPasswordSet(true);
 
         HashSet<RoleEntity> roles = new HashSet<>();
         RoleEntity defaultRole = roleRepository.findById(String.valueOf(RoleEnum.USER_FREE))
@@ -328,6 +329,7 @@ public class AuthenticationService {
                     .email(googleUserInfo.getEmail())
                     .username(generateUsernameFromEmail(googleUserInfo.getEmail()))
                     .password(passwordEncoder.encode(rawPassword))
+                    .passwordSet(false)
                     .googleId(googleUserInfo.getSub())
                     .status(Status.USER_STATUS.VERIFIED)
                     .emailVerified(true)
@@ -538,6 +540,7 @@ public class AuthenticationService {
         }
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setPasswordSet(true);
         userRepository.save(user);
         redisTemplate.delete(verifiedKey);
 

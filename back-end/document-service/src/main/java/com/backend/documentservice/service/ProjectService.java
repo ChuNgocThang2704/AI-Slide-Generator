@@ -29,6 +29,7 @@ import com.backend.documentservice.mapper.ProjectMapper;
 import com.backend.documentservice.repository.ProjectRepository;
 import com.backend.documentservice.repository.SourceDocumentRepository;
 import com.backend.documentservice.util.Constants;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -85,6 +86,8 @@ public class ProjectService {
     private final ObjectMapper objectMapper;
     private final SubscriptionClient subscriptionClient;
     private final RestTemplate imageProxyClient = new RestTemplate();
+    /** Who planned each outline (AI task id → user), so only they can read it or write a deck from it. */
+    private final Map<String, UUID> outlineOwners = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Value("${app.template-service.url:http://template-service:8083}")
     private String templateServiceUrl;
@@ -254,12 +257,14 @@ public class ProjectService {
     public ProjectResponse createProject(ProjectCreateRequest request, String userRole) {
         log.info("[document-service] tạo project mới cho user: {}, role: {}", request.getOwnerId(), userRole);
         validateGenerationPrompt(request);
+        if (request.getOutlineTaskId() != null && !request.getOutlineTaskId().isBlank()
+                && !request.getOwnerId().equals(outlineOwners.get(request.getOutlineTaskId()))) {
+            // Only the user who planned an outline may write a deck from it.
+            throw new AppException(ErrorCode.ACCESS_DENIED);
+        }
 
         // 1. Kiểm tra hạn mức (Quota) của user trước khi tạo project
-        ApiResponse<QuotaCheckResponse> quotaCheckResponse = subscriptionClient.checkQuota(request.getOwnerId(), "MAX_SLIDES_PER_DAY");
-        if (quotaCheckResponse == null || quotaCheckResponse.getData() == null || !quotaCheckResponse.getData().isAllowed()) {
-            throw new AppException(ErrorCode.QUOTA_EXCEEDED);
-        }
+        ensureDeckQuotaLeft(request.getOwnerId());
 
         String fileNameForName = null;
 
@@ -301,6 +306,76 @@ public class ProjectService {
         log.info("[document-service] lưu project thành công, id: {}, tên: {}", project.getId(), project.getName());
 
         return projectMapper.toDto(project);
+    }
+
+    /** Throws QUOTA_EXCEEDED when the user has no deck left today, counting decks still being built. */
+    private void ensureDeckQuotaLeft(UUID ownerId) {
+        ApiResponse<QuotaCheckResponse> quotaCheckResponse = subscriptionClient.checkQuota(ownerId, "MAX_SLIDES_PER_DAY");
+        if (quotaCheckResponse == null || quotaCheckResponse.getData() == null || !quotaCheckResponse.getData().isAllowed()) {
+            throw new AppException(ErrorCode.QUOTA_EXCEEDED);
+        }
+        // A deck is charged when it finishes, so decks still being built are not in the usage yet.
+        // They count against what is left, or several created together would all pass this check.
+        // Only recent ones: a deck left unfinished by a restart must not block the user for good.
+        long inProgress = projectRepository.countByOwnerIdAndStatusAndCreatedAtAfter(
+                ownerId, Constants.PROJECT_STATUS.CREATE, Instant.now().minus(Duration.ofMinutes(25)));
+        if (inProgress >= quotaCheckResponse.getData().getRemaining()) {
+            throw new AppException(ErrorCode.QUOTA_EXCEEDED);
+        }
+    }
+
+    /**
+     * Step one of a reviewed deck: asks the AI for the outline only and returns the AI task id.
+     * Nothing is saved and no quota is used; the deck is created (and charged) once the user approves.
+     */
+    public String planOutline(ProjectCreateRequest request, String userRole) throws JsonProcessingException {
+        validateGenerationPrompt(request);
+        // No outline for a user who could not create the deck afterwards.
+        ensureDeckQuotaLeft(request.getOwnerId());
+
+        String documentUrl = "";
+        String fileName = "";
+        if (request.getFileUrl() != null && !request.getFileUrl().isBlank()) {
+            documentUrl = request.getFileUrl();
+            fileName = request.getFileName();
+        } else if (request.getSourceDocId() != null) {
+            SourceDocument doc = sourceDocumentRepository.findById(request.getSourceDocId())
+                    .orElseThrow(() -> new AppException(ErrorCode.DOCUMENT_NOT_FOUND));
+            if (!doc.getUserId().equals(request.getOwnerId())) {
+                throw new AppException(ErrorCode.ACCESS_DENIED);
+            }
+            documentUrl = doc.getUrl();
+            fileName = doc.getFileName();
+        }
+
+        String taskId = aiService.planOutline(request.getPrompt(), documentUrl, fileName,
+                resolveUserRole(request.getOwnerId(), userRole), request.getPresentationMode());
+        if (outlineOwners.size() > 10_000) {
+            outlineOwners.clear();  // only a bound: an outline is used within minutes of being planned
+        }
+        outlineOwners.put(taskId, request.getOwnerId());
+        return taskId;
+    }
+
+    /** Progress of an outline being planned, and the outline once it is ready: {status, progress, outline, ...}. */
+    public JsonNode getOutlineStatus(String taskId, UUID ownerId) {
+        if (!ownerId.equals(outlineOwners.get(taskId))) {
+            throw new AppException(ErrorCode.ACCESS_DENIED);
+        }
+        JsonNode aiStatus = aiService.checkAiTaskStatus(taskId);
+        String status = aiStatus.path("status").asText("");
+        ObjectNode response = objectMapper.createObjectNode();
+        response.put("status", status);
+        response.put("progress", aiStatus.path("progress").asInt(0));
+        JsonNode result = aiStatus.path("result");
+        if ("completed".equalsIgnoreCase(status)) {
+            response.set("outline", result.path("outline"));
+            response.put("deckTitle", result.path("deck_title").asText(""));
+            response.put("presentationMode", result.path("presentation_mode").asText(""));
+        } else if ("error".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status)) {
+            response.put("errorMessage", result.path("error").asText("Không lập được dàn ý."));
+        }
+        return response;
     }
 
     /**
@@ -362,7 +437,8 @@ public class ProjectService {
     }
 
     @Async
-    public void generateSlidesAsync(UUID projectId, String userRole, boolean fastMode) {
+    public void generateSlidesAsync(UUID projectId, String userRole, boolean fastMode, String presentationMode,
+                                    String outlineTaskId, String outlineJson) {
         try {
             Project project = projectRepository.findById(projectId)
                     .orElseThrow(() -> new AppException(ErrorCode.PROJECT_NOT_FOUND));
@@ -394,7 +470,7 @@ public class ProjectService {
                     project.getInitialPrompt(), 
                     finalDocumentUrl, 
                     finalFileName, 
-                    effectiveUserRole, fastMode,
+                    effectiveUserRole, fastMode, presentationMode, outlineTaskId, outlineJson,
                     taskId -> {
                         Project proj = projectRepository.findById(projectId).orElse(project);
                         proj.setAiTaskId(taskId);
@@ -2086,6 +2162,58 @@ public class ProjectService {
         result.put("top_users_stats", topUserStats);
         result.put("daily_counts", dailyCounts);
 
+        return result;
+    }
+
+    /** One user's own numbers for their statistics page: decks, slides and how their AI runs went. */
+    public Map<String, Object> getUserProjectStats(UUID ownerId, Instant startDate, Instant endDate) {
+        Instant previousStart = startDate.minus(Duration.between(startDate, endDate));
+
+        Map<String, Long> rangeCount = new HashMap<>();
+        rangeCount.put("previous_value", projectRepository.countByOwnerIdAndCreatedAtBetween(ownerId, previousStart, startDate));
+        rangeCount.put("current_value", projectRepository.countByOwnerIdAndCreatedAtBetween(ownerId, startDate, endDate));
+        rangeCount.put("total_value", projectRepository.countByOwnerId(ownerId));
+
+        Map<String, Long> byStatus = new HashMap<>();
+        for (Object[] row : projectRepository.countByStatusForOwner(ownerId)) {
+            int status = row[0] == null ? Constants.PROJECT_STATUS.CREATE : ((Number) row[0]).intValue();
+            String key = status == Constants.PROJECT_STATUS.DONE ? "done"
+                    : status == Constants.PROJECT_STATUS.FAILED ? "failed" : "processing";
+            byStatus.merge(key, ((Number) row[1]).longValue(), Long::sum);
+        }
+
+        Map<String, Long> byMode = new HashMap<>();
+        for (Object[] row : projectRepository.countByModeForOwner(ownerId)) {
+            String mode = row[0] == null || row[0].toString().isBlank() ? "unknown" : row[0].toString();
+            byMode.merge(mode, ((Number) row[1]).longValue(), Long::sum);
+        }
+
+        // Runs still marked processing are left out of the rate: they have not finished either way.
+        long succeeded = 0, failed = 0, timedRuns = 0, totalSeconds = 0;
+        for (Object[] row : aiTaskLogRepository.findRunsForOwner(ownerId, Constants.TASK_TYPE.EXTRACT_TEXT, startDate, endDate)) {
+            int status = row[0] == null ? Constants.TASK_STATUS.PENDING : ((Number) row[0]).intValue();
+            if (status == Constants.TASK_STATUS.FAILED) {
+                failed++;
+            } else if (status == Constants.TASK_STATUS.SUCCESS) {
+                succeeded++;
+                if (row[1] instanceof Instant started && row[2] instanceof Instant completed && completed.isAfter(started)) {
+                    timedRuns++;
+                    totalSeconds += Duration.between(started, completed).getSeconds();
+                }
+            }
+        }
+        Map<String, Object> aiRuns = new HashMap<>();
+        aiRuns.put("succeeded", succeeded);
+        aiRuns.put("failed", failed);
+        aiRuns.put("average_seconds", timedRuns > 0 ? totalSeconds / timedRuns : 0);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("range_count", rangeCount);
+        result.put("total_slides", slidePageRepository.countForOwner(ownerId));
+        result.put("status_counts", byStatus);
+        result.put("mode_counts", byMode);
+        result.put("ai_runs", aiRuns);
+        result.put("daily_counts", projectRepository.countProjectsByDayForOwner(ownerId.toString(), startDate, endDate));
         return result;
     }
 }

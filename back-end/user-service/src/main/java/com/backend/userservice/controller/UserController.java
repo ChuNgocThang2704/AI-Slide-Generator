@@ -10,15 +10,22 @@ import com.backend.userservice.dto.response.AuthenticationResponse;
 import com.backend.userservice.dto.response.UserPagination;
 import com.backend.userservice.dto.response.UserResponse;
 import com.backend.userservice.service.AuthenticationService;
+import com.backend.userservice.service.AvatarService;
 import com.backend.userservice.service.UserService;
 import com.nimbusds.jose.JOSEException;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.multipart.MultipartFile;
 import java.text.ParseException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.UUID;
 
 @RestController
@@ -27,6 +34,27 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class UserController {
     private final UserService userService;
+    private final AvatarService avatarService;
+
+    // The owner is taken from the token, so a user can only ever replace their own picture.
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    ApiResponse<UserResponse> uploadAvatar(@RequestParam("file") MultipartFile file) {
+        UUID userId = UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName());
+        return ApiResponse.<UserResponse>builder()
+                .data(avatarService.upload(userId, file))
+                .build();
+    }
+
+    @GetMapping("/public/avatars/{userId}/{fileName}")
+    ResponseEntity<byte[]> getAvatar(@PathVariable UUID userId, @PathVariable String fileName) {
+        byte[] bytes = avatarService.read(userId, fileName);
+        if (bytes == null) return ResponseEntity.notFound().build();
+        // Each upload gets a new file name, so a cached copy never goes stale.
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(AvatarService.contentType(fileName)))
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+                .body(bytes);
+    }
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")

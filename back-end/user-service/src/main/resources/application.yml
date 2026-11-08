@@ -5,6 +5,11 @@ spring:
   application:
     name: user-service
 
+  servlet:
+    multipart:
+      max-file-size: 3MB
+      max-request-size: 3MB
+
   datasource:
     url: ${USER_DB_URL:${DB_URL:jdbc:postgresql://localhost:5432/user_service_db}}
     driverClassName: org.postgresql.Driver
@@ -56,6 +61,16 @@ google:
   redirect-uri: ${GOOGLE_REDIRECT_URL:}
   user-info-uri: ${USER_INFO_URI:https://www.googleapis.com/oauth2/v3/userinfo}
   token-uri: ${TOKEN_GOOGLE_URI:https://oauth2.googleapis.com/token}
+aws:
+  access-key: ${AWS_ACCESS_KEY:}
+  secret-key: ${AWS_SECRET_KEY:}
+  region: ${AWS_REGION:ap-southeast-1}
+  s3:
+    bucket: ${AWS_S3_BUCKET:}
+    # Empty for AWS S3; set to a self-hosted S3-compatible store (and its public address for signed links).
+    endpoint: ${AWS_S3_ENDPOINT:}
+    public-endpoint: ${AWS_S3_PUBLIC_ENDPOINT:}
+
 app:
   rabbitmq:
     queue: ${RABBIT_QUEUE:notification_queue}

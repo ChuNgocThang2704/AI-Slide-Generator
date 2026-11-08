@@ -38,8 +38,23 @@ public interface UserSubscriptionRepository extends JpaRepository<UserSubscripti
      * Lấy subscription đang hoạt động (ACTIVE hoặc CANCELED nhưng chưa hết hạn)
      */
     @Query("SELECT s FROM UserSubscription s WHERE s.userId = :userId AND " +
-           "(s.status = 1 OR (s.status = 3 AND (s.expireDate IS NULL OR s.expireDate > :now)))")
-    Optional<UserSubscription> findActiveOrCanceledNotExpired(@Param("userId") UUID userId, @Param("now") LocalDateTime now);
+           "(s.status = 1 OR (s.status = 3 AND (s.expireDate IS NULL OR s.expireDate > :now))) " +
+           "ORDER BY s.createdAt DESC")
+    List<UserSubscription> findAllActiveOrCanceledNotExpired(@Param("userId") UUID userId, @Param("now") LocalDateTime now);
+
+    /**
+     * Một user chỉ nên có một subscription đang hoạt động; nếu dữ liệu cũ bị trùng thì lấy bản mới nhất
+     * thay vì ném lỗi "không duy nhất" làm hỏng mọi thao tác của user đó.
+     */
+    default Optional<UserSubscription> findActiveOrCanceledNotExpired(UUID userId, LocalDateTime now) {
+        return findAllActiveOrCanceledNotExpired(userId, now).stream().findFirst();
+    }
+
+    /**
+     * Khoá theo user đến hết transaction để hai request đầu tiên của user mới không cùng tạo gói FREE.
+     */
+    @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(:key))) AS locked", nativeQuery = true)
+    Integer lockUser(@Param("key") String key);
 
     @Query("SELECT COUNT(s) FROM UserSubscription s WHERE s.status = 1")
     long countActiveSubscriptions();
