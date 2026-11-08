@@ -1,0 +1,228 @@
+/* Frame of the /admin area. Colours come from the shared theme tokens, so the light and
+   dark themes both work without extra rules. */
+.admin-shell {
+  --admin-sidebar-size: 256px;
+  min-height: 100vh;
+  color: var(--app-text);
+  background: var(--app-canvas);
+}
+
+/* ── sidebar ── */
+.admin-sidebar {
+  position: fixed;
+  z-index: 110;
+  inset: 0 auto 0 0;
+  width: var(--admin-sidebar-size);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px 12px;
+  background: var(--app-surface);
+  border-right: 1px solid var(--app-border);
+  transition: width 180ms ease;
+}
+
+.admin-sidebar.is-collapsed { --admin-sidebar-size: 76px; }
+
+.admin-sidebar-top {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.admin-sidebar-brand {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-sidebar-logo {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #675ff0, #e45b9a);
+}
+
+.admin-sidebar-brand-name {
+  overflow: hidden;
+  font: 800 17px/1 var(--font-heading);
+  white-space: nowrap;
+}
+
+.admin-sidebar-brand-name span {
+  background: linear-gradient(135deg, #8e70ff, #e45b9a);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.admin-sidebar-toggle {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--app-text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.admin-sidebar-toggle:hover {
+  color: var(--app-text);
+  background: color-mix(in srgb, var(--app-text) 7%, transparent);
+  border-color: var(--app-border);
+}
+
+.admin-sidebar-nav {
+  min-height: 0;
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.admin-sidebar-group { margin-bottom: 18px; }
+
+.admin-sidebar-group-label {
+  padding: 0 12px;
+  margin-bottom: 6px;
+  color: var(--app-text-secondary);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.admin-sidebar-link {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  color: var(--app-text-secondary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.admin-sidebar-link svg { flex: 0 0 19px; }
+.admin-sidebar-link span { overflow: hidden; text-overflow: ellipsis; }
+
+.admin-sidebar-link:hover {
+  color: var(--app-text);
+  background: color-mix(in srgb, var(--app-text) 6%, transparent);
+}
+
+.admin-sidebar-link.active {
+  color: #675ff0;
+  background: rgba(108, 99, 255, .12);
+  font-weight: 650;
+}
+
+html[data-theme='light'] .admin-sidebar-link.active { color: #4f46c8; background: #eeedff; }
+
+.admin-sidebar-link.danger:hover { color: #f87171; background: rgba(248, 113, 113, .12); }
+
+.admin-sidebar-bottom {
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+.admin-sidebar-user {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.admin-sidebar-user img,
+.admin-sidebar-avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.admin-sidebar-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--app-text-secondary);
+  background: color-mix(in srgb, var(--app-text) 8%, transparent);
+}
+
+.admin-sidebar-user-copy { min-width: 0; display: flex; flex-direction: column; }
+.admin-sidebar-user-copy strong { overflow: hidden; font-size: .86rem; text-overflow: ellipsis; white-space: nowrap; }
+.admin-sidebar-user-copy small { color: var(--app-text-secondary); font-size: .72rem; }
+
+/* ── collapsed sidebar: icons only ── */
+.admin-sidebar.is-collapsed .admin-sidebar-top { flex-direction: column; }
+.admin-sidebar.is-collapsed .admin-sidebar-brand-name,
+.admin-sidebar.is-collapsed .admin-sidebar-link span,
+.admin-sidebar.is-collapsed .admin-sidebar-group-label,
+.admin-sidebar.is-collapsed .admin-sidebar-user-copy { display: none; }
+.admin-sidebar.is-collapsed .admin-sidebar-link { justify-content: center; padding: 0; }
+.admin-sidebar.is-collapsed .admin-sidebar-user { justify-content: center; padding: 0; }
+
+/* ── body: top bar and page area ── */
+.admin-shell-body {
+  min-height: 100vh;
+  margin-left: var(--admin-sidebar-size);
+  transition: margin-left 180ms ease;
+}
+
+.admin-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 clamp(20px, 4vw, 56px);
+  background: color-mix(in srgb, var(--app-canvas) 88%, transparent);
+  border-bottom: 1px solid var(--app-border);
+  backdrop-filter: blur(8px);
+}
+
+.admin-topbar-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.admin-topbar-actions { display: flex; align-items: center; gap: 10px; }
+
+.admin-main { min-width: 0; }
+
+@media (max-width: 760px) {
+  .admin-shell { --admin-sidebar-size: 68px; }
+  .admin-sidebar { padding: 12px 7px; }
+  .admin-sidebar:not(.is-collapsed) {
+    --admin-sidebar-size: 248px;
+    box-shadow: 10px 0 28px rgba(0, 0, 0, .16);
+  }
+  /* The open sidebar overlays the page on small screens instead of pushing it. */
+  .admin-shell-body,
+  .admin-sidebar:not(.is-collapsed) ~ .admin-shell-body { margin-left: 68px; }
+}

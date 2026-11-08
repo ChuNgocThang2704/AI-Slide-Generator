@@ -10,6 +10,7 @@ import InterfaceSwitchers from '../common/InterfaceSwitchers';
 import ToastContainer from '../common/Toast';
 import DialogHost from '../common/DialogHost';
 import UpdateNotice from '../common/UpdateNotice';
+import './AdminLayout.css';
 
 const STORAGE_KEY = 'lecgen.admin-sidebar-collapsed';
 

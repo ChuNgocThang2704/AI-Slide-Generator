@@ -1406,3 +1406,395 @@ import đều đúng (đường dẫn tới `Toast`, `DialogHost`, `UpdateNotice
 - Component không nhận props; mọi dữ liệu đến từ store, router và i18n.
 - Nút "Đăng xuất" dùng class `admin-sidebar-link danger` để tái sử dụng kiểu của liên kết, chỉ đổi màu ở CSS.
 
+---
+
+### Commit 5 — `style(front-end): add AdminLayout styles`
+
+#### Mục đích
+
+Thêm phần trình bày cho khung admin ở commit 4: thanh bên cố định, thanh trên dính (sticky), trạng thái thu gọn
+và giao diện trên màn hình nhỏ. Commit này chỉ gồm một file CSS mới và một dòng `import` trong `AdminLayout.jsx`.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/components/layout/AdminLayout.css` | Thêm | Toàn bộ style của khung admin |
+| `front-end/src/components/layout/AdminLayout.jsx` | Sửa | Thêm `import './AdminLayout.css';` (+1 dòng) |
+
+#### Nguyên tắc: dùng token của theme, không viết màu cứng
+
+Dự án có hai theme (tối và sáng) chuyển bằng thuộc tính `html[data-theme='light']`. Các biến màu dùng chung
+được khai báo trong `theme.css`. CSS của khung admin chỉ đọc các biến này, nên hai theme đều chạy mà không
+cần viết lại từng quy tắc.
+
+| Biến | Dùng cho |
+|---|---|
+| `--app-canvas` | Nền toàn trang và nền mờ của thanh trên |
+| `--app-surface` | Nền thanh bên |
+| `--app-border` | Đường viền thanh bên, thanh trên, vùng dưới của thanh bên |
+| `--app-text` | Chữ chính |
+| `--app-text-secondary` | Chữ phụ: liên kết chưa chọn, nhãn nhóm, phụ đề |
+
+Chỉ có một nhóm màu viết cứng: màu nhấn tím của mục đang chọn (`#675ff0` ở theme tối, `#4f46c8` ở theme sáng),
+khớp với màu tab đang chọn trong `AdminPage.css` cũ để giao diện không bị lệch tông.
+
+#### Phân vùng bố cục
+
+```text
+          admin-shell  (min-height: 100vh)
+┌─────────────────────────────────────────────────────────┐
+│ admin-sidebar        │ admin-shell-body                 │
+│ position: fixed      │ margin-left: var(--admin-        │
+│ width: 256px         │            sidebar-size)         │
+│                      │ ┌──────────────────────────────┐ │
+│                      │ │ admin-topbar  (sticky, 60px) │ │
+│                      │ ├──────────────────────────────┤ │
+│                      │ │ admin-main                   │ │
+│                      │ │   <Outlet />                 │ │
+│                      │ └──────────────────────────────┘ │
+└─────────────────────────────────────────────────────────┘
+```
+
+Thanh bên dùng `position: fixed` nên cuộn trang không làm nó trôi theo; phần thân bù chỗ bằng `margin-left`.
+Cả hai cùng đọc **một** biến CSS `--admin-sidebar-size`, nên đổi kích thước ở một nơi là cả khung khớp theo.
+
+```mermaid
+flowchart LR
+    V["--admin-sidebar-size"] --> S["admin-sidebar<br/>width"]
+    V --> B["admin-shell-body<br/>margin-left"]
+    C[".is-collapsed"] -->|"đặt lại biến = 76px"| V
+    M["@media max-width 760px"] -->|"đặt lại biến = 68px"| V
+```
+
+#### Mã nguồn
+
+`front-end/src/components/layout/AdminLayout.css`
+
+```css
+/* Frame of the /admin area. Colours come from the shared theme tokens, so the light and
+   dark themes both work without extra rules. */
+.admin-shell {
+  --admin-sidebar-size: 256px;
+  min-height: 100vh;
+  color: var(--app-text);
+  background: var(--app-canvas);
+}
+
+/* ── sidebar ── */
+.admin-sidebar {
+  position: fixed;
+  z-index: 110;
+  inset: 0 auto 0 0;
+  width: var(--admin-sidebar-size);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px 12px;
+  background: var(--app-surface);
+  border-right: 1px solid var(--app-border);
+  transition: width 180ms ease;
+}
+
+.admin-sidebar.is-collapsed { --admin-sidebar-size: 76px; }
+
+.admin-sidebar-top {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.admin-sidebar-brand {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-sidebar-logo {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #675ff0, #e45b9a);
+}
+
+.admin-sidebar-brand-name {
+  overflow: hidden;
+  font: 800 17px/1 var(--font-heading);
+  white-space: nowrap;
+}
+
+.admin-sidebar-brand-name span {
+  background: linear-gradient(135deg, #8e70ff, #e45b9a);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.admin-sidebar-toggle {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--app-text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.admin-sidebar-toggle:hover {
+  color: var(--app-text);
+  background: color-mix(in srgb, var(--app-text) 7%, transparent);
+  border-color: var(--app-border);
+}
+
+.admin-sidebar-nav {
+  min-height: 0;
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.admin-sidebar-group { margin-bottom: 18px; }
+
+.admin-sidebar-group-label {
+  padding: 0 12px;
+  margin-bottom: 6px;
+  color: var(--app-text-secondary);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.admin-sidebar-link {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  color: var(--app-text-secondary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.admin-sidebar-link svg { flex: 0 0 19px; }
+.admin-sidebar-link span { overflow: hidden; text-overflow: ellipsis; }
+
+.admin-sidebar-link:hover {
+  color: var(--app-text);
+  background: color-mix(in srgb, var(--app-text) 6%, transparent);
+}
+
+.admin-sidebar-link.active {
+  color: #675ff0;
+  background: rgba(108, 99, 255, .12);
+  font-weight: 650;
+}
+
+html[data-theme='light'] .admin-sidebar-link.active { color: #4f46c8; background: #eeedff; }
+
+.admin-sidebar-link.danger:hover { color: #f87171; background: rgba(248, 113, 113, .12); }
+
+.admin-sidebar-bottom {
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border);
+}
+
+.admin-sidebar-user {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.admin-sidebar-user img,
+.admin-sidebar-avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.admin-sidebar-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--app-text-secondary);
+  background: color-mix(in srgb, var(--app-text) 8%, transparent);
+}
+
+.admin-sidebar-user-copy { min-width: 0; display: flex; flex-direction: column; }
+.admin-sidebar-user-copy strong { overflow: hidden; font-size: .86rem; text-overflow: ellipsis; white-space: nowrap; }
+.admin-sidebar-user-copy small { color: var(--app-text-secondary); font-size: .72rem; }
+
+/* ── collapsed sidebar: icons only ── */
+.admin-sidebar.is-collapsed .admin-sidebar-top { flex-direction: column; }
+.admin-sidebar.is-collapsed .admin-sidebar-brand-name,
+.admin-sidebar.is-collapsed .admin-sidebar-link span,
+.admin-sidebar.is-collapsed .admin-sidebar-group-label,
+.admin-sidebar.is-collapsed .admin-sidebar-user-copy { display: none; }
+.admin-sidebar.is-collapsed .admin-sidebar-link { justify-content: center; padding: 0; }
+.admin-sidebar.is-collapsed .admin-sidebar-user { justify-content: center; padding: 0; }
+
+/* ── body: top bar and page area ── */
+.admin-shell-body {
+  min-height: 100vh;
+  margin-left: var(--admin-sidebar-size);
+  transition: margin-left 180ms ease;
+}
+
+.admin-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 clamp(20px, 4vw, 56px);
+  background: color-mix(in srgb, var(--app-canvas) 88%, transparent);
+  border-bottom: 1px solid var(--app-border);
+  backdrop-filter: blur(8px);
+}
+
+.admin-topbar-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.admin-topbar-actions { display: flex; align-items: center; gap: 10px; }
+
+.admin-main { min-width: 0; }
+
+@media (max-width: 760px) {
+  .admin-shell { --admin-sidebar-size: 68px; }
+  .admin-sidebar { padding: 12px 7px; }
+  .admin-sidebar:not(.is-collapsed) {
+    --admin-sidebar-size: 248px;
+    box-shadow: 10px 0 28px rgba(0, 0, 0, .16);
+  }
+  /* The open sidebar overlays the page on small screens instead of pushing it. */
+  .admin-shell-body,
+  .admin-sidebar:not(.is-collapsed) ~ .admin-shell-body { margin-left: 68px; }
+}
+```
+
+#### Các trạng thái của thanh bên
+
+| Trạng thái | Biến `--admin-sidebar-size` | Hiển thị |
+|---|---|---|
+| Mở rộng (mặc định máy tính) | `256px` | Biểu tượng, nhãn, tên nhóm, thông tin người dùng |
+| Thu gọn (`.is-collapsed`) | `76px` | Chỉ biểu tượng; nhãn hiện qua `title` khi rê chuột |
+| Màn hình hẹp, đang thu gọn | `68px` | Chỉ biểu tượng, đệm nhỏ hơn |
+| Màn hình hẹp, đang mở | `248px` | Phủ lên nội dung, có bóng đổ |
+
+##### Chuyển trạng thái
+
+```mermaid
+stateDiagram-v2
+    [*] --> Mo: máy tính, lần đầu
+    [*] --> ThuGon: màn hình hẹp, lần đầu
+    Mo --> ThuGon: bấm nút thu gọn
+    ThuGon --> Mo: bấm nút mở rộng
+    Mo --> Mo: tải lại (đọc từ localStorage)
+    ThuGon --> ThuGon: tải lại (đọc từ localStorage)
+```
+
+"Lần đầu" nghĩa là khoá `lecgen.admin-sidebar-collapsed` chưa có trong `localStorage`; khi đó mặc định theo chiều
+rộng cửa sổ (nhỏ hơn hoặc bằng 760px thì thu gọn). Sau lần bấm đầu tiên, lựa chọn của người dùng được nhớ.
+
+#### Bảng lớp CSS
+
+| Lớp | Phần tử | Vai trò |
+|---|---|---|
+| `.admin-shell` | `div` ngoài cùng | Định nghĩa biến kích thước, nền và màu chữ |
+| `.admin-sidebar` | `aside` | Khung thanh bên, cố định bên trái |
+| `.admin-sidebar-top` | `div` | Hàng trên: thương hiệu và nút thu gọn |
+| `.admin-sidebar-brand` | `a` | Logo và tên "LecGen Admin" |
+| `.admin-sidebar-toggle` | `button` | Nút thu gọn hoặc mở rộng |
+| `.admin-sidebar-nav` | `nav` | Vùng cuộn của các nhóm liên kết |
+| `.admin-sidebar-group` | `div` | Một nhóm, cách nhóm kế bằng 18px |
+| `.admin-sidebar-group-label` | `div` | Tên nhóm viết hoa nhỏ |
+| `.admin-sidebar-link` | `a`, `button` | Một mục điều hướng hoặc nút hành động |
+| `.admin-sidebar-bottom` | `div` | Vùng dưới: người dùng và đăng xuất |
+| `.admin-sidebar-user` | `div` | Ảnh đại diện và tên |
+| `.admin-topbar` | `header` | Thanh trên dính, nền mờ |
+| `.admin-main` | `main` | Vùng chứa trang con |
+
+#### Chi tiết kỹ thuật đáng chú ý
+
+**1. Nền mờ của thanh trên.**
+`color-mix(in srgb, var(--app-canvas) 88%, transparent)` trộn màu nền theme với trong suốt để lấy nền bán trong suốt
+mà vẫn theo theme. Kết hợp `backdrop-filter: blur(8px)`, nội dung cuộn phía dưới mờ đi thay vì chồng chữ lên tiêu đề.
+Cách này tránh phải viết hai giá trị `rgba(...)` riêng cho hai theme.
+
+**2. Vì sao dùng `z-index` 110 cho thanh bên và 90 cho thanh trên.**
+Thanh bên cần nằm trên thanh trên khi mở phủ lên nội dung ở màn hình hẹp. Con số 110 lấy theo `AppSidebar` hiện có, để
+hai thanh bên của hai giao diện hành xử giống nhau so với các lớp phủ khác (hộp thoại, toast).
+
+**3. Mục đang chọn.**
+`NavLink` thêm class `active` khi đường dẫn khớp, và CSS dựa vào `.admin-sidebar-link.active`.
+Phiên bản theme sáng được ghi đè bằng `html[data-theme='light'] .admin-sidebar-link.active` vì màu tím nhạt
+của theme tối khó đọc trên nền sáng.
+
+**4. Nút đăng xuất dùng chung kiểu với liên kết.**
+Nó là `button` nên cần xoá viền và nền mặc định (`border: 0`, `background: transparent`) và kế thừa phông chữ
+(`font: inherit`). Màu đỏ khi rê chuột là điểm khác duy nhất (`.danger:hover`).
+
+**5. Thu gọn bằng CSS thuần.**
+Khi có `.is-collapsed`, các quy tắc ẩn nhãn (`display: none`) và căn giữa biểu tượng được áp dụng. Không cần render
+khác đi ở React, nên chuyển trạng thái không làm mất trạng thái của các phần tử con.
+
+#### Trang con và khoảng đệm
+
+`.admin-main` cố ý **không có** `padding`. Mỗi trang con sẽ mang khoảng đệm riêng trong `Admin.css`
+(commit 6 trở đi), vì các trang thống kê cần bề rộng tối đa 1240px còn bảng thành viên cần rộng hơn.
+Nếu khung đặt sẵn đệm, hai kiểu bố cục sẽ phải triệt tiêu nhau.
+
+#### Kiểm tra thủ công (sau khi commit 12 gắn route)
+
+| # | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| 1 | Mở `/admin/revenue` ở màn hình rộng | Thanh bên 256px, thanh trên có tiêu đề "Doanh thu & Giao dịch" |
+| 2 | Bấm nút thu gọn | Thanh bên còn 76px, phần thân co giãn mượt |
+| 3 | Tải lại trang | Vẫn ở trạng thái thu gọn |
+| 4 | Đổi theme sáng/tối bằng nút trên thanh trên | Màu thanh bên, thanh trên và mục đang chọn đổi theo |
+| 5 | Thu cửa sổ xuống dưới 760px | Thanh bên về 68px; mở ra thì phủ lên nội dung |
+| 6 | Rê chuột lên biểu tượng khi đang thu gọn | Hiện tooltip với tên mục |
+| 7 | Dùng phím Tab đi qua menu | Có thể focus từng liên kết và nút |
+
+#### Việc chưa làm ở commit này
+
+- Chưa có kiểu cho trạng thái `:focus-visible` riêng; trình duyệt dùng viền focus mặc định.
+- Chưa có hiệu ứng chuyển trang giữa các mục; các trang con có thể tự thêm `page-enter` như `AdminPage` cũ.
+
+#### Ghi chú cho người review
+
+- Tên lớp đều có tiền tố `admin-sidebar-`, `admin-topbar-`, `admin-shell` để không đụng với `app-sidebar-*` của USER.
+- Toàn bộ CSS nằm cùng thư mục với component (`components/layout/`), theo cách `AppSidebar.css` đang làm.
+- Không dùng thư viện CSS ngoài; chỉ dùng thuộc tính hiện đại mà các trình duyệt đang hỗ trợ (`color-mix`, `backdrop-filter`),
+  trùng với những gì `AppSidebar.css` và `AdminPage.css` đã dùng.
+
