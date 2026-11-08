@@ -2580,3 +2580,205 @@ commit 12. Các điểm cần xem lúc đó:
 - `Admin.css` được import trực tiếp trong từng trang, nên trang nào được tải cũng kéo theo CSS (Vite loại bỏ trùng lặp).
 - File `AdminPage.css` cũ vẫn còn đến commit 12; hai file CSS không xung đột vì chỉ một trong hai được import tại một thời điểm.
 
+---
+
+### Commit 9 — `refactor(front-end): add AdminActivityPage`
+
+#### Mục đích
+
+Tách tab "Hoạt động & AI Usage" thành trang `AdminActivityPage`. Trang này hiển thị cảnh báo hệ thống, ba thẻ KPI về người
+dùng và slide AI, biểu đồ xu hướng tạo slide 10 ngày gần nhất và bảng người dùng hoạt động nhiều nhất.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/pages/admin/AdminActivityPage.jsx` | Thêm | Trang hoạt động (239 dòng) |
+
+Trang dùng lại `AdminPageFrame`, `DateFilterBar`, `useDateRange`, `GrowthBadge` và `Admin.css` từ các commit trước,
+nên commit này chỉ thêm đúng một file.
+
+#### Bố cục trang
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│ Báo cáo Hoạt Động Người Dùng & AI Usage      [ngày] [preset] [⟳] │
+├─────────────────────────────────────────────────────────────────┤
+│ ⚠ N người dùng không tạo slide   ⏱ N gói sắp hết hạn  ⚠ N chưa  │  ← warnings-container
+│                                                    xác thực email│
+├───────────────┬───────────────┬─────────────────────────────────┤
+│ Người dùng mới│ Slide AI đã tạo│ Trung bình slide / người dùng   │  ← kpi-grid
+├───────────────┴───────────────┴─────────────────────────────────┤
+│ Xu hướng tạo slide theo ngày            [10 ngày gần nhất]      │
+│   ╱╲    ╱╲___╱╲                                                 │  ← AreaChart
+├─────────────────────────────────────────────────────────────────┤
+│ Top người dùng hoạt động năng nổ nhất                            │
+│ Email | Gói cước | Số slide | Tăng trưởng                        │  ← admin-table
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### Nguồn dữ liệu
+
+Trang gọi `adminService.getUsersDashboard(start, end)`. Các trường đáng chú ý của phản hồi:
+
+| Trường | Dùng cho |
+|---|---|
+| `summary.total_users` | Thẻ "Tổng người dùng mới" (`current_value`, `previous_value`, `growth`) |
+| `summary.slides_generated` | Thẻ "Tổng Slide AI đã tạo" |
+| `summary.average_slides_per_user` | Thẻ "Trung bình Slide / Người dùng" |
+| `user_warnings.inactive_users_30d` | Cảnh báo người dùng không tạo slide |
+| `user_warnings.package_expiring_3d` | Cảnh báo gói sắp hết hạn trong 3 ngày |
+| `user_warnings.unverified_emails` | Cảnh báo tài khoản chưa xác thực email |
+| `daily_slides_chart[]` | Biểu đồ xu hướng (`date`, `total_slides`) |
+| `top_active_users[]` | Bảng xếp hạng (`email`, `package_tier`, `slides_count`, `growth`) |
+
+#### Xử lý dữ liệu biểu đồ
+
+```js
+const dailySlides = usersDashboardData?.daily_slides_chart || [];
+const trendSlides = dailySlides.slice(-10).map((item) => ({
+  date: item.date,
+  displayDate: item.date ? item.date.split('-').reverse().slice(0, 2).join('/') : '',
+  slides: Number(item.total_slides) || 0,
+}));
+const hasTrendData = trendSlides.some((item) => item.slides > 0);
+```
+
+| Bước | Ví dụ với `date = "2026-11-18"` |
+|---|---|
+| `split('-')` | `['2026', '11', '18']` |
+| `reverse()` | `['18', '11', '2026']` |
+| `slice(0, 2)` | `['18', '11']` |
+| `join('/')` | `"18/11"` (nhãn trục X) |
+
+Lấy `slice(-10)` để chỉ vẽ 10 ngày cuối dù khoảng lọc dài hơn, khớp với nhãn "10 ngày gần nhất" trên giao diện.
+`hasTrendData` quyết định có phủ dòng "Chưa có slide được tạo trong 10 ngày gần nhất" lên biểu đồ rỗng hay không.
+
+#### Màu biểu đồ và theme
+
+Thư viện Recharts vẽ bằng SVG và nhận màu dưới dạng thuộc tính, không đọc được biến CSS. Vì vậy trang lấy `theme` từ
+`useTheme()` rồi chọn bảng màu cho lưới và nhãn trục:
+
+| Thành phần | Theme tối | Theme sáng |
+|---|---|---|
+| Đường lưới | `rgba(255,255,255,0.06)` | `rgba(47,58,78,0.1)` |
+| Nhãn trục X | `rgba(255,255,255,0.55)` | `#69758c` |
+| Nhãn trục Y | `rgba(255,255,255,0.45)` | `#8a94a8` |
+
+Màu đường và vùng tô (hồng `#f72585`, tím `#6c63ff`) giống nhau ở hai theme.
+
+#### Mã nguồn phần đầu của trang
+
+`front-end/src/pages/admin/AdminActivityPage.jsx`
+
+```jsx
+  if (!active || !payload?.length) return null;
+  const point = payload[0].payload;
+  return (
+    <div className="trend-tooltip">
+      <span>{point.displayDate}</span>
+      <strong>{point.slides} slide</strong>
+    </div>
+  );
+};
+
+export default function AdminActivityPage() {
+  const { tr } = useI18n();
+  const { addToast } = useUIStore();
+  const { theme } = useTheme();
+  const range = useDateRange();
+  const [loading, setLoading] = useState(false);
+  const [usersDashboardData, setUsersDashboardData] = useState(null);
+
+  // Axis and grid ink for the chart, which cannot read CSS variables.
+  const chartInk = theme === 'light'
+    ? { grid: 'rgba(47,58,78,0.1)', x: '#69758c', y: '#8a94a8' }
+    : { grid: 'rgba(255,255,255,0.06)', x: 'rgba(255,255,255,0.55)', y: 'rgba(255,255,255,0.45)' };
+
+  const dailySlides = usersDashboardData?.daily_slides_chart || [];
+  const trendSlides = dailySlides.slice(-10).map((item) => ({
+    date: item.date,
+    displayDate: item.date ? item.date.split('-').reverse().slice(0, 2).join('/') : '',
+    slides: Number(item.total_slides) || 0,
+  }));
+  const hasTrendData = trendSlides.some((item) => item.slides > 0);
+
+  const load = useCallback(async (start, end) => {
+    setLoading(true);
+    try {
+      const data = await adminService.getUsersDashboard(start, end);
+      if (!data?.summary) throw new Error('Dữ liệu dashboard hoạt động không hợp lệ');
+      setUsersDashboardData(data);
+    } catch (error) {
+      console.error('[AdminActivityPage] Gọi API Users Dashboard thất bại:', error);
+      setUsersDashboardData(null);
+      addToast(tr('Không thể tải dữ liệu project. Vui lòng kiểm tra document-service.'), 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [addToast, tr]);
+
+  // Reload whenever the reporting window changes (typed dates, presets, first visit).
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(range.startDate, range.endDate), 0);
+    return () => window.clearTimeout(timer);
+  }, [load, range.startDate, range.endDate]);
+
+  return (
+    <AdminPageFrame loading={loading}>
+      {/* Header & Date Filter */}
+      <div className="pane-header-with-filter">
+        <div>
+          <h3>{tr('Báo cáo Hoạt Động Người Dùng & AI Usage')}</h3>
+          <p>{tr('Thống kê số lượng Slide tạo ra, tần suất sử dụng AI và cảnh báo hệ thống.')}</p>
+        </div>
+        <DateFilterBar range={range} onRefresh={() => load(range.startDate, range.endDate)} />
+      </div>
+
+      {usersDashboardData && (
+        <div className="dashboard-body">
+          {/* System Warnings Banners */}
+```
+
+Phần JSX bên dưới (cảnh báo, thẻ KPI, biểu đồ, bảng) chép từ `AdminPage` cũ với hai thay thế cơ học giống commit 8
+(`{dateFilter}` và `renderGrowthBadge`).
+
+#### Đối chiếu với tab cũ
+
+| Hành vi | Tab cũ | Trang mới |
+|---|---|---|
+| Tải khi vào tab | `loadTabData` rẽ nhánh theo `activeTab` | `useEffect` riêng của trang |
+| Đổi ngày thì tải lại | Có | Có |
+| Lỗi API | Toast, `usersDashboardData = null` | Giống |
+| `SlideTrendTooltip` | Định nghĩa trong `AdminPage.jsx` | Định nghĩa trong file trang này |
+| Trạng thái `loading` | Dùng chung cho cả bốn tab | Riêng của trang, không ảnh hưởng trang khác |
+
+Điểm cuối cùng giải quyết một lỗi tiềm ẩn của bản cũ: một biến `loading` dùng chung có thể làm lớp phủ "Đang tải"
+của tab này hiện khi tab khác đang gọi API.
+
+#### Kiểm tra
+
+```bash
+cd front-end
+npx eslint src/pages/admin
+```
+
+Lần đầu viết, ESLint báo `Activity` được import nhưng không dùng (biểu tượng này chỉ cần cho menu, đã nằm ở
+`AdminLayout`); import thừa đã được bỏ trước khi commit.
+
+Kiểm tra bằng mắt sau commit 12:
+
+| # | Mục | Kết quả mong đợi |
+|---|---|---|
+| 1 | Mở `/admin/activity` | Ba cảnh báo, ba thẻ KPI, biểu đồ và bảng top người dùng |
+| 2 | Khoảng lọc không có slide nào | Biểu đồ rỗng kèm dòng thông báo phủ lên |
+| 3 | Rê chuột lên điểm trên biểu đồ | Tooltip hiện ngày (`dd/MM`) và số slide |
+| 4 | Đổi theme | Nhãn trục và lưới đổi màu theo theme |
+| 5 | `document-service` tắt | Toast "Không thể tải dữ liệu project..." |
+
+#### Ghi chú cho người review
+
+- File chứa 239 dòng, phần lớn là JSX trình bày; logic nằm gọn ở khoảng 60 dòng đầu.
+- Các `className` (`warning-banner`, `kpi-card`, `trend-panel`...) đã có sẵn trong `Admin.css` từ commit 8.
+- Chuỗi dịch giữ nguyên bản tiếng Việt của tab cũ nên không cần cập nhật từ điển.
+
