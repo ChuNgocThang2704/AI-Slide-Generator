@@ -17,7 +17,7 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 
-from dependencies import build_app_services
+from api.deps import build_app_services
 from services.tasks.queue import RedisQueue
 from services.tasks.runner import run_task
 
@@ -25,7 +25,7 @@ from services.tasks.runner import run_task
 def _print_worker_banner():
     """In cấu hình chính của worker lúc khởi động (Redis, model, địa chỉ AI, địa chỉ ảnh)."""
     try:
-        from config import (
+        from core.config import (
             LLM_MODEL,
             REDIS_URL,
             REDIS_OFFLOAD_WHEN_WORKER_ALIVE,

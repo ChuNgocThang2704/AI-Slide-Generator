@@ -14,7 +14,7 @@ _GEMINI_JUDGE_DOWN_UNTIL = [0.0]  # monotonic deadline: Gemini judge returned 5x
 from pathlib import Path
 import io
 from PIL import Image, ImageChops, ImageFilter, ImageStat
-from config import (
+from core.config import (
     IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN,
     IMAGE_VALIDATION_MAX_NEAR_BLACK_RATIO,
     IMAGE_VALIDATION_MAX_NEAR_WHITE_RATIO,

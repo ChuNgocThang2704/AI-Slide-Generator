@@ -1,7 +1,7 @@
 # routes/ — các endpoint HTTP
 
 Mỗi file là một nhóm endpoint. Route chỉ làm phần HTTP: đọc form hoặc JSON, kiểm tra đầu vào, nhận đối tượng dùng
-chung qua `Depends` (xem `../dependencies.py`), gọi service rồi trả kết quả. Việc lâu được giao thành task chạy
+chung qua `Depends` (xem `../deps.py`), nhận và trả dữ liệu theo schema trong `../../schemas/`, gọi service rồi trả kết quả. Việc lâu được giao thành task chạy
 nền và giao diện hỏi tiến độ ở `/api/status/{task_id}`.
 
 | Endpoint | File | Việc |

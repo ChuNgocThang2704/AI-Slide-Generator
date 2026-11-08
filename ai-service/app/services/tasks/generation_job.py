@@ -13,7 +13,7 @@ Tiến độ đi theo chặng (tasks/progress.py); dàn ý rồi bản nháp đ�
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
-from config import FREE_SLIDE_LIMIT
+from core.config import FREE_SLIDE_LIMIT
 from services.content.extractor import TaskCancelledError
 from services.content.factory import new_task_extractor
 from services.deck.finalize import assert_deck_structure_locked, paths_by_slide_id, specs_by_slide_id

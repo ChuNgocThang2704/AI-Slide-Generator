@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from PIL import Image, ImageStat
 
-from config import (
+from core.config import (
     IMAGE_DIR,
     IMAGE_GEN_API_BASE_URL,
     IMAGE_GEN_API_KEY,

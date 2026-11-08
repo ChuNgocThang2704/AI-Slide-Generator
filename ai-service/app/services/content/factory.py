@@ -3,7 +3,7 @@
 ContentExtractor giữ trạng thái của bài đang làm (ngôn ngữ, chế độ bài giảng hay thuyết trình, tiến độ, dàn ý
 đã duyệt), nên mỗi task phải có một bản riêng: dùng chung một bản cho hai bài chạy cùng lúc sẽ làm lẫn trạng thái.
 """
-from config import LLM_MODEL
+from core.config import LLM_MODEL
 from services.content.extractor import ContentExtractor
 
 

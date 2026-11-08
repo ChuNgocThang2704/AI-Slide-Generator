@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
 from PIL import Image
 
-from config import IMAGE_DIR
+from core.config import IMAGE_DIR
 
 try:
     import fitz

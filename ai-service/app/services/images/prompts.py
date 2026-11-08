@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from config import (
+from core.config import (
     IMAGE_PROMPT_SUFFIX,
     IMAGE_STYLE_LOCKED,
 )

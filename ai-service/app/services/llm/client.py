@@ -16,7 +16,7 @@ import httpx
 from services.llm.health import host_is_unreachable
 from services.llm.telemetry import infer_call_purpose, monotonic_start, record_llm_call
 
-from config import GCP_PROJECT_ID, GCP_REGION, GCP_VERTEX_AI_ENABLE, GEMINI_TIMEOUT_SEC
+from core.config import GCP_PROJECT_ID, GCP_REGION, GCP_VERTEX_AI_ENABLE, GEMINI_TIMEOUT_SEC
 
 
 _PRIMARY_HOST_DOWN_UNTIL = [0.0]  # monotonic deadline: the self-hosted LLM host is unreachable, go straight to Gemini

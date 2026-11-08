@@ -1,0 +1,74 @@
+"""Request và response của việc tạo bài (/api/generate-slide-spec) và nhận bài có sẵn (/api/adopt-slide-spec)."""
+from typing import Optional
+
+from fastapi import Form
+from pydantic import BaseModel
+
+
+class GenerateSlideSpecRequest(BaseModel):
+    """Yêu cầu tạo bài. File tải lên (nếu có) là tham số riêng của route.
+
+    - `text`: lời nhắn; có file thì là lời dặn thêm.
+    - `plan`: gói của người dùng (free, pro, ultra), quyết định giới hạn ký tự, số slide, số ảnh.
+    - `outline_only=true`: chỉ lập dàn ý để người dùng duyệt. Gửi lại kèm `outline_task_id` và `outline` (dàn ý đã
+      sửa, JSON) thì bài được viết theo đúng dàn ý đó.
+    - Các ô bật/tắt (`generate_images`, `fast`, `outline_only`) nhận "true"/"false" như form đang gửi.
+    """
+
+    text: Optional[str] = None
+    plan: str = "pro"
+    slide_count: Optional[int] = None
+    image_limit: Optional[int] = None
+    generate_images: str = "true"
+    fast: str = "false"
+    mode: str = "auto"
+    outline_only: str = "false"
+    outline_task_id: Optional[str] = None
+    outline: Optional[str] = None
+
+    @classmethod
+    def as_form(
+        cls,
+        text: Optional[str] = Form(None),
+        plan: str = Form("pro"),
+        slide_count: Optional[int] = Form(None),
+        image_limit: Optional[int] = Form(None),
+        generate_images: str = Form("true"),
+        fast: str = Form("false"),
+        mode: str = Form("auto"),
+        outline_only: str = Form("false"),
+        outline_task_id: Optional[str] = Form(None),
+        outline: Optional[str] = Form(None),
+    ) -> "GenerateSlideSpecRequest":
+        """Đọc các ô form của request (ô để trống được hiểu là không có giá trị)."""
+        return cls(
+            text=text, plan=plan, slide_count=slide_count, image_limit=image_limit,
+            generate_images=generate_images, fast=fast, mode=mode, outline_only=outline_only,
+            outline_task_id=outline_task_id, outline=outline,
+        )
+
+
+class AdoptSlideSpecRequest(BaseModel):
+    """Bài người dùng đang mở trong trình soạn (JSON các slide), để đăng ký làm điểm xuất phát cho lần sửa."""
+
+    spec: str
+    title: str = ""
+    slide_theme: Optional[str] = None
+
+    @classmethod
+    def as_form(
+        cls,
+        spec: str = Form(...),
+        title: str = Form(""),
+        slide_theme: Optional[str] = Form(None),
+    ) -> "AdoptSlideSpecRequest":
+        """Đọc các ô form của request."""
+        return cls(spec=spec, title=title, slide_theme=slide_theme)
+
+
+class AdoptResult(BaseModel):
+    """Bài đã được đăng ký thành một task hoàn thành."""
+
+    task_id: str
+    status: str
+    slide_count: int

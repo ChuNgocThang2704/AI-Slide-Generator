@@ -12,7 +12,7 @@ _cached_token_expires_at: float = 0.0
 def get_vertex_access_token() -> Optional[str]:
     """Tải tệp khóa Service Account của GCP và tạo token truy cập được lưu tạm (cached)."""
     global _cached_token, _cached_token_expires_at
-    from config import GCP_SERVICE_ACCOUNT_JSON_PATH, BASE_DIR
+    from core.config import GCP_SERVICE_ACCOUNT_JSON_PATH, BASE_DIR
     
     path = GCP_SERVICE_ACCOUNT_JSON_PATH
     if not path:

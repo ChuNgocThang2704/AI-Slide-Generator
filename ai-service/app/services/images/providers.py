@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Callable, Awaitable
 
 import httpx
 
-from config import (
+from core.config import (
     IMAGE_FALLBACK_MODEL,
     IMAGE_FALLBACK_TIMEOUT_SEC,
     GEMINI_MODEL,

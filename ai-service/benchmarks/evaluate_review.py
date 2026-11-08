@@ -49,7 +49,7 @@ def summarize(results: list[dict]) -> dict:
 async def run(cases: list[dict], runs: int, concurrency: int = 4) -> list[dict]:
     from services.content.extractor import ContentExtractor
     from services.quality.deck_review import review_deck
-    from config import LLM_MODEL
+    from core.config import LLM_MODEL
 
     gate = asyncio.Semaphore(concurrency)
 

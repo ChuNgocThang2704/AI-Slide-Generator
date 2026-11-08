@@ -7,7 +7,7 @@
 import json
 from typing import Any, Callable, Dict
 
-from config import REDIS_OFFLOAD_WHEN_WORKER_ALIVE
+from core.config import REDIS_OFFLOAD_WHEN_WORKER_ALIVE
 from services.tasks.generation_job import run_slide_spec
 from services.tasks.queue import RedisQueue, exc_to_error_message
 from services.tasks.revision_job import run_revise_slide_spec

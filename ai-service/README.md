@@ -23,13 +23,15 @@ Document Service ──HTTP──> API (FastAPI, app/main.py) ──Redis──>
                               └─────────────── Redis ────────────────┘
 ```
 
-Mã chia ba lớp, phụ thuộc theo một chiều: `routes` → `services`, không bao giờ ngược lại.
+Cấu trúc theo kiểu một dự án FastAPI thông thường; phụ thuộc đi một chiều: `api` → `schemas`, `services` → `core`.
 
 | Lớp | Thư mục | Việc |
 |---|---|---|
-| HTTP | `app/routes/` | Đọc form, kiểm tra đầu vào, gọi service, trả JSON. Không có logic nghiệp vụ. |
-| Dependency injection | `app/dependencies.py` | Tạo các đối tượng dùng chung (hàng đợi, bộ đọc file) một lần lúc khởi động; route nhận qua `Depends`. |
-| Nghiệp vụ | `app/services/` | Toàn bộ việc tạo, sửa bài, gọi AI, soát lỗi. Không import FastAPI hay `routes`. |
+| HTTP | `app/api/routes/` | Đọc request theo schema (`app/schemas/`), gọi service, trả response. Không có logic nghiệp vụ. |
+| Dependency injection | `app/api/deps.py` | Tạo các đối tượng dùng chung (hàng đợi, bộ đọc file) một lần lúc khởi động; route nhận qua `Depends`. |
+| Schema | `app/schemas/` | Model Pydantic của request và response; trang `/docs` đọc từ đây. |
+| Nghiệp vụ | `app/services/` | Toàn bộ việc tạo, sửa bài, gọi AI, soát lỗi. Không import FastAPI hay `api`. |
+| Cấu hình, lỗi | `app/core/` | `config.py` đọc biến môi trường và `.env`; `errors.py` chứa lỗi nghiệp vụ dùng chung. |
 | Task nền | `app/services/tasks/` | Hàng đợi Redis, thanh tiến độ, job tạo bài và sửa bài. API và worker chạy cùng một job. |
 
 - `app/main.py`: dựng ứng dụng, gắn các route, đổi lỗi nghiệp vụ thành mã HTTP.

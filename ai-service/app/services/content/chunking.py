@@ -6,7 +6,7 @@ import asyncio
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from config import (
+from core.config import (
     LLM_CHUNK_FAST_TIMEOUT_SEC,
     LLM_CHUNK_PARALLEL,
     LLM_CHUNK_TIMEOUT_SEC,

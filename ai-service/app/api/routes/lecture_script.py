@@ -11,13 +11,15 @@ import asyncio
 import json
 import uuid
 from urllib.parse import quote
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
 
-from dependencies import ExtractorFactoryDep, QueueDep
+from api.deps import ExtractorFactoryDep, QueueDep
+from schemas.lecture_script import (
+    ExportRequest, ExportSheet, ReviseRequest, ScriptRow, ScriptTaskStarted, TranslateRequest,
+)
 from services.lecture_script.jobs import run_translate, run_write_script
 from services.lecture_script.writer import (
     MAX_SLIDES, estimated_minutes, read_deck, tidy_script, word_count,
@@ -30,43 +32,7 @@ router = APIRouter(prefix="/api/lecture-script", tags=["lecture-script"])
 _MAX_FILE_BYTES = 80 * 1024 * 1024
 
 
-class ScriptRow(BaseModel):
-    scene: str = ""
-    slide: Optional[int] = None
-    script: str = ""
-    note: str = ""
-    alt: str = ""         # the same lines in the other language (the subtitles), paragraph for paragraph
-    en: str = ""          # where `alt` was kept before it could be Vietnamese too; still read from saved sets
-
-
-class TranslateRequest(BaseModel):
-    scripts: List[str] = Field(default_factory=list)   # scripts to translate, one per row
-    target: str = "en"                                 # the language to translate into: "en" or "vi"
-    title: str = ""                                    # the lecture, as context
-    note: str = ""                                     # what the user asked for when the script was written (how the lecturer speaks)
-
-
-class ReviseRequest(BaseModel):
-    slides: List[Dict[str, Any]] = Field(default_factory=list)
-    rows: List[ScriptRow] = Field(default_factory=list)
-    prompt: str = ""
-    filename: str = ""
-
-
-class ExportSheet(BaseModel):
-    title: str = ""
-    sheet: str = ""
-    language: str = "vi"      # the language of `script`; `alt` is the other one
-    duration_minutes: Optional[int] = None
-    rows: List[ScriptRow] = Field(default_factory=list)
-
-
-class ExportRequest(ExportSheet):
-    # Several scripts in one workbook, a sheet each; when empty the request itself is the one sheet.
-    sheets: List[ExportSheet] = Field(default_factory=list)
-
-
-@router.post("/generate")
+@router.post("/generate", response_model=ScriptTaskStarted, response_model_exclude_none=True)
 async def generate(
     background_tasks: BackgroundTasks, queue: QueueDep, new_extractor: ExtractorFactoryDep,
     file: UploadFile = File(...), prompt: str = Form(""), first_video: str = Form("false"), figures: str = Form("true"),
@@ -94,7 +60,7 @@ async def generate(
     return {"task_id": task_id, "slide_count": len(slides)}
 
 
-@router.post("/translate")
+@router.post("/translate", response_model=ScriptTaskStarted, response_model_exclude_none=True)
 async def translate(
     request: TranslateRequest, background_tasks: BackgroundTasks, queue: QueueDep, new_extractor: ExtractorFactoryDep,
 ):
@@ -111,7 +77,7 @@ async def translate(
     return {"task_id": task_id}
 
 
-@router.post("/revise")
+@router.post("/revise", response_model=ScriptTaskStarted, response_model_exclude_none=True)
 async def revise(
     request: ReviseRequest, background_tasks: BackgroundTasks, queue: QueueDep, new_extractor: ExtractorFactoryDep,
 ):

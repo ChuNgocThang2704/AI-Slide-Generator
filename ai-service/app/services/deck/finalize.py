@@ -24,7 +24,7 @@ from services.quality.deck_coherence import (
     improve_deck_coherence,
     improve_locked_outline_deck,
 )
-from config import SOURCE_EMBEDDING_ENABLED, SOURCE_EMBEDDING_MODEL
+from core.config import SOURCE_EMBEDDING_ENABLED, SOURCE_EMBEDDING_MODEL
 from services.quality.duplicate_content import detect_duplicate_content
 from services.deck.cover_quality import normalize_cover, write_cover_subtitle
 from services.quality.final_duplicates import repair_final_duplicates

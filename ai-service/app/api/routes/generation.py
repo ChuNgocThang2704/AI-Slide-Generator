@@ -6,11 +6,14 @@ Document Service (Java) gọi /api/generate-slide-spec rồi hỏi /api/status/{
 """
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 
-from dependencies import FileProcessorDep, QueueDep
+from api.deps import FileProcessorDep, QueueDep
+from core.config import UPLOAD_DIR
+from schemas.common import TaskAccepted
+from schemas.generation import AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest
 from services.deck.outline_review import approved_outline_for
 from services.deck.spec_payload import (
     apply_current_spec,
@@ -30,8 +33,6 @@ from services.tasks.runner import submit_task
 
 router = APIRouter(prefix="/api", tags=["generation"])
 
-UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads"
-UPLOAD_DIR.mkdir(exist_ok=True)
 _ACCEPTED_FILES = {".docx", ".pdf", ".txt"}
 
 
@@ -40,22 +41,13 @@ def _flag(value: Optional[str]) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-@router.post("/generate-slide-spec")
+@router.post("/generate-slide-spec", response_model=TaskAccepted)
 async def generate_slide_spec(
     background_tasks: BackgroundTasks,
     queue: QueueDep,
     file_processor: FileProcessorDep,
-    text: Optional[str] = Form(None),
+    form: Annotated[GenerateSlideSpecRequest, Depends(GenerateSlideSpecRequest.as_form)],
     file: UploadFile = File(None),
-    plan: str = Form("pro"),
-    slide_count: Optional[int] = Form(None),
-    image_limit: Optional[int] = Form(None),
-    generate_images: str = Form("true"),
-    fast: str = Form("false"),
-    mode: str = Form("auto"),
-    outline_only: str = Form("false"),
-    outline_task_id: Optional[str] = Form(None),
-    outline: Optional[str] = Form(None),
 ):
     """Tạo bài từ một yêu cầu (text) và/hoặc một file, trả về `task_id` ngay; bài được làm ở nền.
 
@@ -63,18 +55,18 @@ async def generate_slide_spec(
     dùng xem. Gửi lại cùng yêu cầu kèm `outline_task_id` (id task lập dàn ý) và `outline` (dàn ý đã sửa, JSON) thì
     bài được viết theo đúng dàn ý đó. Kết quả không có file PPTX: front-end tự dựng và xuất.
     """
-    chosen_mode = str(mode or "").strip().lower()
+    chosen_mode = str(form.mode or "").strip().lower()
     chosen_mode = chosen_mode if chosen_mode in {"lecture", "presentation"} else ""
-    outline_only_flag = _flag(outline_only)
+    outline_only_flag = _flag(form.outline_only)
     task_id = str(uuid.uuid4())
-    plan_norm = (plan or "pro").strip().lower()
+    plan_norm = (form.plan or "pro").strip().lower()
 
     # Dàn ý người dùng đã duyệt: đọc lại ngay để báo lỗi sớm nếu đã quá hạn hoặc vượt số slide của gói.
     approved_outline: Optional[dict] = None
-    if outline_task_id and not outline_only_flag:
+    if form.outline_task_id and not outline_only_flag:
         try:
             approved_outline = await approved_outline_for(
-                queue, outline_task_id.strip(), outline, max_slides=plan_slide_maximum(plan_norm),
+                queue, form.outline_task_id.strip(), form.outline, max_slides=plan_slide_maximum(plan_norm),
             )
         except LookupError as error:
             raise HTTPException(status_code=410, detail=str(error))
@@ -95,7 +87,7 @@ async def generate_slide_spec(
             source_file_path = str(file_path)
 
     # Yêu cầu phải đủ rõ. Có file thì yêu cầu là lời dặn thêm; không có file thì yêu cầu chính là nội dung.
-    validated_instruction = validate_generation_instruction(text, has_file=bool(file_content))
+    validated_instruction = validate_generation_instruction(form.text, has_file=bool(file_content))
     user_instruction: Optional[str] = None
     if file_content:
         raw_content = file_content
@@ -107,7 +99,7 @@ async def generate_slide_spec(
 
     # Giới hạn của gói (số ký tự, số slide); số slide đọc từ lời nhắn trước, không có mới đọc từ nội dung.
     target_slides, _ = validate_plan_limits(
-        plan_norm, slide_count, raw_content=raw_content, count_detection_content=text or raw_content,
+        plan_norm, form.slide_count, raw_content=raw_content, count_detection_content=form.text or raw_content,
     )
     slide_count_notice: Optional[str] = None
     if file_content and target_slides:
@@ -124,7 +116,7 @@ async def generate_slide_spec(
         target_slides = len(approved_outline["plan"]["outline"])
         slide_count_notice = None
 
-    want_images = form_wants_slide_images(generate_images) or bool(text and text_asks_for_images(text))
+    want_images = form_wants_slide_images(form.generate_images) or bool(form.text and text_asks_for_images(form.text))
     task_data = {
         "action": "generate_slide_spec",
         "raw_content": raw_content,
@@ -134,11 +126,11 @@ async def generate_slide_spec(
         "slide_count": target_slides,
         "slide_theme": "modern",
         "generate_images": "true" if want_images else "false",
-        "image_limit": resolve_plan_image_limit(plan_norm, target_slides, image_limit),
+        "image_limit": resolve_plan_image_limit(plan_norm, target_slides, form.image_limit),
         "source_file_path": source_file_path,
         "source_is_document": bool(file_content),
         "slide_count_notice": slide_count_notice,
-        "fast": _flag(fast),
+        "fast": _flag(form.fast),
         "mode": chosen_mode,
         "outline_only": outline_only_flag,
         "approved_outline": approved_outline,
@@ -155,21 +147,19 @@ async def generate_slide_spec(
     }
 
 
-@router.post("/adopt-slide-spec")
+@router.post("/adopt-slide-spec", response_model=AdoptResult)
 async def adopt_slide_spec(
     queue: QueueDep,
-    spec: str = Form(...),
-    title: str = Form(""),
-    slide_theme: Optional[str] = Form(None),
+    form: Annotated[AdoptSlideSpecRequest, Depends(AdoptSlideSpecRequest.as_form)],
 ):
     """Nhận một bài có sẵn (từ trình soạn) và đăng ký thành task đã hoàn thành để các lần sửa sau có điểm bắt đầu; trả về task_id."""
     try:
-        adopted = apply_current_spec({"deck": {"title": title, "slides": []}}, spec)
+        adopted = apply_current_spec({"deck": {"title": form.title, "slides": []}}, form.spec)
         structured = structured_content_from_spec_payload(adopted)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    if title.strip():
-        structured["title"] = title.strip()
+    if form.title.strip():
+        structured["title"] = form.title.strip()
 
     rows = structured.get("slides") or []
     task_id = str(uuid.uuid4())
@@ -181,7 +171,7 @@ async def adopt_slide_spec(
         # The slides carry their image URLs already (template assets, uploads); passing them
         # as generated paths would rewrite those URLs into this task's output directory.
         image_paths=None,
-        slide_theme=slide_theme,
+        slide_theme=form.slide_theme,
     )
     spec_payload["adopted"] = True
     await queue.update_task_status(task_id, "completed", progress=100, result=spec_payload)

@@ -4,7 +4,8 @@ import re
 import unicodedata
 from typing import Any, Dict, Optional, Tuple
 
-from config import (
+from core.errors import InvalidRequest
+from core.config import (
     IMAGE_GEN_API_BASE_URL,
     GEMINI_API_KEY, STOCK_PHOTO_ENABLE, PEXELS_API_KEY,
     FREE_IMAGE_LIMIT, PRO_IMAGE_LIMIT_MAX, ULTRA_IMAGE_LIMIT_MAX,
@@ -13,18 +14,6 @@ from config import (
 )
 
 
-
-class InvalidRequest(ValueError):
-    """Yêu cầu tạo hoặc sửa bài không hợp lệ (vượt giới hạn gói, yêu cầu quá chung chung...).
-
-    Không phụ thuộc HTTP: main.py đổi lỗi này thành phản hồi 400 với `detail` là câu báo cho người dùng.
-    """
-
-    status_code = 400
-
-    def __init__(self, detail: str):
-        super().__init__(detail)
-        self.detail = detail
 
 def form_wants_slide_images(generate_images: Optional[str]) -> bool:
     """Đọc ô "tạo ảnh" của form: tắt thì không tạo, bật thì chỉ tạo khi có nơi tạo ảnh nào dùng được."""

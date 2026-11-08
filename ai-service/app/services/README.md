@@ -1,12 +1,12 @@
 # services/ — logic nghiệp vụ của AI service
 
-Mọi việc tạo bài, sửa bài, gọi AI và soát lỗi nằm ở đây. Thư mục này không import FastAPI hay `routes/`: route gọi
+Mọi việc tạo bài, sửa bài, gọi AI và soát lỗi nằm ở đây. Thư mục này không import FastAPI hay `api/`: route gọi
 vào service, không bao giờ ngược lại. Mỗi thư mục con có README mô tả từng file của nó.
 
 ## Một yêu cầu tạo bài đi qua đâu
 
 ```
-POST /api/generate-slide-spec                     routes/generation.py   đọc form, kiểm tra gói, dựng task_data
+POST /api/generate-slide-spec                     api/routes/generation.py   đọc form, kiểm tra gói, dựng task_data
         │
         ▼
 tasks/runner.submit_task                          có worker → Redis → worker.py; không có → chạy nền tại chỗ
@@ -27,7 +27,7 @@ tasks/generation_job.run_slide_spec               cùng một job cho cả hai �
         ▼
 tasks/queue (Redis)                               trạng thái, tiến độ theo chặng, bản xem trước, kết quả
         ▲
-GET /api/status/{task_id}                         routes/tasks.py — giao diện hỏi tiến độ
+GET /api/status/{task_id}                         api/routes/tasks.py — giao diện hỏi tiến độ
 
 POST /api/revise-slide-spec   → tasks/revision_job → revision/revise_deck     sửa bài theo lời nhắn
 POST /api/lecture-script/*    → lecture_script/jobs                             kịch bản giảng (tính năng riêng)
@@ -50,7 +50,7 @@ POST /api/lecture-script/*    → lecture_script/jobs                           
 
 ## Nên đọc theo thứ tự này
 
-1. `../routes/generation.py`: điểm vào của yêu cầu tạo bài.
+1. `../api/routes/generation.py`: điểm vào của yêu cầu tạo bài.
 2. `tasks/runner.py` rồi `tasks/generation_job.py`: các bước của một bài, theo đúng thứ tự.
 3. `content/extractor.py` và `deck/outline_first.py`: lập dàn ý rồi viết.
 4. `deck/ground_and_lock.py` rồi `deck/finalize.py`: các lượt soát và chốt bài.

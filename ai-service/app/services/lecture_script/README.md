@@ -2,7 +2,7 @@
 
 Tính năng riêng, không đi qua quy trình tạo bài: giảng viên tải lên một bộ slide có sẵn (PPTX hoặc PDF), AI viết
 lời thoại cho từng slide, có thể viết lại theo lời nhắn, dịch làm phụ đề, xuất Excel cho đội quay video hoặc ghi
-thẳng vào phần ghi chú của file PPTX. Route ở `../../routes/lecture_script.py`; việc chạy nền ở `jobs.py`.
+thẳng vào phần ghi chú của file PPTX. Route ở `../../api/routes/lecture_script.py`; việc chạy nền ở `jobs.py`.
 
 ## Các file
 

@@ -24,14 +24,14 @@ def _load_env_file(path: Path) -> None:
         pass
 
 # Base directories
-BASE_DIR = Path(__file__).parent.parent
+BASE_DIR = Path(__file__).resolve().parents[2]   # thư mục ai-service
 UPLOAD_DIR = BASE_DIR / "uploads"
 OUTPUT_DIR = BASE_DIR / "outputs"
 IMAGE_DIR = OUTPUT_DIR / "images"
 
 # Load root/.env and app/.env (if present) before reading config values.
 _load_env_file(BASE_DIR / ".env")
-_load_env_file(Path(__file__).resolve().parent / ".env")
+_load_env_file(Path(__file__).resolve().parents[1] / ".env")   # app/.env
 
 # Tạo thư mục nếu chưa có
 UPLOAD_DIR.mkdir(exist_ok=True)

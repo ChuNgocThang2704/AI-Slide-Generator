@@ -51,7 +51,7 @@ from services.deck.generation_context import GenerationContext, GenerationMode, 
 from services.deck.writing_style import style_rule
 
 
-from config import (
+from core.config import (
     LLM_NUM_CTX,
     LLM_REPEAT_PENALTY,
     LLM_CHUNK_THRESHOLD,
