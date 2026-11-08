@@ -1,0 +1,685 @@
+# Giao diện Admin riêng — luồng hoạt động và nhật ký thay đổi
+
+> Tài liệu này lớn dần theo từng commit của nhánh `feat/admin-layout`.
+> Mỗi commit thêm một phần "Commit N" ở cuối file, nên đọc từ trên xuống là thấy được
+> thứ tự hệ thống được xây dựng. Phần 1 đến 11 mô tả bức tranh tổng thể và được viết ở commit 1.
+
+---
+
+## Mục lục
+
+1. [Mục tiêu](#1-mục-tiêu)
+2. [Hiện trạng trước khi sửa](#2-hiện-trạng-trước-khi-sửa)
+3. [Yêu cầu đã chốt](#3-yêu-cầu-đã-chốt)
+4. [Kiến trúc tổng thể](#4-kiến-trúc-tổng-thể)
+5. [Cấu trúc thư mục đích](#5-cấu-trúc-thư-mục-đích)
+6. [Bản đồ route](#6-bản-đồ-route)
+7. [Luồng đăng nhập](#7-luồng-đăng-nhập)
+8. [Luồng bảo vệ route](#8-luồng-bảo-vệ-route)
+9. [Cấu trúc JWT và cách đọc role](#9-cấu-trúc-jwt-và-cách-đọc-role)
+10. [Wireframe giao diện](#10-wireframe-giao-diện)
+11. [Bản đồ 15 commit](#11-bản-đồ-15-commit)
+12. [Nhật ký từng commit](#12-nhật-ký-từng-commit)
+
+---
+
+## 1. Mục tiêu
+
+Khi đăng nhập bằng tài khoản có quyền **ADMIN**, người dùng được đưa vào một giao diện quản trị
+riêng (layout, thanh điều hướng và tiêu đề riêng), tách khỏi giao diện đang dùng cho người dùng thường.
+
+Nguyên tắc xuyên suốt:
+
+- **ADMIN vẫn là một tài khoản bình thường.** Admin vào được mọi trang của USER (tạo slide, tài liệu,
+  kịch bản, bảng giá...). Điểm khác duy nhất là Admin vào thêm được khu vực `/admin`.
+- **Role lấy từ JWT**, không đọc từ `user.roles` trong store và không so sánh với một email cố định.
+- **Frontend chỉ lo trải nghiệm.** Mọi API quản trị ở backend vẫn phải giữ
+  `@PreAuthorize("hasRole('ADMIN')")`. Việc giải mã token ở trình duyệt không kiểm tra chữ ký.
+- **Không đổi hành vi của USER.** Người dùng thường không thấy bất kỳ dấu vết nào của khu vực admin.
+
+### Điều tài liệu này không làm
+
+| Không làm | Lý do |
+|---|---|
+| Sửa backend | Backend đã phát token có claim `scope` chứa role, và đã chặn API admin bằng `@PreAuthorize` |
+| Thay đổi quy tắc payment/subscription | Nằm ngoài phạm vi, chỉ di chuyển UI quản lý giá gói |
+| Thêm thư viện mới | Giải mã JWT chỉ cần `atob` và `TextDecoder` có sẵn trong trình duyệt |
+| Deploy | Chỉ hướng dẫn khi được yêu cầu |
+
+---
+
+## 2. Hiện trạng trước khi sửa
+
+### 2.1 Một trang admin duy nhất
+
+Toàn bộ khu vực quản trị nằm trong một component `AdminPage.jsx` (1064 dòng) và một file CSS
+`AdminPage.css` (235 dòng). Component này tự quản lý 4 "tab" bằng state `activeTab`:
+
+| Tab | `activeTab` | Nội dung |
+|---|---|---|
+| Doanh thu & Giao dịch | `revenue-stats` | KPI doanh thu VNĐ/USD, phân bổ gói, trạng thái giao dịch |
+| Hoạt động & AI Usage | `user-stats` | KPI người dùng mới, slide AI, biểu đồ xu hướng, top người dùng |
+| Quản lý thành viên | `users` | Danh sách, lọc, phân trang, thêm/sửa/xoá, đổi vai trò |
+| Giá gói cước | `packages` | Sửa giá VNĐ/USD của từng gói |
+
+### 2.2 Dùng chung layout với USER
+
+Route `/admin` hiện được bọc trong cùng `Layout sidebar` với các trang của USER:
+
+```jsx
+<Route path="/admin" element={
+  <PrivateRoute>
+    <Layout sidebar><AdminPage /></Layout>
+  </PrivateRoute>
+} />
+```
+
+Vì vậy thanh bên của admin chính là thanh bên của USER, kèm một mục "Quản trị Admin" thêm vào cuối.
+
+### 2.3 Kiểm tra quyền rải rác và không nhất quán
+
+Cùng một điều kiện "có phải admin không" được viết lại ở nhiều nơi, mỗi nơi một kiểu:
+
+| Vị trí | Cách kiểm tra |
+|---|---|
+| `AppSidebar.jsx` | `user.roles` có `name`/`code` là `ADMIN` hoặc `ROLE_ADMIN`, **hoặc** email là `admin@aislide.com` |
+| `Navbar.jsx` (3 chỗ) | Cùng điều kiện như trên, viết lặp 3 lần |
+| `AdminPage.jsx` | Cùng điều kiện, kèm `navigate('/dashboard')` nếu không đạt |
+
+Ba vấn đề của cách này:
+
+1. **Dữ liệu `user.roles` có thể lệch với token thật.** Store được `persist` vào localStorage,
+   nên role cũ vẫn còn nếu quyền đã bị đổi ở server.
+2. **Điều kiện email cứng `admin@aislide.com`** là lối tắt tạm, không nên tồn tại trong sản phẩm.
+3. **Lặp 5 lần** nên dễ sửa sót một chỗ.
+
+### 2.4 Dữ liệu giả và code chết
+
+- `getMockUsers()` trả 4 người dùng giả khi API lỗi. Quản trị viên có thể tưởng đó là dữ liệu thật.
+- Nhánh `configs` gọi `adminService.getAIConfigs()`, nhưng service này **không có** hàm đó và
+  không tab nào hiển thị cấu hình AI. Đây là code chết.
+
+### 2.5 Điều hướng sau đăng nhập
+
+Có ba chỗ gọi `login(...)` rồi `navigate('/dashboard')` cố định:
+
+| Vị trí | Tình huống |
+|---|---|
+| `AuthPage.jsx` | Đăng nhập bằng email và mật khẩu |
+| `AuthPage.jsx` | Đăng nhập Google qua tham số `code` trên chính trang auth |
+| `App.jsx` → `GoogleCallback` | Đăng nhập Google qua route `/auth/google/callback` |
+
+---
+
+## 3. Yêu cầu đã chốt
+
+| # | Yêu cầu | Quyết định |
+|---|---|---|
+| 1 | Admin đăng nhập xong vào đâu? | Vào `/admin` |
+| 2 | Tài khoản vừa USER vừa ADMIN | Mặc định vào giao diện Admin |
+| 3 | Admin có sang được giao diện người dùng không? | Có, qua nút "Chuyển sang giao diện người dùng" |
+| 4 | Admin gõ URL trang USER | Vẫn vào được, vì Admin cũng là tài khoản bình thường |
+| 5 | USER gõ URL `/admin/*` | Bị chặn và đưa về `/dashboard` |
+| 6 | Nguồn role | Giải mã từ JWT (`scope`), bỏ `user.roles` và email cứng |
+| 7 | Dữ liệu giả `getMockUsers()` | Bỏ. API lỗi thì báo lỗi thật |
+| 8 | Cấu hình AI (`configs`) | Bỏ vì không còn dùng |
+| 9 | Cách tổ chức trang admin | Tách `AdminPage` thành 4 trang, mỗi trang một route |
+| 10 | Số commit | 15 commit, mỗi commit build được |
+| 11 | Tài liệu | File này, lớn dần theo từng commit |
+
+### Điều khác nhau giữa "đăng nhập" và "đang xem"
+
+Redirect về `/admin` chỉ xảy ra **ngay sau khi đăng nhập**. Nếu Admin chủ động sang giao diện
+người dùng rồi tải lại trang, họ ở lại giao diện người dùng. Nếu không làm vậy, nút chuyển
+giao diện sẽ vô nghĩa vì mỗi lần refresh lại bị kéo về `/admin`.
+
+---
+
+## 4. Kiến trúc tổng thể
+
+```mermaid
+flowchart TD
+    subgraph Browser["Trình duyệt (front-end)"]
+        Auth["AuthPage / GoogleCallback"]
+        Store["useAuthStore<br/>token, refreshToken, user"]
+        JWT["utils/jwt.js<br/>decodeJwt"]
+        Roles["utils/roles.js<br/>getRolesFromToken, isAdmin"]
+        Guard["AdminRoute"]
+        UserLayout["Layout + AppSidebar<br/>(giao diện USER)"]
+        AdminLayout["AdminLayout<br/>(giao diện ADMIN)"]
+        Pages["Trang admin<br/>Revenue, Activity, Users, Packages"]
+    end
+    subgraph Backend["Backend"]
+        Gateway["api-gateway"]
+        UserSvc["user-service<br/>phát JWT, scope = ROLE_*"]
+        AdminAPI["API quản trị<br/>@PreAuthorize hasRole ADMIN"]
+    end
+
+    Auth -->|"login(email, password)"| Gateway --> UserSvc
+    UserSvc -->|"token có claim scope"| Auth
+    Auth -->|"login(user, token, refreshToken)"| Store
+    Store --> Roles
+    Roles --> JWT
+    Roles -->|"isAdmin(token)"| Auth
+    Roles -->|"isAdmin(token)"| Guard
+    Roles -->|"isAdmin(token)"| UserLayout
+    Guard --> AdminLayout --> Pages
+    Pages -->|"Bearer token"| Gateway --> AdminAPI
+```
+
+Hai tầng bảo vệ hoạt động độc lập:
+
+| Tầng | Vai trò | Có đáng tin không |
+|---|---|---|
+| Frontend (`AdminRoute`, `isAdmin`) | Ẩn/hiện giao diện, điều hướng | **Không**, người dùng có thể sửa code phía trình duyệt |
+| Backend (`@PreAuthorize`) | Từ chối request không có quyền | **Có**, đây là hàng rào thật |
+
+---
+
+## 5. Cấu trúc thư mục đích
+
+Sau khi hoàn tất 15 commit, phần `front-end/` thay đổi như sau (dấu `+` là file mới, `-` là file bị xoá,
+`~` là file được sửa):
+
+```text
+front-end/
+├─ package.json                                  ~ thêm tests/jwt.test.js, tests/roles.test.js
+├─ tests/
+│  ├─ jwt.test.js                                + kiểm thử decodeJwt, isTokenExpired
+│  └─ roles.test.js                              + kiểm thử getRolesFromToken, isAdmin
+└─ src/
+   ├─ App.jsx                                    ~ nhóm route /admin/*, GoogleCallback chuyển hướng theo role
+   ├─ utils/
+   │  ├─ jwt.js                                  + giải mã payload JWT
+   │  └─ roles.js                                + đọc role từ scope, isAdmin
+   ├─ components/layout/
+   │  ├─ AdminRoute.jsx                          + chặn người không phải ADMIN
+   │  ├─ AdminLayout.jsx                         + khung giao diện admin
+   │  ├─ AdminLayout.css                         + style cho khung admin
+   │  ├─ AppSidebar.jsx                          ~ isAdmin(token), nhãn "Vào trang quản trị"
+   │  └─ Navbar.jsx                              ~ isAdmin(token) ở 3 chỗ
+   ├─ pages/
+   │  ├─ AuthPage/AuthPage.jsx                   ~ ADMIN → /admin sau đăng nhập
+   │  ├─ AdminPage/                              - xoá toàn bộ (AdminPage.jsx, AdminPage.css)
+   │  └─ admin/
+   │     ├─ adminShared.js                       + hằng số và hàm tiện ích dùng chung
+   │     ├─ GrowthBadge.jsx                      + huy hiệu tăng trưởng
+   │     ├─ useDateRange.js                      + state khoảng ngày và preset
+   │     ├─ DateFilterBar.jsx                    + thanh lọc ngày
+   │     ├─ AdminRevenuePage.jsx                 + trang Doanh thu & Giao dịch
+   │     ├─ AdminActivityPage.jsx                + trang Hoạt động & AI Usage
+   │     ├─ AdminUsersPage.jsx                   + trang Quản lý thành viên
+   │     ├─ AdminPackagesPage.jsx                + trang Giá gói cước
+   │     └─ Admin.css                            + CSS dùng chung của các trang admin
+   └─ services/adminService.js                   (không đổi)
+```
+
+Backend không có thay đổi nào.
+
+---
+
+## 6. Bản đồ route
+
+| URL | Bảo vệ bởi | Layout | Trang |
+|---|---|---|---|
+| `/admin` | `AdminRoute` | `AdminLayout` | Chuyển hướng sang `/admin/revenue` |
+| `/admin/revenue` | `AdminRoute` | `AdminLayout` | Doanh thu & Giao dịch |
+| `/admin/activity` | `AdminRoute` | `AdminLayout` | Hoạt động & AI Usage |
+| `/admin/users` | `AdminRoute` | `AdminLayout` | Quản lý thành viên |
+| `/admin/packages` | `AdminRoute` | `AdminLayout` | Giá gói cước |
+| `/dashboard`, `/generate`, `/documents`... | `PrivateRoute` | `Layout sidebar` | Không đổi |
+
+`AdminRoute` được đặt ở **route cha** của nhóm `/admin`, nên bốn trang con không phải tự kiểm tra quyền.
+
+```mermaid
+flowchart LR
+    A["/admin/*"] --> B{"AdminRoute"}
+    B -->|"chưa đăng nhập"| L["/login"]
+    B -->|"không phải ADMIN"| D["/dashboard + toast lỗi"]
+    B -->|"ADMIN"| C["AdminLayout"]
+    C --> R["/admin/revenue"]
+    C --> T["/admin/activity"]
+    C --> U["/admin/users"]
+    C --> P["/admin/packages"]
+```
+
+---
+
+## 7. Luồng đăng nhập
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Người dùng
+    participant F as AuthPage (FE)
+    participant S as useAuthStore
+    participant R as utils/roles.js
+    participant B as user-service
+
+    U->>F: Nhập email, mật khẩu
+    F->>B: POST /auth/login
+    B-->>F: { user, token, refreshToken }
+    F->>S: login(user, token, refreshToken)
+    F->>R: isAdmin(token)
+    R-->>F: true / false
+    alt Là ADMIN
+        F->>U: navigate('/admin')
+    else Là USER
+        F->>U: navigate('/dashboard')
+    end
+```
+
+Đường đi của Google giống hệt, chỉ khác bước 2 (đổi `code` lấy token). Hàm chọn đích đến
+được viết một lần và dùng cho cả ba điểm đăng nhập ở mục 2.5.
+
+---
+
+## 8. Luồng bảo vệ route
+
+```mermaid
+flowchart TD
+    S(["Người dùng mở /admin/users"]) --> A{"isAuthenticated?"}
+    A -- "không" --> L["Navigate /login"]
+    A -- "có" --> B{"isAdmin(token)?"}
+    B -- "không" --> T["Toast: không có quyền"] --> D["Navigate /dashboard"]
+    B -- "có" --> OK["Render AdminLayout → AdminUsersPage"]
+    OK --> API["Gọi API với Bearer token"]
+    API --> C{"Backend: hasRole ADMIN?"}
+    C -- "không" --> E["403, hiện toast lỗi"]
+    C -- "có" --> DATA["Trả dữ liệu"]
+```
+
+Điểm quan trọng: dù `AdminRoute` cho qua, backend vẫn kiểm tra lại. Nếu quyền của người dùng bị
+thu hồi nhưng token cũ chưa hết hạn, FE vẫn cho vào giao diện, còn API sẽ trả lỗi quyền (xem mục 9.4).
+
+---
+
+## 9. Cấu trúc JWT và cách đọc role
+
+### 9.1 Backend phát token thế nào
+
+Trong `AuthenticationService`, hàm `buildScope(user)` ghép role của user thành một chuỗi cách nhau
+bằng dấu cách, mỗi role được thêm tiền tố `ROLE_`. Chuỗi này được đặt vào claim `scope`:
+
+```java
+private String buildScope(UserEntity user) {
+    StringJoiner stringJoiner = new StringJoiner(" ");
+    if (!CollectionUtils.isEmpty(user.getRoles())) {
+        user.getRoles().forEach(role -> stringJoiner.add("ROLE_" + role.getName()));
+    }
+    return stringJoiner.toString();
+}
+```
+
+Tên role trong cơ sở dữ liệu **không có** tiền tố (`ADMIN`, `USER_FREE`, `USER_PRO`, `USER_ULTRA`).
+Tiền tố `ROLE_` được thêm khi tạo token, đúng quy ước của Spring Security để `hasRole('ADMIN')`
+khớp với authority `ROLE_ADMIN`.
+
+### 9.2 Payload mẫu
+
+```json
+{
+  "sub": "b3f1c7e2-0000-0000-0000-000000000001",
+  "iat": 1780000000,
+  "exp": 1780003600,
+  "jti": "7a1f...",
+  "email": "admin@example.com",
+  "token_type": "access",
+  "scope": "ROLE_ADMIN ROLE_USER_FREE"
+}
+```
+
+Các claim FE quan tâm:
+
+| Claim | Ý nghĩa | Dùng để |
+|---|---|---|
+| `scope` | Danh sách `ROLE_*` cách nhau bằng dấu cách | Xác định role |
+| `exp` | Thời điểm hết hạn (giây) | Hàm `isTokenExpired` (tuỳ chọn, xem 9.4) |
+| `token_type` | `access` hoặc `refresh` | Không dùng ở FE |
+
+### 9.3 Từ `scope` sang danh sách role
+
+| `scope` | `getRolesFromToken` | `isAdmin` |
+|---|---|---|
+| `ROLE_ADMIN ROLE_USER_FREE` | `['ADMIN', 'USER_FREE']` | `true` |
+| `ROLE_USER_PRO` | `['USER_PRO']` | `false` |
+| `ROLE_ADMIN` | `['ADMIN']` | `true` |
+| rỗng hoặc thiếu | `[]` | `false` |
+| token không hợp lệ | `[]` | `false` |
+
+### 9.4 Quyết định về token hết hạn
+
+`isAdmin` **không** từ chối token đã hết hạn. Lý do:
+
+- Khi tải lại trang, access token đã lưu trong localStorage có thể đã hết hạn trong khi refresh token
+  vẫn còn hiệu lực. Axios sẽ tự làm mới token ở request đầu tiên.
+- Nếu `isAdmin` trả `false` cho token hết hạn, Admin sẽ bị đẩy ra khỏi `/admin` chỉ vì tải lại trang.
+- Việc từ chối token hết hạn thuộc về backend, nơi kiểm tra chữ ký và `exp` thật sự.
+
+Hàm `isTokenExpired` vẫn được cung cấp cho những nơi cần dùng.
+
+### 9.5 Điều FE không làm được
+
+Giải mã không phải xác minh. Bất kỳ ai cũng có thể tự dựng một chuỗi có dạng JWT với
+`scope = ROLE_ADMIN` và nhét vào localStorage để thấy giao diện admin. Họ sẽ chỉ thấy khung
+giao diện rỗng, vì mọi API quản trị đều trả 401 hoặc 403 từ backend.
+
+---
+
+## 10. Wireframe giao diện
+
+### 10.1 Giao diện USER (giữ nguyên)
+
+```text
+┌──────────────┬─────────────────────────────────────────────┐
+│ ✦ LecGen  «  │                                             │
+│              │                                             │
+│ ⌂ Trang chủ │              Nội dung trang                 │
+│              │        (dashboard, tạo slide, ...)          │
+│ TẠO          │                                             │
+│  ✦ Tạo slide │                                             │
+│  ▶ Kịch bản  │                                             │
+│ THƯ VIỆN     │                                             │
+│  ▤ Tài liệu  │                                             │
+│  ▦ Mẫu slide │                                             │
+│ KHÔNG GIAN   │                                             │
+│  $ Bảng giá  │                                             │
+│  ⚙ Tài khoản │                                             │
+│  ⛨ Vào trang │   ← chỉ hiện với ADMIN                      │
+│    quản trị  │                                             │
+│──────────────│                                             │
+│ ☼ ◐ EN/VI    │                                             │
+│ ◉ Tên · Free │                                             │
+└──────────────┴─────────────────────────────────────────────┘
+```
+
+### 10.2 Giao diện ADMIN (mới)
+
+```text
+┌──────────────┬─────────────────────────────────────────────┐
+│ ⛨ LecGen     │  Quản trị hệ thống                  ☼ ◐ ◉  │
+│   Admin   «  │─────────────────────────────────────────────│
+│              │                                             │
+│ THỐNG KÊ     │   ┌ KPI ┐ ┌ KPI ┐ ┌ KPI ┐                   │
+│  $ Doanh thu │   │     │ │     │ │     │                   │
+│  ⚡ Hoạt động │   └─────┘ └─────┘ └─────┘                   │
+│ QUẢN LÝ      │                                             │
+│  👥 Thành viên│   ┌──────────────────────────────┐          │
+│  ▭ Giá gói   │   │      Biểu đồ / Bảng          │          │
+│              │   └──────────────────────────────┘          │
+│──────────────│                                             │
+│ ⇄ Chuyển sang│                                             │
+│   giao diện  │                                             │
+│   người dùng │                                             │
+│ ◉ Tên · Đăng │                                             │
+│   xuất       │                                             │
+└──────────────┴─────────────────────────────────────────────┘
+```
+
+### 10.3 Hai giao diện, một tài khoản
+
+```mermaid
+stateDiagram-v2
+    [*] --> DangNhap
+    DangNhap --> GiaoDienAdmin: ADMIN đăng nhập
+    DangNhap --> GiaoDienUser: USER đăng nhập
+    GiaoDienAdmin --> GiaoDienUser: Nút chuyển sang giao diện người dùng
+    GiaoDienUser --> GiaoDienAdmin: Nút vào trang quản trị (chỉ ADMIN)
+    GiaoDienUser --> GiaoDienUser: Tải lại trang (giữ nguyên)
+    GiaoDienAdmin --> GiaoDienAdmin: Tải lại trang (giữ nguyên)
+    GiaoDienAdmin --> [*]: Đăng xuất
+    GiaoDienUser --> [*]: Đăng xuất
+```
+
+---
+
+## 11. Bản đồ 15 commit
+
+| # | Commit | Mục đích | Trạng thái build |
+|---|---|---|---|
+| 1 | `feat(front-end): add JWT decode helper` | Giải mã payload JWT, kiểm tra `exp` | Build được |
+| 2 | `feat(front-end): add role helpers from JWT scope` | Đọc role từ `scope`, `isAdmin` | Build được |
+| 3 | `feat(front-end): add AdminRoute guard` | Chặn người không phải ADMIN | Build được |
+| 4 | `feat(front-end): add AdminLayout shell` | Khung giao diện admin | Build được |
+| 5 | `style(front-end): add AdminLayout styles` | CSS cho khung admin | Build được |
+| 6 | `refactor(front-end): extract shared admin utilities` | Hằng số, hàm tiện ích dùng chung | Build được |
+| 7 | `refactor(front-end): extract date range filter` | Hook và thanh lọc ngày | Build được |
+| 8 | `refactor(front-end): add AdminRevenuePage` | Tách trang Doanh thu | Build được |
+| 9 | `refactor(front-end): add AdminActivityPage` | Tách trang Hoạt động | Build được |
+| 10 | `refactor(front-end): add AdminUsersPage` | Tách trang Thành viên, bỏ dữ liệu giả | Build được |
+| 11 | `refactor(front-end): add AdminPackagesPage` | Tách trang Giá gói, bỏ cấu hình AI | Build được |
+| 12 | `feat(front-end): route admin pages under /admin` | Nhóm route mới, xoá `AdminPage` cũ | Build được |
+| 13 | `refactor(front-end): use JWT roles in sidebar and navbar` | Bỏ kiểm tra role cũ | Build được |
+| 14 | `feat(front-end): add admin and user view switch buttons` | Nút chuyển giao diện hai chiều | Build được |
+| 15 | `feat(front-end): redirect admins to /admin after login` | Điều hướng sau đăng nhập | Build được |
+
+Các commit 1 đến 11 chỉ **thêm** file. `AdminPage` cũ vẫn chạy cho đến commit 12, nên ở bất kỳ
+commit nào ứng dụng cũng hoạt động như trước.
+
+```mermaid
+flowchart LR
+    c1["1 jwt.js"] --> c2["2 roles.js"]
+    c2 --> c3["3 AdminRoute"]
+    c3 --> c4["4 AdminLayout"]
+    c4 --> c5["5 AdminLayout.css"]
+    c5 --> c6["6 adminShared"]
+    c6 --> c7["7 date range"]
+    c7 --> c8["8 Revenue"]
+    c8 --> c9["9 Activity"]
+    c9 --> c10["10 Users"]
+    c10 --> c11["11 Packages"]
+    c11 --> c12["12 route /admin"]
+    c12 --> c13["13 JWT sidebar"]
+    c13 --> c14["14 nút chuyển"]
+    c14 --> c15["15 login redirect"]
+```
+
+---
+
+## 12. Nhật ký từng commit
+
+Mỗi phần dưới đây có cùng cấu trúc: **Mục đích**, **File thay đổi**, **Cách hoạt động**,
+**Mã nguồn chính**, **Kiểm tra**, và **Ghi chú**.
+
+---
+
+### Commit 1 — `feat(front-end): add JWT decode helper`
+
+#### Mục đích
+
+Tạo nền móng để đọc role từ token: một hàm giải mã payload của JWT và một hàm kiểm tra token đã
+hết hạn hay chưa. Commit này chưa thay đổi hành vi nào của ứng dụng, vì chưa có nơi nào gọi hàm mới.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/utils/jwt.js` | Thêm | `decodeJwt`, `isTokenExpired` |
+| `front-end/tests/jwt.test.js` | Thêm | 5 test cho hai hàm trên |
+| `front-end/package.json` | Sửa | Thêm `tests/jwt.test.js` vào script `test:layouts` |
+| `docs/admin-ui-flow.md` | Thêm | Chính tài liệu này (phần 1 đến 11 và mục này) |
+
+#### Một JWT gồm những gì
+
+Một JWT là ba đoạn base64url nối với nhau bằng dấu chấm:
+
+```text
+eyJhbGciOiJIUzUxMiJ9 . eyJzdWIiOiJ1MSIsInNjb3BlIjoiUk9MRV9BRE1JTiJ9 . kQ7x...
+└──── header ──────┘   └────────────── payload ─────────────────┘   └ signature ┘
+```
+
+| Đoạn | Chứa gì | FE dùng không |
+|---|---|---|
+| Header | Thuật toán ký (`alg`), loại token (`typ`) | Không |
+| Payload | Các claim: `sub`, `exp`, `email`, `scope`... | **Có**, đây là phần cần đọc |
+| Signature | Chữ ký của server | Không, FE không có khóa nên không thể kiểm tra |
+
+#### Cách `decodeJwt` hoạt động
+
+```mermaid
+flowchart TD
+    A["decodeJwt(token)"] --> B{"token là chuỗi?"}
+    B -- "không" --> N["return null"]
+    B -- "có" --> C{"tách theo dấu chấm<br/>đủ 3 đoạn?"}
+    C -- "không" --> N
+    C -- "có" --> D["lấy đoạn thứ hai (payload)"]
+    D --> E["đổi base64url sang base64<br/>(- thành +, _ thành /)"]
+    E --> F["thêm ký tự = cho đủ bội số của 4"]
+    F --> G["atob → mảng byte"]
+    G --> H["TextDecoder UTF-8 → chuỗi"]
+    H --> I["JSON.parse"]
+    I --> J{"có lỗi?"}
+    J -- "có" --> N
+    J -- "không" --> R["return payload"]
+```
+
+Ba chi tiết dễ sai:
+
+1. **base64url khác base64.** JWT dùng `-` và `_` thay cho `+` và `/`, và bỏ ký tự đệm `=`.
+   `atob` chỉ hiểu base64 chuẩn, nên phải đổi ký tự và đệm lại trước khi gọi.
+2. **Tiếng Việt.** `atob` trả về chuỗi mà mỗi ký tự là một byte (Latin-1). Nếu `JSON.parse` thẳng chuỗi này,
+   tên có dấu như `Chu Ngọc Thắng` sẽ bị hỏng. Vì vậy mã chuyển sang mảng byte rồi giải mã UTF-8 bằng `TextDecoder`.
+3. **Không bao giờ ném lỗi.** Token lưu trong localStorage có thể bị cắt, bị sửa hoặc rỗng.
+   Mọi lỗi đều quy về `null` để nơi gọi xử lý đơn giản.
+
+#### Mã nguồn
+
+`front-end/src/utils/jwt.js`
+
+```js
+// Decode the payload of a JWT without verifying its signature.
+// Only for steering the UI: the backend verifies every token it receives,
+// so nothing here is a security boundary.
+
+const base64UrlToBytes = (value) => {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+  return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+};
+
+export function decodeJwt(token) {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[1])));
+  } catch {
+    return null;
+  }
+}
+
+// A token without a numeric `exp` claim is treated as not expired: the backend decides.
+export function isTokenExpired(token, now = Date.now()) {
+  const exp = decodeJwt(token)?.exp;
+  return typeof exp === 'number' ? exp * 1000 <= now : false;
+}
+```
+
+#### Bảng đầu vào và đầu ra
+
+| Đầu vào | `decodeJwt` | Lý do |
+|---|---|---|
+| Token hợp lệ | Object payload | Trường hợp bình thường |
+| `null`, `undefined`, `''` | `null` | Không phải chuỗi hoặc rỗng |
+| `'not-a-token'` | `null` | Không đủ 3 đoạn |
+| `'a.b'` | `null` | Chỉ có 2 đoạn |
+| `'a.%%%.c'` | `null` | Đoạn giữa không phải base64 |
+| Đoạn giữa là base64 của chuỗi không phải JSON | `null` | `JSON.parse` lỗi |
+
+| Đầu vào | `isTokenExpired` | Lý do |
+|---|---|---|
+| `exp` nhỏ hơn hoặc bằng thời gian hiện tại | `true` | Đã hết hạn |
+| `exp` lớn hơn thời gian hiện tại | `false` | Còn hạn |
+| Không có `exp` | `false` | Để backend quyết định |
+| Token không giải mã được | `false` | Không đủ thông tin để kết luận là hết hạn |
+
+Lưu ý `exp` tính bằng **giây** còn `Date.now()` tính bằng **mili giây**, nên mã nhân `exp * 1000`.
+
+#### Mã kiểm thử
+
+`front-end/tests/jwt.test.js`
+
+```js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { decodeJwt, isTokenExpired } from '../src/utils/jwt.js';
+
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const makeToken = (payload) => `${encode({ alg: 'HS512', typ: 'JWT' })}.${encode(payload)}.signature`;
+
+test('decodeJwt reads the payload of a well formed token', () => {
+  const token = makeToken({ sub: 'u1', email: 'a@b.c', scope: 'ROLE_ADMIN' });
+  assert.deepEqual(decodeJwt(token), { sub: 'u1', email: 'a@b.c', scope: 'ROLE_ADMIN' });
+});
+
+test('decodeJwt keeps non-ASCII characters intact', () => {
+  assert.equal(decodeJwt(makeToken({ name: 'Chu Ngọc Thắng' })).name, 'Chu Ngọc Thắng');
+});
+
+test('decodeJwt returns null for anything that is not a JWT', () => {
+  assert.equal(decodeJwt(null), null);
+  assert.equal(decodeJwt(undefined), null);
+  assert.equal(decodeJwt(''), null);
+  assert.equal(decodeJwt('not-a-token'), null);
+  assert.equal(decodeJwt('a.b'), null);
+  assert.equal(decodeJwt('a.%%%.c'), null);
+  assert.equal(decodeJwt(`a.${Buffer.from('not json').toString('base64url')}.c`), null);
+});
+
+test('isTokenExpired compares exp (seconds) with the clock', () => {
+  const now = Date.UTC(2026, 0, 1);
+  assert.equal(isTokenExpired(makeToken({ exp: now / 1000 - 1 }), now), true);
+  assert.equal(isTokenExpired(makeToken({ exp: now / 1000 + 60 }), now), false);
+});
+
+test('isTokenExpired leaves the decision to the backend when exp is missing', () => {
+  assert.equal(isTokenExpired(makeToken({ sub: 'u1' })), false);
+  assert.equal(isTokenExpired('garbage'), false);
+});
+```
+
+Bộ kiểm thử dùng `Buffer.from(...).toString('base64url')` của Node để dựng token giả, nên không cần
+khóa bí mật hay server. Chữ ký trong test chỉ là chuỗi `signature` vì `decodeJwt` không kiểm tra nó.
+
+#### Cách chạy kiểm thử
+
+```bash
+cd front-end
+node --test tests/jwt.test.js
+```
+
+Kết quả mong đợi: 5 test đạt, 0 lỗi.
+
+#### Kiểm tra thủ công trong trình duyệt
+
+Mở Console của DevTools trên ứng dụng đang chạy và dán đoạn sau (không cần đăng nhập):
+
+```js
+const payload = { sub: 'u1', scope: 'ROLE_ADMIN ROLE_USER_FREE', name: 'Chu Ngọc Thắng' };
+const bytes = new TextEncoder().encode(JSON.stringify(payload));
+const b64 = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+console.log(`header.${b64}.sig`);
+```
+
+Sau đó dùng chuỗi in ra để thử `decodeJwt` khi các commit sau đã nối hàm này vào giao diện.
+
+#### Câu hỏi thường gặp
+
+**Vì sao không dùng thư viện `jwt-decode`?**
+Hàm cần thiết chỉ khoảng 15 dòng và dùng API có sẵn của trình duyệt. Thêm thư viện làm tăng kích thước
+bundle và phải theo dõi cập nhật bảo mật, trong khi lợi ích gần như bằng không.
+
+**Vì sao import có đuôi `.js` trong test?**
+Test chạy bằng `node --test`, không qua Vite. Node ES module yêu cầu đường dẫn đầy đủ, nên các file
+trong `tests/` import `../src/utils/jwt.js` thay vì `../src/utils/jwt`.
+
+**`decodeJwt` có an toàn để dùng quyết định bảo mật không?**
+Không. Nó chỉ đọc nội dung, không xác minh chữ ký. Xem mục 9.5.
+
+#### Ghi chú cho người review
+
+- Commit này không đụng đến bất kỳ file giao diện nào.
+- Nếu lint báo `no-unused-vars` cho `isTokenExpired`, hãy bỏ qua: hàm được xuất ra (`export`) để dùng sau.
+- File `package.json` chỉ sửa đúng một dòng: thêm `tests/jwt.test.js` vào đầu danh sách test.
+
