@@ -33,32 +33,18 @@ class ChunkingMixin:
         target_slides: int,
         content_plan,
     ) -> Dict[str, Any]:
-        """Làm bài từ kế hoạch nội dung của tài liệu dài (lập dàn ý trước); lỗi thì quay về luồng cũ."""
-        from services.deck.outline_first import OutlineReady, generate_outline_first_deck
-
-        try:
-            planned = await generate_outline_first_deck(
-                self,
-                source_text=merged_summary["content"],
-                user_instruction=str(getattr(self, "_user_instruction", "") or ""),
-                target_slides=target_slides,
-                presentation_mode=str(getattr(self, "_presentation_mode", "presentation") or "presentation"),
-                language=str(getattr(self, "_slide_lang_hint", "auto") or "auto"),
-                content_plan=content_plan.to_dict(),
-            )
-            planned["_content_plan"] = content_plan.to_dict()
-            print("[content_plan] hierarchical outline authored and locked")
-            return planned
-        except OutlineReady:
-            # The user asked to review the outline first: not a failure, so no fallback deck.
-            raise
-        except Exception as error:
-            print(f"[content_plan] planner failed; using legacy long-document pipeline: {error}")
-            legacy = await self._expand_group_generate_refine_pipeline(merged_summary, target_slides)
-            legacy = await self._force_slide_count_exact(legacy, target_slides)
-            legacy["_content_plan"] = content_plan.to_dict()
-            legacy["_content_plan_fallback"] = True
-            return legacy
+        """Làm bài từ kế hoạch nội dung của tài liệu dài: lập dàn ý trước rồi viết (lỗi thì Gemini viết lại một lần)."""
+        planned = await self._write_outline_first(
+            source_text=merged_summary["content"],
+            user_instruction=str(getattr(self, "_user_instruction", "") or ""),
+            target_slides=target_slides,
+            presentation_mode=str(getattr(self, "_presentation_mode", "presentation") or "presentation"),
+            language=str(getattr(self, "_slide_lang_hint", "auto") or "auto"),
+            content_plan=content_plan.to_dict(),
+        )
+        planned["_content_plan"] = content_plan.to_dict()
+        print("[content_plan] hierarchical outline authored and locked")
+        return planned
 
     def _estimate_summary_bullets(self, content: str, fast_mode: bool = False) -> int:
         """Ước lượng số lượng gạch đầu dòng (bullet points) tóm tắt cho bước map (map step)."""
@@ -365,7 +351,7 @@ class ChunkingMixin:
     ) -> Dict[str, Any]:
         """
         Chiến lược phân mảnh (Chunking strategy): chia nội dung theo Heading; tóm tắt đồng thời (summary map) theo cấu hình LLM_CHUNK_PARALLEL;
-        gộp lại (merge) rồi đưa vào cùng một luồng xử lý `_expand_group_generate_refine_pipeline` như đối với nội dung ngắn.
+        gộp lại (merge) rồi lập dàn ý và viết bài như với nội dung ngắn (`_generate_from_content_plan`).
         """
         chunks = self._split_by_headings(raw_content)
 

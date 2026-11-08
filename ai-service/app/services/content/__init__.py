@@ -8,7 +8,7 @@ Các module nội bộ (import trực tiếp nếu cần):
   - input_processing  InputProcessingMixin
   - llm_client        LLMClientMixin
   - slide_normalizer  SlideNormalizerMixin
-  - slide_pipeline    SlidePipelineMixin
+  - slide_edits       SlideEditsMixin
   - image_extraction  ImageExtractionMixin
   - prompts           Toàn bộ các chuỗi prompt và JSON schema
   - json_utils        parse_json_response, try_fix_json

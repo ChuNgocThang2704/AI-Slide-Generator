@@ -523,22 +523,6 @@ class LectureQualityTests(unittest.TestCase):
         self.assertEqual(result["slides"][0]["layout"], "intro")
         self.assertEqual(result["slides"][1]["layout"], "thankyou")
 
-    def test_unified_review_requires_cover_and_closing_inside_slide_count(self):
-        extractor = ContentExtractor()
-        messages = extractor._build_unified_post_process_messages(
-            {
-                "title": "Python",
-                "slides": [
-                    {"title": "Variables", "bullets": ["Variables hold values."]},
-                    {"title": "Review", "bullets": ["Review the lesson."]},
-                ],
-            }
-        )
-        contract = messages[0]["content"]
-        self.assertIn("layout='intro'", contract)
-        self.assertIn("layout='thankyou'", contract)
-        self.assertIn("exact slide count", contract)
-
     def test_pipeline_guarantees_cover_and_closing_without_extra_slides(self):
         extractor = ContentExtractor()
         extractor._slide_lang_hint = "en"

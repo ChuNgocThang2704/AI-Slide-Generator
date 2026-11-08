@@ -93,9 +93,6 @@ LLM_SUBCHUNK_TIMEOUT_SEC = float(os.getenv("LLM_SUBCHUNK_TIMEOUT_SEC", "120"))
 # Số chunk “map/summary” gọi LLM song song (khớp `--max-num-seqs` trên vLLM; Ollama thường 1). 1 = tuần tự.
 LLM_CHUNK_PARALLEL = max(1, int(os.getenv("LLM_CHUNK_PARALLEL", "2")))
 # Bounds on the fallback pipeline's last repair passes, which keep its run time steady.
-LLM_FINAL_QUALITY_GATE_MAX_FIXES = int(os.getenv("LLM_FINAL_QUALITY_GATE_MAX_FIXES", "12"))
-LLM_FINAL_DENSITY_MIN_BULLETS = int(os.getenv("LLM_FINAL_DENSITY_MIN_BULLETS", "3"))
-LLM_FINAL_DENSITY_MAX_REWRITES = int(os.getenv("LLM_FINAL_DENSITY_MAX_REWRITES", "10"))
 
 # Image generation (FLUX) — máy/host KHÁC với API tạo slide (FastAPI /generate).
 # Chỉ set khi đã có service sinh ảnh (vd. scripts/flux_api_server.py trên GPU).

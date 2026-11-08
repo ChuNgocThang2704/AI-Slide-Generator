@@ -6,7 +6,7 @@ composing specialised mixins:
   - InputProcessingMixin → services.content.input_processing
   - LLMClientMixin       → services.llm.client
   - SlideNormalizerMixin → services.content.slide_normalizer
-  - SlidePipelineMixin   → services.content.slide_pipeline
+  - SlideEditsMixin      → services.content.slide_edits
   - ImageExtractionMixin → services.content.image_extraction
 """
 import asyncio
@@ -30,7 +30,7 @@ from services.llm.json_utils import (
 from services.content.input_processing import InputProcessingMixin
 from services.llm.client import LLMClientMixin, _primary_host_completion, primary_host_ready
 from services.content.slide_normalizer import SlideNormalizerMixin
-from services.content.slide_pipeline import SlidePipelineMixin
+from services.content.slide_edits import SlideEditsMixin
 from services.deck.lecture_mode import (
     build_source_page_index,
     enrich_lecture_deck,
@@ -127,7 +127,7 @@ class ContentExtractor(
     InputProcessingMixin,
     LLMClientMixin,
     SlideNormalizerMixin,
-    SlidePipelineMixin,
+    SlideEditsMixin,
     ImageExtractionMixin,
 ):
     """Sử dụng LLM để trích xuất và cấu trúc hóa nội dung thành slides"""
@@ -159,21 +159,6 @@ class ContentExtractor(
     def _set_generation_context(self, context: GenerationContext) -> None:
         """Lưu thông tin của yêu cầu hiện tại và đồng bộ sang các thuộc tính cũ của extractor."""
         bind_legacy_extractor_state(self, context)
-
-    async def _ensure_auto_min_slide_count(
-        self,
-        structured_content: Dict[str, Any],
-        *,
-        target_slides_override: Optional[int],
-        force_exact_slide_count: bool,
-    ) -> Dict[str, Any]:
-        """Khi người dùng không chỉ định số slide mà bài ít hơn mức tối thiểu (AUTO_MIN_SLIDES) thì ép lên mức tối thiểu."""
-        if force_exact_slide_count or target_slides_override:
-            return structured_content
-        slides = structured_content.get("slides") if isinstance(structured_content, dict) else None
-        if not isinstance(slides, list) or len(slides) >= AUTO_MIN_SLIDES:
-            return structured_content
-        return await self._force_slide_count_exact(structured_content, AUTO_MIN_SLIDES)
 
     async def _progress_track_bump(self) -> None:
         """Tăng tiến độ (done/total) sau mỗi lần gọi LLM thành công + parse JSON OK."""
@@ -588,9 +573,10 @@ class ContentExtractor(
           4. Nguồn chỉ là một câu lệnh ngắn thì AI viết ra nội dung chi tiết trước; nguồn là tài liệu thì giữ nguyên,
              tài liệu quá dài được thu hẹp theo phạm vi người dùng nhờ.
           5. Tài liệu dài hơn LLM_CHUNK_THRESHOLD: chia phần, tóm tắt, lập kế hoạch nội dung (chunking.py).
-          6. AI lập dàn ý rồi viết bài (deck/outline_first.py). Dàn ý lỗi mới chuyển sang luồng dự phòng cũ.
+          6. AI lập dàn ý rồi viết bài (deck/outline_first.py). Lỗi thì Gemini viết lại một lần
+             (`_write_outline_first`); vẫn lỗi thì task báo lỗi để người dùng tạo lại.
           7. Chọn tiêu đề cho cả bài.
-        Không có nhà cung cấp AI nào thì bài được dựng bằng quy tắc đơn giản (`_fallback_structure`).
+        Không có mô hình AI nào được cấu hình thì báo lỗi ngay.
 
         progress_cb(done, total): báo tiến độ, worker đổi thành khoảng 30–70% của cả công việc.
 
@@ -737,7 +723,7 @@ class ContentExtractor(
             except Exception as e:
                 print(f"Failed to pre-generate content from prompt: {e}. Proceeding with raw prompt.")
 
-        # Từ đây trở đi (dàn ý, luồng dự phòng, chốt bài) đều cần chế độ đã quyết.
+        # Từ đây trở đi (dàn ý, viết bài, chốt bài) đều cần chế độ đã quyết.
         await settle_mode()
         context = self._generation_context
 
@@ -748,23 +734,10 @@ class ContentExtractor(
         )
         if self._slide_lang_hint in ("vi", "en"):
             print(f"Slide language hint: {self._slide_lang_hint} (match source)")
-        # Use deterministic fallback only when no AI provider is available.
-        # Gemini-only deployments still run the complete generation pipeline;
-        # _llm_completion_plain_text() routes every pass to Gemini.
         if not self.llm_available:
-            structured = self._normalize_structured_content(self._fallback_structure(raw_content))
-            outline_locked = bool(structured.get("_outline_locked"))
-            if not outline_locked and force_exact_slide_count and target_slides_override:
-                structured = await self._force_slide_count_exact(structured, target_slides_override)
-            if not outline_locked:
-                structured = await self._ensure_auto_min_slide_count(
-                    structured,
-                    target_slides_override=target_slides_override,
-                    force_exact_slide_count=force_exact_slide_count,
-                )
-            if progress_cb:
-                await progress_cb(1, 1)
-            return self._finalize_presentation_mode(structured)
+            raise RuntimeError(
+                "Chưa cấu hình mô hình AI: đặt LLM_PRIMARY_BASE_URL (máy tự host) hoặc GEMINI_API_KEY."
+            )
 
         if progress_cb:
             self._progress_track_begin(progress_cb)
@@ -781,18 +754,6 @@ class ContentExtractor(
                     should_stop=should_stop,
                     target_slides_override=target_slides_override,
                 )
-                # A long document is planned outline-first as well; the legacy normalizer
-                # would drop the lock and the requirement list and send the deck down the
-                # legacy finalizer, so only the legacy fallback deck goes through it.
-                if not structured.get("_outline_locked"):
-                    structured = self._normalize_structured_content(structured)
-                    if force_exact_slide_count and target_slides_override:
-                        structured = await self._force_slide_count_exact(structured, target_slides_override)
-                    structured = await self._ensure_auto_min_slide_count(
-                        structured,
-                        target_slides_override=target_slides_override,
-                        force_exact_slide_count=force_exact_slide_count,
-                    )
                 structured["title"] = self._resolve_deck_title(
                     candidate=structured.get("title"),
                     raw_content=raw_content,
@@ -811,41 +772,19 @@ class ContentExtractor(
             target_slides = int(target_slides_override or slide_plan.get("target") or 10)
 
             # Tài liệu ngắn: lập dàn ý và viết bài ngay.
-            try:
-                print(f"[outline_first] planning exact {target_slides}-slide deck")
-                planned = await generate_outline_first_deck(
-                    self,
-                    source_text=merged_summary["content"],
-                    user_instruction=self._user_instruction,
-                    target_slides=target_slides,
-                    presentation_mode=self._presentation_mode,
-                    language=getattr(self, "_slide_lang_hint", "auto") or "auto",
-                )
-                # The outline author already satisfies the locked schema. The legacy
-                # normalizer may discard a short cover/closing slide, which breaks the
-                # exact-count contract before semantic review can run.
-                structured = copy.deepcopy(planned)
-                structured["requirement_spec"] = planned.get("requirement_spec") or []
-                structured["locked_outline"] = planned.get("locked_outline") or []
-                structured["_outline_locked"] = True
-                print("[outline_first] outline locked and deck authored")
-            except OutlineReady:
-                # The user asked to review the outline first: not a failure, so no fallback deck.
-                raise
-            except Exception as outline_error:
-                print(f"[outline_first] fallback to legacy pipeline: {outline_error}")
-                structured = await self._expand_group_generate_refine_pipeline(
-                    merged_summary, target_slides
-                )
-            outline_locked = bool(structured.get("_outline_locked"))
-            if not outline_locked and force_exact_slide_count and target_slides_override:
-                structured = await self._force_slide_count_exact(structured, target_slides_override)
-            if not outline_locked:
-                structured = await self._ensure_auto_min_slide_count(
-                    structured,
-                    target_slides_override=target_slides_override,
-                    force_exact_slide_count=force_exact_slide_count,
-                )
+            print(f"[outline_first] planning exact {target_slides}-slide deck")
+            planned = await self._write_outline_first(
+                source_text=merged_summary["content"],
+                user_instruction=self._user_instruction,
+                target_slides=target_slides,
+                presentation_mode=self._presentation_mode,
+                language=getattr(self, "_slide_lang_hint", "auto") or "auto",
+            )
+            structured = copy.deepcopy(planned)
+            structured["requirement_spec"] = planned.get("requirement_spec") or []
+            structured["locked_outline"] = planned.get("locked_outline") or []
+            structured["_outline_locked"] = True
+            print("[outline_first] outline locked and deck authored")
             structured["title"] = self._resolve_deck_title(
                 candidate=structured.get("title"),
                 raw_content=raw_content,
@@ -856,6 +795,31 @@ class ContentExtractor(
             if progress_cb:
                 await self._progress_track_finalize()
                 self._progress_track_clear()
+
+    async def _write_outline_first(self, **kwargs: Any) -> Dict[str, Any]:
+        """Lập dàn ý rồi viết bài (deck/outline_first.py), có một lần thử lại.
+
+        Lần đầu theo thứ tự thường (máy tự host trước). Nếu AI trả dàn ý hoặc bài sai khuôn đến mức sửa vẫn không
+        được, Gemini lập và viết lại một lần; Gemini cũng không được thì báo lỗi để người dùng tạo lại.
+        Task chỉ lập dàn ý để duyệt (OutlineReady) và task bị huỷ không phải lỗi, nên không thử lại.
+        """
+        try:
+            return await generate_outline_first_deck(self, **kwargs)
+        except (OutlineReady, TaskCancelledError):
+            raise
+        except Exception as first_error:
+            if not self.gemini_available:
+                raise RuntimeError("Không tạo được bài: AI chưa lập được dàn ý đúng khuôn. Hãy thử lại.") from first_error
+            print(f"[outline_first] failed ({first_error}); Gemini plans and writes the deck again")
+        self._gemini_only = True
+        try:
+            return await generate_outline_first_deck(self, **kwargs)
+        except (OutlineReady, TaskCancelledError):
+            raise
+        except Exception as second_error:
+            raise RuntimeError("Không tạo được bài: AI chưa lập được dàn ý đúng khuôn. Hãy thử lại.") from second_error
+        finally:
+            self._gemini_only = False
 
     async def _author_from_approved_outline(self, approved: Dict[str, Any], raw_content: str) -> Dict[str, Any]:
         """Viết bài theo dàn ý người dùng đã duyệt.
@@ -1058,7 +1022,7 @@ class ContentExtractor(
             {"type": "json_schema", "json_schema": {"name": structured_output, "schema": guided_schema}}
             if use_guided else {"type": "json_object"}
         )
-        primary_text = await _primary_host_completion(
+        primary_text = None if getattr(self, "_gemini_only", False) else await _primary_host_completion(
             primary_payload, owner=self, purpose=purpose, timeout_sec=float(VLLM_TIMEOUT_SEC),
         )
         if primary_text is not None:

@@ -111,56 +111,6 @@ class SlideNormalizerMixin:
         t = t.replace('"', '').replace("'", "").strip(".,;:!-“”‘’\"' ")
         return t
 
-    def _derive_slide_title_from_bullets(
-        self,
-        bullets: List[Any],
-        fallback: str = "Nội dung chính",
-        *,
-        max_words: int = 11,
-    ) -> str:
-        """Tạo tiêu đề slide cụ thể từ các bullet của chính chunk đó."""
-        fallback_clean = self._sanitize_title(str(fallback or "Nội dung chính")) or "Nội dung chính"
-        fallback_clean = re.sub(r"\s+-\s+Ph\S*\s+\d+\s*$", "", fallback_clean, flags=re.IGNORECASE).strip() or fallback_clean
-        fallback_norm = re.sub(r"\W+", " ", fallback_clean.lower()).strip()
-
-        for raw in bullets or []:
-            text = self._sanitize_title(str(raw or ""))
-            if not text:
-                continue
-            text = re.sub(r"^\s*(?:[-*•]|\d+[\).:-])\s*", "", text).strip()
-            text = re.sub(
-                r"^(?:điểm|ý|noi dung|nội dung|van de|vấn đề|luan diem|luận điểm)\s+\d+\s*[:.-]\s*",
-                "",
-                text,
-                flags=re.IGNORECASE,
-            ).strip()
-            if ":" in text and text.find(":") <= 48:
-                candidate = text.split(":", 1)[0].strip()
-            else:
-                first_clause = re.split(r"[.;!?]", text, maxsplit=1)[0].strip()
-                comma_clause = first_clause.split(",", 1)[0].strip()
-                if len(comma_clause.split()) >= 4:
-                    first_clause = comma_clause
-                words = first_clause.split()
-                candidate = " ".join(words[:max_words]).strip()
-            candidate = self._sanitize_title(candidate)
-            candidate_norm = re.sub(r"\W+", " ", candidate.lower()).strip()
-            if len(candidate.split()) >= 3 and candidate_norm and candidate_norm != fallback_norm:
-                # Cắt chuỗi an toàn theo ranh giới từ (word-boundary slicing)
-                c_str = candidate.strip()
-                if len(c_str) <= 90:
-                    return c_str
-                trimmed = c_str[:90]
-                last_space = trimmed.rfind(" ")
-                return trimmed[:last_space].strip(".,;:!-“”‘’\"' ") if last_space > 0 else trimmed
-
-        fb_str = fallback_clean.strip()
-        if len(fb_str) <= 90:
-            return fb_str
-        trimmed_fb = fb_str[:90]
-        last_space_fb = trimmed_fb.rfind(" ")
-        return trimmed_fb[:last_space_fb].strip(".,;:!-“”‘’\"' ") if last_space_fb > 0 else trimmed_fb
-
     _VN_DIACRITIC_SAFE_RE = re.compile(
         "["
         "\u00e0\u00e1\u1ea3\u00e3\u1ea1"

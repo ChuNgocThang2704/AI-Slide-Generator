@@ -30,7 +30,7 @@ Mỗi file kiểm một phần của hệ thống; khi sửa một lỗi, thêm 
 | `test_duplicate_content.py` | Kiểm tra phát hiện slide trùng: trùng chính xác, trùng ý theo vector, ngưỡng theo mô hình nhúng, lỗi mô hình. |
 | `test_final_duplicates.py` | Kiểm tra lượt tìm slide trùng lần cuối: cặp được AI xác nhận thì viết lại, cặp AI nói khác nhau thì giữ. |
 | `test_final_spec_consistency.py` | Kiểm tra bản spec cuối nhất quán: bỏ câu nhắc tới biểu đồ không có, bảng ở slide kết thành câu hỏi và ghi chú. |
-| `test_gemini_only_pipeline.py` | Kiểm tra khi chỉ có Gemini (không có máy tự host), bài làm từ tài liệu vẫn chạy đủ quy trình. |
+| `test_gemini_only_pipeline.py` | Kiểm tra khi chỉ có Gemini (không có máy tự host), bài làm từ tài liệu vẫn đi đúng luồng lập dàn ý rồi viết. |
 | `test_generation_context.py` | Kiểm tra ngữ cảnh tạo bài không bị sửa ngầm và không lộ nội dung nguồn khi in ra. |
 | `test_generation_workflow.py` | Kiểm tra thứ tự các bước: dàn ý đã khoá thì bỏ bước bám nguồn, bài theo quy trình cũ thì bám nguồn trước khi chốt. |
 | `test_grounding_policy.py` | Kiểm tra chính sách bám nguồn cho bài có tài liệu và bài chỉ có lời nhắn, và việc giảm số slide khi tài liệu ít. |
@@ -41,7 +41,7 @@ Mỗi file kiểm một phần của hệ thống; khi sửa một lỗi, thêm 
 | `test_lecture_script_pptx.py` | Kiểm tra ghi kịch bản giảng vào phần ghi chú của chính bộ slide gốc. |
 | `test_llm_health.py` | Kiểm tra cơ chế ngắt mạch: chỉ lỗi kết nối mới tạm bỏ máy tự host, trả lời chậm hay lỗi thì không. |
 | `test_llm_telemetry.py` | Kiểm tra nhật ký lời gọi AI chỉ có thông tin mô tả, không có nội dung, và có giới hạn kích thước. |
-| `test_long_document_planning.py` | Kiểm tra lập kế hoạch cho tài liệu dài vẫn chạy tiếp mà không mất kế hoạch khi một bước lỗi. |
+| `test_long_document_planning.py` | Kiểm tra lập dàn ý có một lần thử lại: lần đầu lỗi thì Gemini lập và viết lại, Gemini cũng lỗi thì báo lỗi. |
 | `test_outline_review.py` | Kiểm tra duyệt dàn ý: giữ vai trò slide khi người dùng sửa, giữ tiêu đề đã duyệt, dàn ý phải có bìa và slide kết. |
 | `test_own_subject.py` | Kiểm tra chặn kết quả bịa trong bài về chính dự án của người dùng; chủ đề chung không bị đụng tới. |
 | `test_plan_limits.py` | Kiểm tra giới hạn theo gói và đọc số slide từ lời nhắn; yêu cầu vượt giới hạn hay quá chung chung bị từ chối. |

@@ -147,11 +147,14 @@ class LLMClientMixin:
         """Một lời gọi AI, trả về chữ.
 
         provider: "auto" và "vllm" thử máy tự host rồi Gemini; "vllm_only" chỉ máy tự host (lỗi thì báo lỗi);
-        "gemini" chỉ Gemini (dùng khi cần ý kiến của mô hình mạnh hơn).
+        "gemini" chỉ Gemini (dùng khi cần ý kiến của mô hình mạnh hơn). Khi cờ `_gemini_only` bật (Gemini đang viết
+        lại một bài mà máy tự host làm hỏng), mọi lời gọi đi thẳng tới Gemini.
         """
         provider = (provider or "auto").strip().lower()
         purpose = call_purpose or infer_call_purpose()
-        if provider != "gemini":
+        if provider == "vllm_only" and getattr(self, "_gemini_only", False):
+            raise RuntimeError("The self-hosted model is skipped while Gemini rewrites this deck.")
+        if provider != "gemini" and not getattr(self, "_gemini_only", False):
             payload: Dict[str, Any] = {
                 "model": self.model_name,
                 "messages": list(messages),

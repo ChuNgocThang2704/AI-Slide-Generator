@@ -1,8 +1,8 @@
 # services/content/ — điều phối việc biến nguồn thành bài
 
-`ContentExtractor` (trong `extractor.py`) là lớp trung tâm: đọc văn bản nguồn, chọn luồng xử lý, gọi AI lập dàn ý
-và viết slide. Luồng chính là lập dàn ý trước (`../deck/outline_first.py`); `slide_pipeline.py` và
-`slide_normalizer.py` là luồng dự phòng cũ, chỉ chạy khi bước lập dàn ý lỗi.
+`ContentExtractor` (trong `extractor.py`) là lớp trung tâm: đọc văn bản nguồn, đoán chế độ, rồi gọi AI lập dàn ý
+và viết slide (`../deck/outline_first.py`). Nếu AI trả dàn ý hoặc bài sai khuôn đến mức sửa vẫn không được, Gemini lập
+và viết lại một lần (`_write_outline_first`); vẫn lỗi thì task báo lỗi. Không còn luồng tạo bài thứ hai.
 
 Mỗi task phải có `ContentExtractor` riêng vì nó giữ trạng thái của bài đang làm: luôn tạo bằng
 `factory.new_task_extractor(task_id)`. Việc gọi AI nằm ở `../llm/`.
@@ -19,4 +19,4 @@ Mỗi task phải có `ContentExtractor` riêng vì nó giữ trạng thái củ
 | `input_processing.py` | Chuẩn hóa dữ liệu đầu vào và các hàm hỗ trợ cấu trúc dự phòng (fallback). |
 | `prompts.py` | Các mẫu prompt và schema JSON có cấu trúc phục vụ cho việc trích xuất nội dung. |
 | `slide_normalizer.py` | Làm sạch, chuẩn hóa và cân bằng danh sách bullet của slide deck. |
-| `slide_pipeline.py` | Luồng dự phòng cũ của ContentExtractor: mở rộng ý, nhóm ý, viết, rồi tinh chỉnh từng bước bằng nhiều lần gọi AI nhỏ. Luồng chính (deck/outline_first.py: lập dàn ý rồi viết) không đi qua đây; file này chủ yếu chạy khi bước lập dàn ý lỗi. |
+| `slide_edits.py` | Các lời gọi AI sửa những slide đã có, dùng chung cho sửa bài và chốt bài. |
