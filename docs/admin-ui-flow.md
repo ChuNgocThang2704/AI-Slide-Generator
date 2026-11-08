@@ -1079,3 +1079,330 @@ Bước 6 minh hoạ điều đã nói ở mục 9.5: giao diện chỉ là lớ
 - Chuỗi `Bạn không có quyền truy cập trang quản trị!` đã tồn tại trong `AdminPage` cũ nên không cần thêm bản dịch mới.
 - Commit chưa import `AdminRoute` ở đâu, nên ESLint và build không bị ảnh hưởng.
 
+---
+
+### Commit 4 — `feat(front-end): add AdminLayout shell`
+
+#### Mục đích
+
+Dựng **khung** của giao diện admin: thanh bên riêng, thanh tiêu đề riêng và vùng nội dung nhận trang con qua
+`<Outlet />`. Đây là phần làm cho admin "ở một giao diện khác" so với USER. Commit này chỉ có cấu trúc
+(JSX); phần trình bày (CSS) nằm ở commit 5 để mỗi commit chỉ làm một việc. Chưa gắn vào router.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/components/layout/AdminLayout.jsx` | Thêm | Khung giao diện admin |
+
+#### Cây component
+
+```mermaid
+flowchart TD
+    L["AdminLayout"] --> SH["div.admin-shell"]
+    SH --> SB["aside.admin-sidebar"]
+    SH --> BD["div.admin-shell-body"]
+    SB --> TOP["div.admin-sidebar-top<br/>brand + nút thu gọn"]
+    SB --> NAV["nav.admin-sidebar-nav<br/>2 nhóm, 4 liên kết"]
+    SB --> BOT["div.admin-sidebar-bottom<br/>người dùng + đăng xuất"]
+    BD --> HD["header.admin-topbar<br/>tiêu đề + InterfaceSwitchers"]
+    BD --> MN["main.admin-main<br/>Outlet"]
+    L --> TC["ToastContainer"]
+    L --> DH["DialogHost"]
+    L --> UN["UpdateNotice"]
+```
+
+#### Bố cục
+
+```text
+┌───────────────────┬────────────────────────────────────────────┐
+│ ⛨ LecGen Admin  « │ Doanh thu & Giao dịch              ☼  ◐    │  ← admin-topbar
+│                   ├────────────────────────────────────────────┤
+│ THỐNG KÊ          │                                            │
+│  ↗ Doanh thu &    │                                            │
+│    Giao dịch      │                                            │
+│  ∿ Hoạt động &    │            <Outlet />                      │
+│    AI Usage       │      (trang admin đang chọn)               │
+│ QUẢN LÝ           │                                            │
+│  ☰ Quản lý thành  │                                            │
+│    viên           │                                            │
+│  ▭ Giá gói cước   │                                            │
+│                   │                                            │
+│ ───────────────── │                                            │
+│ ◉ Tên             │                                            │
+│   Admin           │                                            │
+│ ⎋ Đăng xuất       │                                            │
+└───────────────────┴────────────────────────────────────────────┘
+   admin-sidebar          admin-shell-body → admin-main
+```
+
+#### Mã nguồn
+
+`front-end/src/components/layout/AdminLayout.jsx`
+
+```jsx
+import React from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Activity, CreditCard, LogOut, PanelLeftClose, PanelLeftOpen, Shield, TrendingUp, UserRound, Users,
+} from 'lucide-react';
+import { useAuthStore } from '../../store';
+import { authService } from '../../services/authService';
+import { useI18n } from '../../i18n/I18nContext';
+import InterfaceSwitchers from '../common/InterfaceSwitchers';
+import ToastContainer from '../common/Toast';
+import DialogHost from '../common/DialogHost';
+import UpdateNotice from '../common/UpdateNotice';
+
+const STORAGE_KEY = 'lecgen.admin-sidebar-collapsed';
+
+const NAV_GROUPS = [
+  {
+    label: 'Thống kê',
+    items: [
+      { to: '/admin/revenue', label: 'Doanh thu & Giao dịch', icon: TrendingUp },
+      { to: '/admin/activity', label: 'Hoạt động & AI Usage', icon: Activity },
+    ],
+  },
+  {
+    label: 'Quản lý',
+    items: [
+      { to: '/admin/users', label: 'Quản lý thành viên', icon: Users },
+      { to: '/admin/packages', label: 'Giá gói cước', icon: CreditCard },
+    ],
+  },
+];
+
+function readCollapsedState() {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    return saved === null ? window.innerWidth <= 760 : saved === 'true';
+  } catch {
+    return window.innerWidth <= 760;
+  }
+}
+
+// Frame of the whole /admin area: its own sidebar and top bar, with the active admin page
+// rendered through <Outlet />. It is deliberately separate from the user layout.
+export default function AdminLayout() {
+  const { user, logout } = useAuthStore();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { tr } = useI18n();
+  const [collapsed, setCollapsed] = React.useState(readCollapsedState);
+
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, String(collapsed));
+    } catch {
+      // Keep the preference for this session if storage is unavailable.
+    }
+  }, [collapsed]);
+
+  const activeItem = NAV_GROUPS.flatMap((group) => group.items)
+    .find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
+  const title = activeItem ? tr(activeItem.label) : tr('Quản trị hệ thống');
+  const toggleLabel = collapsed ? tr('Mở rộng thanh bên') : tr('Thu gọn thanh bên');
+
+  const handleLogout = async () => {
+    try {
+      await authService.logout();
+    } catch (error) {
+      console.error('Lỗi khi gọi API đăng xuất:', error);
+    } finally {
+      logout();
+      navigate('/');
+    }
+  };
+
+  return (
+    <>
+      <div className="admin-shell">
+        <aside className={`admin-sidebar${collapsed ? ' is-collapsed' : ''}`}>
+          <div className="admin-sidebar-top">
+            <NavLink to="/admin" className="admin-sidebar-brand" title="LecGen Admin">
+              <span className="admin-sidebar-logo"><Shield size={18} /></span>
+              <span className="admin-sidebar-brand-name">Lec<span>Gen</span> Admin</span>
+            </NavLink>
+            <button
+              type="button"
+              className="admin-sidebar-toggle"
+              onClick={() => setCollapsed((value) => !value)}
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              aria-expanded={!collapsed}
+            >
+              {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+            </button>
+          </div>
+
+          <nav className="admin-sidebar-nav" aria-label={tr('Mục quản trị')}>
+            {NAV_GROUPS.map((group) => (
+              <div className="admin-sidebar-group" key={group.label}>
+                <div className="admin-sidebar-group-label">{tr(group.label)}</div>
+                {group.items.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    className={({ isActive }) => `admin-sidebar-link${isActive ? ' active' : ''}`}
+                    title={tr(label)}
+                  >
+                    <Icon size={19} />
+                    <span>{tr(label)}</span>
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+          </nav>
+
+          <div className="admin-sidebar-bottom">
+            <div className="admin-sidebar-user" title={user?.name || tr('Tài khoản')}>
+              {user?.avatar
+                ? <img src={user.avatar} alt="" />
+                : <span className="admin-sidebar-avatar"><UserRound size={18} /></span>}
+              <span className="admin-sidebar-user-copy">
+                <strong>{user?.name || tr('Tài khoản')}</strong>
+                <small>Admin</small>
+              </span>
+            </div>
+            <button type="button" className="admin-sidebar-link danger" onClick={handleLogout} title={tr('Đăng xuất')}>
+              <LogOut size={19} />
+              <span>{tr('Đăng xuất')}</span>
+            </button>
+          </div>
+        </aside>
+
+        <div className="admin-shell-body">
+          <header className="admin-topbar">
+            <h1 className="admin-topbar-title">{title}</h1>
+            <div className="admin-topbar-actions" aria-label={tr('Tùy chọn giao diện')}>
+              <InterfaceSwitchers />
+            </div>
+          </header>
+          <main className="admin-main">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+      <ToastContainer />
+      <DialogHost />
+      <UpdateNotice />
+    </>
+  );
+}
+```
+
+#### Thành phần chính
+
+##### 1. `NAV_GROUPS` — nguồn dữ liệu duy nhất cho menu
+
+Menu được mô tả bằng một mảng hằng số thay vì viết tay từng thẻ. Thêm một trang admin mới chỉ cần thêm
+một phần tử vào mảng, và cùng mảng đó cũng quyết định tiêu đề trên thanh trên cùng.
+
+| Nhóm | Đích | Nhãn | Biểu tượng |
+|---|---|---|---|
+| Thống kê | `/admin/revenue` | Doanh thu & Giao dịch | `TrendingUp` |
+| Thống kê | `/admin/activity` | Hoạt động & AI Usage | `Activity` |
+| Quản lý | `/admin/users` | Quản lý thành viên | `Users` |
+| Quản lý | `/admin/packages` | Giá gói cước | `CreditCard` |
+
+Các nhãn tiếng Việt đã có sẵn trong `AdminPage` cũ (tab cũ) nên bộ dịch i18n dùng lại được.
+
+##### 2. `NavLink` thay cho `Link`
+
+`NavLink` của React Router tự tính trạng thái đang chọn (`isActive`) và gắn class `active`.
+Không cần viết lại hàm `isActive` như `AppSidebar` đang làm. Vì bốn đường dẫn không lồng nhau nên không
+cần tham số `end`.
+
+##### 3. Tiêu đề trên thanh trên cùng
+
+```js
+const activeItem = NAV_GROUPS.flatMap((group) => group.items)
+  .find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`));
+const title = activeItem ? tr(activeItem.label) : tr('Quản trị hệ thống');
+```
+
+Khi ở `/admin/users` tiêu đề là "Quản lý thành viên". Ở một đường dẫn lạ (ví dụ `/admin`
+trong thoáng chốc trước khi chuyển hướng) tiêu đề rơi về "Quản trị hệ thống".
+
+##### 4. Trạng thái thu gọn thanh bên
+
+Trạng thái được lưu trong `localStorage` với khoá riêng `lecgen.admin-sidebar-collapsed`, tách biệt khoá
+của sidebar USER (`lecgen.sidebar-collapsed`). Nhờ vậy việc thu gọn bên này không làm đổi bên kia.
+Mọi truy cập `localStorage` đều bọc `try/catch` vì trình duyệt ở chế độ riêng tư có thể ném lỗi.
+
+##### 5. Đăng xuất
+
+Hàm `handleLogout` giống `AppSidebar`: gọi `authService.logout()`, bỏ qua lỗi mạng (chỉ ghi log), rồi luôn
+`logout()` ở store và chuyển về trang chủ. Người dùng không bao giờ bị kẹt ở trạng thái đã bấm đăng xuất
+nhưng token vẫn còn.
+
+##### 6. Vì sao tự render `ToastContainer`, `DialogHost`, `UpdateNotice`
+
+Ba thành phần này hiện được `Layout` trong `App.jsx` render. Vì `AdminLayout` không đi qua `Layout` đó, nó phải
+tự render để toast và hộp thoại xác nhận (`confirmDialog`) vẫn hoạt động trong trang admin. Thiếu một trong ba, các
+trang admin sẽ báo lỗi mà không thấy thông báo.
+
+#### Điều chưa có ở commit này
+
+| Thứ còn thiếu | Commit bổ sung |
+|---|---|
+| CSS, hiện tại các class chưa có định nghĩa | 5 |
+| Nút "Chuyển sang giao diện người dùng" | 14 |
+| Gắn vào router | 12 |
+| Các trang con để `<Outlet />` hiển thị | 8 đến 11 |
+
+Vì chưa import CSS, nếu tạm gắn component này vào router ở thời điểm này, bạn sẽ thấy trang không có style.
+Đây là chủ ý để diff của commit 5 chỉ gồm phần trình bày.
+
+#### Truy cập bàn phím và trợ năng
+
+| Thành phần | Thuộc tính |
+|---|---|
+| `nav` | `aria-label` = "Mục quản trị" để trình đọc màn hình biết đây là vùng điều hướng |
+| Nút thu gọn | `aria-label`, `title`, `aria-expanded` phản ánh trạng thái |
+| Liên kết | `title` hiển thị nhãn khi thanh bên thu gọn chỉ còn biểu tượng |
+| Ảnh đại diện | `alt=""` vì tên người dùng đã nằm ngay cạnh |
+
+#### Quan hệ với layout của USER
+
+| | Layout USER (`Layout` + `AppSidebar`) | Layout ADMIN (`AdminLayout`) |
+|---|---|---|
+| Thanh bên | `AppSidebar`, có Tạo slide, Kịch bản, Tài liệu... | `admin-sidebar`, chỉ có 4 mục quản trị |
+| Thanh trên | Không có (nội dung từng trang tự lo) | `admin-topbar` có tiêu đề mục đang xem |
+| Vùng nội dung | `children` | `<Outlet />` |
+| Chọn ngôn ngữ, giao diện | Nằm dưới thanh bên | Nằm ở thanh trên |
+| Khoá lưu trạng thái thu gọn | `lecgen.sidebar-collapsed` | `lecgen.admin-sidebar-collapsed` |
+
+```mermaid
+flowchart LR
+    subgraph USER["Giao diện USER"]
+        U1["Layout sidebar"] --> U2["AppSidebar"]
+        U1 --> U3["children"]
+    end
+    subgraph ADMIN["Giao diện ADMIN"]
+        A1["AdminLayout"] --> A2["admin-sidebar"]
+        A1 --> A3["admin-topbar"]
+        A1 --> A4["Outlet"]
+    end
+```
+
+#### Kiểm tra
+
+Commit này chạy lint và build thành công:
+
+```bash
+cd front-end
+npx eslint src/components/layout/AdminLayout.jsx
+npx vite build
+```
+
+Vì component chưa được import ở đâu, `vite build` không đóng gói nó; lint là bước xác nhận cú pháp và
+import đều đúng (đường dẫn tới `Toast`, `DialogHost`, `UpdateNotice`, `InterfaceSwitchers`, `authService`).
+
+#### Ghi chú cho người review
+
+- Nhãn của nhóm ("Thống kê", "Quản lý") là chuỗi mới, nếu muốn dịch sang tiếng Anh cần thêm vào bộ từ điển i18n.
+- Component không nhận props; mọi dữ liệu đến từ store, router và i18n.
+- Nút "Đăng xuất" dùng class `admin-sidebar-link danger` để tái sử dụng kiểu của liên kết, chỉ đổi màu ở CSS.
+
