@@ -233,3 +233,6 @@ html[data-theme='light'] .role-switch button.active.admin { color: #fff; backgro
   .member-pagination { align-items: flex-start; flex-direction: column; }
   .admin-user-form, .admin-user-meta { grid-template-columns: minmax(0, 1fr); }
 }
+.growth-badge.flat { color: var(--adm-grey); background: var(--adm-grey-bg); }
+.export-btn { display: inline-flex; align-items: center; gap: 6px; }
+.export-btn:disabled { opacity: .6; cursor: progress; }

@@ -11,7 +11,7 @@ const codeWith = (decor) => withThemeSpec(makeThemeCode('Cà phê'), { decor });
 
 test('every decoration kind of a generated theme becomes real shapes, and "none" becomes nothing', () => {
   const counts = {};
-  for (let decor = 0; decor <= 6; decor += 1) {
+  for (let decor = 0; decor <= 14; decor += 1) {
     const ornaments = themeOrnaments(codeWith(decor));
     counts[decor] = ornaments.length;
     ornaments.forEach((el) => {
@@ -23,7 +23,7 @@ test('every decoration kind of a generated theme becomes real shapes, and "none"
     });
   }
   assert.equal(counts[6], 0, 'none draws nothing');
-  for (let decor = 0; decor <= 5; decor += 1) assert.ok(counts[decor] >= 2, `kind ${decor} has pieces`);
+  for (let decor = 0; decor <= 14; decor += 1) if (decor !== 6) assert.ok(counts[decor] >= 2, `kind ${decor} has pieces`);
   assert.deepEqual(themeOrnaments('soft-blue'), [], 'built-in themes have no shape ornaments');
 });
 
@@ -75,4 +75,26 @@ test('applying another uploaded template drops the previous ornaments and the hi
   assert.equal(result.elements.some((el) => el.ornament), false);
   assert.equal(result.richText._noOrnaments, undefined);
   assert.deepEqual(withoutTemplateArt({ _noOrnaments: true, keep: 1 }), { keep: 1 });
+});
+
+test('outline ornaments carry an outline the PPTX export can draw and stay on the slide', () => {
+  for (let decor = 7; decor <= 14; decor += 1) {
+    themeOrnaments(codeWith(decor)).forEach((el) => {
+      if (el.shape === 'path') {
+        assert.match(el.path, /^M[\d.\s MLCZ-]+$/, `decor ${decor}: only M/L/C/Z commands`);
+        assert.ok(el.fill !== 'transparent' || el.borderWidth > 0, `decor ${decor}: visible`);
+      }
+      // Pieces may bleed off an edge, but most of each lies on the 960 x 540 canvas.
+      const cx = el.x + el.width / 2;
+      const cy = el.y + el.height / 2;
+      assert.ok(cx > -60 && cx < 1020 && cy > -60 && cy < 600, `decor ${decor}: ${el.shape} at ${cx},${cy}`);
+    });
+  }
+});
+
+test('subjects get ornaments that suit them most of the time', () => {
+  const kind = (subject, variation) => parseThemeCode(makeThemeCode(subject, variation)).decor;
+  const leafy = [7, 10, 11];
+  const hits = Array.from({ length: 40 }, (_, i) => kind('Bảo vệ rừng và hệ sinh thái thiên nhiên', i)).filter((d) => leafy.includes(d)).length;
+  assert.ok(hits >= 20, `nature got leaves/peaks/blobs ${hits}/40 times`);
 });

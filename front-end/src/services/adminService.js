@@ -92,6 +92,15 @@ export const adminService = {
     return normalizeApiResponse(response.data);
   },
 
+  // report: 'revenue' | 'users'. Returns the .xlsx built by statistic-service for the same range as the dashboard.
+  async exportDashboard(report, startDate, endDate) {
+    const response = await apiClient.get('/statistic/dashboard/export', {
+      params: { report, startDate, endDate },
+      responseType: 'blob'
+    });
+    return response.data;
+  },
+
   async getUsersDashboard(startDate, endDate) {
     const response = await apiClient.get('/statistic/dashboard/users', {
       params: { startDate, endDate }

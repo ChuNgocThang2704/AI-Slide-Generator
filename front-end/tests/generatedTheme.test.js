@@ -139,7 +139,9 @@ test('tuning edits one field at a time and always yields a valid readable theme'
 
 test('the tuning panel offers exactly the choices the code can express', () => {
   assert.equal(THEME_OPTIONS.font.length, 8);
-  assert.equal(THEME_OPTIONS.decor.length, 7);
+  assert.equal(THEME_OPTIONS.decor.length, 15);
+  assert.equal(THEME_OPTIONS.decorOrder.at(-1), 6, "'none' is offered last");
+  assert.equal(THEME_OPTIONS.background.length, 5);
   assert.equal(THEME_OPTIONS.cover.length, 4);
   assert.equal(THEME_OPTIONS.closing.length, 3);
   THEME_OPTIONS.font.forEach((font) => assert.ok(font.family && font.label));

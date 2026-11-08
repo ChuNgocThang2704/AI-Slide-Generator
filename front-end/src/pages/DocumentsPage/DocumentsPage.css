@@ -106,7 +106,7 @@
   left: 14px;
   top: 50%;
   transform: translateY(-50%);
-  color: rgba(255, 255, 255, 0.3);
+  color: var(--app-text-muted);
 }
 
 .docs-search .search-input {
@@ -199,23 +199,53 @@
 
 /* Empty State */
 .docs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   text-align: center;
-  padding: 80px 24px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px dashed rgba(255, 255, 255, 0.08);
+  padding: 56px 24px;
+  background: var(--app-surface);
+  border: 1px dashed var(--app-border-strong);
   border-radius: 18px;
 }
 
-.empty-icon {
-  font-size: 3rem;
-  margin-bottom: 16px;
+.docs-empty-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  color: var(--brand-primary);
+  background: rgba(108, 99, 255, 0.12);
+  margin-bottom: 4px;
 }
 
 .docs-empty h3 {
   font-family: 'Be Vietnam Pro', sans-serif;
-  font-size: 1.3rem;
+  font-size: 1.15rem;
   font-weight: 700;
-  color: white;
+  color: var(--app-text);
+}
+
+.docs-empty p {
+  max-width: 440px;
+  color: var(--app-text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  margin-bottom: 6px;
+}
+
+.docs-empty small {
+  color: var(--app-text-muted);
+  font-size: 0.78rem;
+}
+
+.docs-no-match {
+  padding: 28px 8px;
+  text-align: center;
+  color: var(--app-text-muted);
+  font-size: 0.9rem;
 }
 
 @media (max-width: 768px) {

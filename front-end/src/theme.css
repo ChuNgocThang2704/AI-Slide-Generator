@@ -404,9 +404,16 @@ html[data-theme='light'] .editor2-page .e2-slide-state .spinner {
   border-top-color: #5b52da;
 }
 html[data-theme='light'] .editor2-page .e2-generation-wait { color: #28334a; }
-html[data-theme='light'] .editor2-page .e2-generation-wait > span { color: #5148c9; }
+html[data-theme='light'] .editor2-page .e2-generation-pct { color: #5148c9; }
 html[data-theme='light'] .editor2-page .e2-generation-wait small { color: #69758c; }
 html[data-theme='light'] .editor2-page .e2-generation-track { background: #e1e5ed; }
+html[data-theme='light'] .editor2-page .e2-draft-status { background: rgba(255,255,255,.95); color: #1f2340; box-shadow: 0 12px 32px rgba(30,34,52,.16); }
+html[data-theme='light'] .editor2-page .e2-draft-status svg { color: #5b50e6; }
+html[data-theme='light'] .editor2-page .e2-draft-step { background: rgba(91,80,230,.1); color: #4338ca; }
+html[data-theme='light'] .editor2-page .e2-draft-text { color: #4b5368; }
+html[data-theme='light'] .editor2-page .e2-draft-pct { color: #4338ca; }
+html[data-theme='light'] .editor2-page .e2-draft-bar { background: #e7e9f1; }
+html[data-theme='light'] .editor2-page .e2-draft-bar span { background: #5b50e6; }
 html[data-theme='light'] .editor2-thumbs { background: #f8fafc; border-right-color: #d8deea; }
 html[data-theme='light'] .e2-formatbar {
   color: #45516a;

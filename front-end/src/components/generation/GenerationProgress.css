@@ -1,0 +1,184 @@
+/* Shared by the generate page's progress dialog, the editor's waiting state and the dashboard cards. */
+.gen-steps, .gen-preview {
+  --gen-ink: rgba(255, 255, 255, 0.86);
+  --gen-muted: rgba(255, 255, 255, 0.5);
+  --gen-line: rgba(255, 255, 255, 0.12);
+  --gen-accent: #7c73ff;
+  --gen-card: rgba(255, 255, 255, 0.92);
+  --gen-placeholder: rgba(255, 255, 255, 0.06);
+  --gen-placeholder-line: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme='light'] .gen-steps, html[data-theme='light'] .gen-preview {
+  --gen-ink: #1f2937;
+  --gen-muted: #6b7280;
+  --gen-line: #dfe3ec;
+  --gen-accent: #5b50e6;
+  --gen-card: #ffffff;
+  --gen-placeholder: #f1f3f8;
+  --gen-placeholder-line: #e1e5ee;
+}
+
+/* Steps: done ones get a check, the current one a ring, the rest stay faint. */
+.gen-steps {
+  display: flex;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gen-step {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--gen-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.gen-step + .gen-step::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: calc(50% + 14px);
+  left: calc(-50% + 14px);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--gen-line);
+}
+
+.gen-step.is-done::before, .gen-step.is-current::before { background: var(--gen-accent); }
+
+.gen-step-dot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--gen-line);
+  font-size: 0.66rem;
+  line-height: 1;
+}
+
+.gen-step.is-done .gen-step-dot { border-color: var(--gen-accent); background: var(--gen-accent); color: #fff; }
+.gen-step.is-current { color: var(--gen-ink); }
+.gen-step.is-current .gen-step-dot {
+  border-color: var(--gen-accent);
+  color: var(--gen-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gen-accent) 22%, transparent);
+  animation: gen-step-pulse 1.6s ease-in-out infinite;
+}
+
+.gen-step-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@keyframes gen-step-pulse {
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--gen-accent) 8%, transparent); }
+}
+
+/* Preview of the deck being generated. */
+.gen-preview { width: 100%; }
+
+.gen-preview-label {
+  margin: 0 0 10px;
+  color: var(--gen-muted);
+  font-size: 0.8rem;
+}
+
+.gen-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  filter: blur(3px);
+  opacity: 0.7;
+  transition: filter 0.6s ease, opacity 0.6s ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+.gen-preview-grid.is-empty { filter: none; opacity: 1; }
+.gen-preview-grid.is-revealed { filter: none; opacity: 1; }
+
+.gen-preview-slide {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--gen-line);
+  border-radius: 8px;
+  background: var(--gen-card);
+  color: #1f2937;
+  text-align: left;
+  animation: gen-preview-in 0.4s ease both;
+}
+
+.gen-preview-slide.is-cover { justify-content: center; text-align: center; }
+
+.gen-preview-number { position: absolute; right: 6px; bottom: 4px; color: #6b7280; font-size: 0.6rem; }
+
+.gen-preview-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.68rem;
+  line-height: 1.25;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.gen-preview-bullet {
+  overflow: hidden;
+  color: #4b5563;
+  font-size: 0.55rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.gen-preview-bullet::before { content: "• "; }
+
+.gen-preview-slide.is-placeholder { gap: 7px; padding: 14px 12px; background: var(--gen-placeholder); animation: none; }
+
+.gen-preview-line {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--gen-placeholder-line);
+}
+
+.gen-preview-line.is-title { width: 70%; height: 9px; margin-bottom: 4px; }
+.gen-preview-line.is-short { width: 55%; }
+
+.gen-preview-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: translateX(-100%);
+  animation: gen-preview-shimmer 1.4s infinite;
+}
+
+@keyframes gen-preview-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes gen-preview-shimmer { to { transform: translateX(100%); } }
+
+@media (max-width: 600px) {
+  .gen-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gen-step { font-size: 0.62rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gen-preview-slide, .gen-preview-line::after, .gen-step.is-current .gen-step-dot { animation: none; }
+  .gen-preview-grid { transition: none; }
+}

@@ -8,7 +8,7 @@ import {
   AlertTriangle, Loader2,
   TrendingUp, DollarSign, BarChart3, Activity,
   RefreshCw, Zap, AlertCircle,
-  ArrowUpRight, ArrowDownRight, Sparkles, Clock, CreditCard, LayoutDashboard
+  ArrowUpRight, ArrowDownRight, Sparkles, Clock, CreditCard, LayoutDashboard, FileSpreadsheet
 } from 'lucide-react';
 import {
   Area, AreaChart, CartesianGrid, ResponsiveContainer,
@@ -112,7 +112,7 @@ const SlideTrendTooltip = ({ active, payload }) => {
   return (
     <div className="trend-tooltip">
       <span>{point.displayDate}</span>
-      <strong>{point.slides} slide</strong>
+      <strong>{point.slides} bài</strong>
     </div>
   );
 };
@@ -142,7 +142,7 @@ export default function AdminPage() {
   const [revenueData, setRevenueData] = useState(null);
   const [usersDashboardData, setUsersDashboardData] = useState(null);
   const dailySlides = usersDashboardData?.daily_slides_chart || [];
-  const trendSlides = dailySlides.slice(-10).map(item => ({
+  const trendSlides = dailySlides.map(item => ({
     date: item.date,
     displayDate: item.date ? item.date.split('-').reverse().slice(0, 2).join('/') : '',
     slides: Number(item.total_slides) || 0
@@ -426,6 +426,25 @@ export default function AdminPage() {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
   };
 
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
+    const report = activeTab === 'user-stats' ? 'users' : 'revenue';
+    setExporting(true);
+    try {
+      const blob = await adminService.exportDashboard(report, startDate, endDate);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${report === 'users' ? 'bao-cao-hoat-dong' : 'bao-cao-doanh-thu'}_${startDate}_${endDate}.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      addToast(error.message || tr('Không thể xuất báo cáo'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const dateFilter = (
     <div className="date-filter-bar">
       <div className="date-inputs">
@@ -440,11 +459,21 @@ export default function AdminPage() {
         <button type="button" className="refresh-btn" onClick={() => loadTabData(startDate, endDate)} title={tr('Tải lại')} aria-label={tr('Tải lại')}>
           <RefreshCw size={14} />
         </button>
+        <button type="button" className="preset-btn export-btn" onClick={handleExport} disabled={exporting}>
+          {exporting ? <Loader2 size={14} className="spin" /> : <FileSpreadsheet size={14} />} {tr('Xuất Excel')}
+        </button>
       </div>
     </div>
   );
 
-  const renderGrowthBadge = (growth) => {
+  // growth is null when the previous period was 0: there is no honest percentage, so say "new".
+  const renderGrowthBadge = (metric) => {
+    const growth = metric?.growth;
+    if (growth == null) {
+      return Number(metric?.current_value ?? metric?.slides_count) > 0
+        ? <span className="growth-badge positive"><Sparkles size={12} /> {tr('Mới')}</span>
+        : <span className="growth-badge flat">—</span>;
+    }
     const isPositive = growth >= 0;
     return (
       <span className={`growth-badge ${isPositive ? 'positive' : 'negative'}`}>
@@ -521,7 +550,7 @@ export default function AdminPage() {
                           <span className="kpi-label">{tr('Doanh thu VNĐ (PayOS)')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{formatCurrency(revenueData.summary?.total_revenue_vnd?.current_value, 'VND')}</span>
-                            {renderGrowthBadge(revenueData.summary?.total_revenue_vnd?.growth ?? 0)}
+                            {renderGrowthBadge(revenueData.summary?.total_revenue_vnd)}
                           </div>
                           <span className="kpi-subtext">{tr('Kỳ trước:')} {formatCurrency(revenueData.summary?.total_revenue_vnd?.previous_value, 'VND')}</span>
                         </div>
@@ -535,7 +564,7 @@ export default function AdminPage() {
                           <span className="kpi-label">Doanh thu USD (Stripe)</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{formatCurrency(revenueData.summary?.total_revenue_usd?.current_value, 'USD')}</span>
-                            {renderGrowthBadge(revenueData.summary?.total_revenue_usd?.growth ?? 0)}
+                            {renderGrowthBadge(revenueData.summary?.total_revenue_usd)}
                           </div>
                           <span className="kpi-subtext">{tr('Kỳ trước:')} {formatCurrency(revenueData.summary?.total_revenue_usd?.previous_value, 'USD')}</span>
                         </div>
@@ -549,7 +578,7 @@ export default function AdminPage() {
                           <span className="kpi-label">{tr('Gói cước đang hoạt động')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{revenueData.summary?.active_subscriptions?.current_value ?? 0}</span>
-                            {renderGrowthBadge(revenueData.summary?.active_subscriptions?.growth ?? 0)}
+                            {renderGrowthBadge(revenueData.summary?.active_subscriptions)}
                           </div>
                           <span className="kpi-subtext">{tr('Kỳ trước:')} {revenueData.summary?.active_subscriptions?.previous_value ?? 0} {tr('gói')}</span>
                         </div>
@@ -614,7 +643,7 @@ export default function AdminPage() {
                 <div className="pane-header-with-filter">
                   <div>
                     <h3>{tr('Báo cáo Hoạt Động Người Dùng & AI Usage')}</h3>
-                    <p>{tr('Thống kê số lượng Slide tạo ra, tần suất sử dụng AI và cảnh báo hệ thống.')}</p>
+                    <p>{tr('Thống kê số bài trình chiếu tạo ra, tần suất sử dụng AI và cảnh báo hệ thống.')}</p>
                   </div>
                   {dateFilter}
                 </div>
@@ -627,7 +656,7 @@ export default function AdminPage() {
                         <div className="warning-banner inactive">
                           <AlertCircle size={18} />
                           <div>
-                            <strong>{usersDashboardData.user_warnings.inactive_users_30d ?? 0}</strong> {tr('người dùng không tạo slide trong khoảng đã chọn')}
+                            <strong>{usersDashboardData.user_warnings.inactive_users_30d ?? 0}</strong> {tr('người dùng không tạo bài nào trong khoảng đã chọn')}
                           </div>
                         </div>
                         <div className="warning-banner expiring">
@@ -655,7 +684,7 @@ export default function AdminPage() {
                           <span className="kpi-label">{tr('Tổng người dùng mới')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{usersDashboardData.summary?.total_users?.current_value ?? 0}</span>
-                            {renderGrowthBadge(usersDashboardData.summary?.total_users?.growth ?? 0)}
+                            {renderGrowthBadge(usersDashboardData.summary?.total_users)}
                           </div>
                           <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.total_users?.previous_value ?? 0} {tr('người')}</span>
                         </div>
@@ -666,12 +695,12 @@ export default function AdminPage() {
                           <Zap size={20} />
                         </div>
                         <div className="kpi-info">
-                          <span className="kpi-label">{tr('Tổng Slide AI đã tạo')}</span>
+                          <span className="kpi-label">{tr('Tổng bài AI đã tạo')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{usersDashboardData.summary?.slides_generated?.current_value ?? 0}</span>
-                            {renderGrowthBadge(usersDashboardData.summary?.slides_generated?.growth ?? 0)}
+                            {renderGrowthBadge(usersDashboardData.summary?.slides_generated)}
                           </div>
-                          <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.slides_generated?.previous_value ?? 0} slide</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.slides_generated?.previous_value ?? 0} {tr('bài')}</span>
                         </div>
                       </div>
 
@@ -680,12 +709,12 @@ export default function AdminPage() {
                           <BarChart3 size={20} />
                         </div>
                         <div className="kpi-info">
-                          <span className="kpi-label">{tr('Trung bình Slide / Người dùng')}</span>
+                          <span className="kpi-label">{tr('Trung bình bài / người dùng')}</span>
                           <div className="kpi-value-row">
                             <span className="kpi-value">{usersDashboardData.summary?.average_slides_per_user?.current_value ?? 0}</span>
-                            {renderGrowthBadge(usersDashboardData.summary?.average_slides_per_user?.growth ?? 0)}
+                            {renderGrowthBadge(usersDashboardData.summary?.average_slides_per_user)}
                           </div>
-                          <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.average_slides_per_user?.previous_value ?? 0} slide/user</span>
+                          <span className="kpi-subtext">{tr('Kỳ trước:')} {usersDashboardData.summary?.average_slides_per_user?.previous_value ?? 0} {tr('bài/người')}</span>
                         </div>
                       </div>
                     </div>
@@ -695,8 +724,8 @@ export default function AdminPage() {
                       {/* Daily Slide Generation Chart */}
                       <div className="panel-card glass-panel trend-panel">
                         <div className="trend-panel-header">
-                          <h4 className="panel-title">{tr('Xu hướng tạo Slide theo ngày')}</h4>
-                          <span className="trend-range-badge">{tr('10 ngày gần nhất')}</span>
+                          <h4 className="panel-title">{tr('Số bài tạo theo ngày')}</h4>
+                          <span className="trend-range-badge">{trendSlides.length ? `${trendSlides[0].displayDate} – ${trendSlides[trendSlides.length - 1].displayDate}` : ''}</span>
                         </div>
                         <div className="trend-chart-container">
                           <ResponsiveContainer width="100%" height="100%">
@@ -713,6 +742,7 @@ export default function AdminPage() {
                                 axisLine={false}
                                 tickLine={false}
                                 tick={{ fill: chartInk.x, fontSize: 11 }}
+                                minTickGap={16}
                                 dy={8}
                               />
                               <YAxis
@@ -730,12 +760,12 @@ export default function AdminPage() {
                                 strokeWidth={3}
                                 fill="url(#slideTrendGradient)"
                                 activeDot={{ r: 5, fill: '#f72585', stroke: '#fff', strokeWidth: 2 }}
-                                dot={{ r: 3, fill: '#6c63ff', stroke: '#f72585', strokeWidth: 1 }}
+                                dot={trendSlides.length <= 31 ? { r: 3, fill: '#6c63ff', stroke: '#f72585', strokeWidth: 1 } : false}
                               />
                             </AreaChart>
                           </ResponsiveContainer>
                           {!hasTrendData && (
-                            <div className="trend-empty-state">{tr('Chưa có slide được tạo trong 10 ngày gần nhất')}</div>
+                            <div className="trend-empty-state">{tr('Chưa có bài nào được tạo trong khoảng đã chọn')}</div>
                           )}
                         </div>
                       </div>
@@ -749,7 +779,7 @@ export default function AdminPage() {
                               <tr>
                                 <th>Email</th>
                                 <th>{tr('Gói cước')}</th>
-                                <th>{tr('Số Slide')}</th>
+                                <th>{tr('Số bài')}</th>
                                 <th>{tr('Tăng trưởng')}</th>
                               </tr>
                             </thead>
@@ -762,8 +792,8 @@ export default function AdminPage() {
                                       {u.package_tier || 'FREE'}
                                     </span>
                                   </td>
-                                  <td className="num-cell"><strong>{u.slides_count}</strong> slide</td>
-                                  <td>{renderGrowthBadge(u.growth ?? 0)}</td>
+                                  <td className="num-cell"><strong>{u.slides_count}</strong> {tr('bài')}</td>
+                                  <td>{renderGrowthBadge(u)}</td>
                                 </tr>
                               ))}
                             </tbody>

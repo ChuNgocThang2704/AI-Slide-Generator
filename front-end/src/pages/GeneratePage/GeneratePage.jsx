@@ -9,12 +9,37 @@ import { explainGenerationError } from '../../utils/generationErrors';
 import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
 import { useI18n } from '../../i18n/I18nContext';
 import TemplatePreview from '../../components/slides/TemplatePreview';
+import { GenerationPreview, GenerationSteps } from '../../components/generation/GenerationProgress';
+import { generationMessage } from '../../utils/generationStages';
+import { moveOutlineSlideTo } from '../../utils/outlineOrder';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
   LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
-  Clock3, Presentation, ArrowUpRight, Check, Lightbulb,
+  Clock3, Presentation, ArrowUpRight, Check, Lightbulb, GraduationCap, Shapes,
+  ArrowUp, ArrowDown, Trash2, Plus, ListChecks, GripVertical,
 } from 'lucide-react';
 import './GeneratePage.css';
+
+// What each slide of a planned outline is for, as shown to the user while reviewing it.
+const OUTLINE_ROLE_LABELS = {
+  learning_objectives: 'Mục tiêu',
+  worked_example: 'Ví dụ có lời giải',
+  demonstration: 'Minh họa',
+  practice: 'Bài tập',
+  knowledge_check: 'Kiểm tra',
+  summary: 'Tổng kết',
+};
+
+let outlineKeySeed = 0;
+const nextOutlineKey = () => `outline-${Date.now()}-${outlineKeySeed++}`;
+
+// What kind of deck to build. "auto" (the default) follows what the user wrote in the prompt and
+// becomes a neutral informative deck when it cannot tell; picking a kind here overrides the prompt.
+const DECK_MODES = [
+  { value: 'auto', label: 'Tự động', hint: 'Theo nội dung bạn viết', icon: Sparkles },
+  { value: 'lecture', label: 'Bài giảng', hint: 'Mục tiêu, ví dụ, câu hỏi', icon: GraduationCap },
+  { value: 'presentation', label: 'Thuyết trình', hint: 'Báo cáo, giới thiệu', icon: Presentation },
+];
 
 const PROMPT_SUGGESTIONS = [
   {
@@ -60,6 +85,16 @@ export default function GeneratePage() {
     prompt: '',
     slideCount: 8,
   });
+  const [deckMode, setDeckMode] = useState('auto');
+  // Review the outline before any slide is written (on by default); the deck is created only after approval.
+  const [reviewOutline, setReviewOutline] = useState(true);
+  // The outline being reviewed: { taskId, slides: [{ key, source_index, title, purpose, role }] }.
+  const [outlineDraft, setOutlineDraft] = useState(null);
+  // Drag to reorder the outline: a row is draggable only while its grip is held, so the text fields
+  // inside it still select text normally. `gap` is where the dragged slide would land (a line above that row).
+  const [outlineDrag, setOutlineDrag] = useState({ armed: null, from: null, gap: null });
+  // What the progress dialog is waiting for: the outline ('outline') or the whole deck ('deck').
+  const [progressKind, setProgressKind] = useState('deck');
   React.useEffect(() => {
     let cancelled = false;
     templateService.getAll()
@@ -128,6 +163,10 @@ export default function GeneratePage() {
 
   // Progress states
   const [showProgress, setShowProgress] = useState(false);
+  // The outline, then the draft, of the deck being generated: shown blurred until the final deck is ready.
+  const [preview, setPreview] = useState(null);
+  const [previewRevealed, setPreviewRevealed] = useState(false);
+  const [drawingImages, setDrawingImages] = useState(false);
   const [progressVal, setProgressVal] = useState(0);
   const [progressStatus, setProgressStatus] = useState(() => tr('Đang gửi nội dung để xử lý...'));
   const [currentProjectId, setCurrentProjectId] = useState(null);
@@ -277,19 +316,7 @@ export default function GeneratePage() {
     return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(date);
   };
 
-  // Lấy câu thông báo tương ứng với % tiến độ
-  const getProgressMessage = (pct, aiStatus) => {
-    if (aiStatus === 'failed' || aiStatus === 'error') {
-      return tr('Có lỗi xảy ra trong quá trình xử lý.');
-    }
-    if (aiStatus === 'cancelled') {
-      return tr('Tác vụ đã bị hủy.');
-    }
-    if (pct >= 100 || aiStatus === 'completed') {
-      return tr('Hoàn thành! Đang chuẩn bị mở trình soạn thảo...');
-    }
-    return tr('Đang xây dựng nội dung và bố cục slide, vui lòng chờ...');
-  };
+  const getProgressMessage = (pct, aiStatus, drawingImages = false) => tr(generationMessage(pct, aiStatus, drawingImages));
 
   // Hủy tác vụ
   const handleCancel = async () => {
@@ -299,7 +326,8 @@ export default function GeneratePage() {
     }
     setShowProgress(false);
     setLoading(false);
-    if (currentProjectId) {
+    // While only the outline is being planned there is no project yet: nothing to cancel on the server.
+    if (progressKind === 'deck' && currentProjectId) {
       try {
         await projectService.cancel(currentProjectId);
         addToast('Đã gửi yêu cầu hủy tác vụ tạo slide', 'info');
@@ -319,8 +347,127 @@ export default function GeneratePage() {
     navigate('/dashboard');
   };
 
+  // Step one when reviewing: the AI plans the outline only, then the review dialog opens.
+  const handlePlanOutline = async () => {
+    if (!promptQuality.valid) {
+      addToast(promptQuality.message, 'error');
+      return;
+    }
+    setGenError(null);
+    setOutlineDraft(null);
+    setProgressKind('outline');
+    setLoading(true);
+    setProgressVal(0);
+    setProgressStatus(tr('AI đang đọc yêu cầu và lập dàn ý...'));
+    setShowProgress(true);
+    let intervalId = null;
+    try {
+      const taskId = await projectService.planOutline({
+        prompt: form.prompt.trim(),
+        fileUrl: uploadedFileData?.fileUrl || null,
+        fileName: uploadedFileData?.fileName || null,
+        sourceDocId: uploadedFileData?.sourceDocId || null,
+        presentationMode: deckMode,
+      });
+      intervalId = setInterval(async () => {
+        try {
+          const res = await projectService.getOutline(taskId);
+          setProgressVal(Math.min(95, res.progress || 0));
+          if (res.status === 'completed') {
+            clearInterval(intervalId);
+            setPollingIntervalId(null);
+            setShowProgress(false);
+            setLoading(false);
+            const slides = (res.outline || []).map((slide) => ({
+              key: nextOutlineKey(),
+              source_index: slide.source_index,
+              title: slide.title || '',
+              purpose: slide.purpose || '',
+              role: slide.role || '',
+            }));
+            setOutlineDraft({ taskId, slides });
+          } else if (res.status === 'error' || res.status === 'failed' || res.status === 'cancelled') {
+            clearInterval(intervalId);
+            setPollingIntervalId(null);
+            setShowProgress(false);
+            setLoading(false);
+            setGenError(explainGenerationError(res.errorMessage));
+          }
+        } catch (pollErr) {
+          console.error('Lỗi khi kiểm tra dàn ý:', pollErr);
+        }
+      }, 1500);
+      setPollingIntervalId(intervalId);
+    } catch (err) {
+      if (intervalId) clearInterval(intervalId);
+      setGenError(explainGenerationError(err.message, { status: err.status }));
+      setShowProgress(false);
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = () => (reviewOutline ? handlePlanOutline() : handleCreate());
+
+  // Editing the outline under review. The cover and the closing slide stay first and last.
+  const updateOutlineSlide = (index, field, value) => setOutlineDraft((draft) => ({
+    ...draft,
+    slides: draft.slides.map((slide, i) => (i === index ? { ...slide, [field]: value } : slide)),
+  }));
+  const moveOutlineSlide = (index, step) => setOutlineDraft((draft) => {
+    const target = index + step;
+    if (index <= 0 || index >= draft.slides.length - 1 || target <= 0 || target >= draft.slides.length - 1) return draft;
+    const slides = [...draft.slides];
+    [slides[index], slides[target]] = [slides[target], slides[index]];
+    return { ...draft, slides };
+  });
+  const dropOutlineSlide = () => {
+    const { from, gap } = outlineDrag;
+    if (from != null && gap != null) {
+      setOutlineDraft((draft) => ({ ...draft, slides: moveOutlineSlideTo(draft.slides, from, gap) }));
+    }
+    setOutlineDrag({ armed: null, from: null, gap: null });
+  };
+  const outlineDragOver = (event, index) => {
+    if (outlineDrag.from == null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const below = event.clientY > rect.top + rect.height / 2;
+    const last = outlineDraft.slides.length - 1;
+    const gap = Math.max(1, Math.min(last, below ? index + 1 : index));
+    if (gap !== outlineDrag.gap) setOutlineDrag((drag) => ({ ...drag, gap }));
+  };
+  const removeOutlineSlide = (index) => setOutlineDraft((draft) => ({
+    ...draft,
+    slides: draft.slides.filter((_, i) => i !== index || i === 0 || i === draft.slides.length - 1),
+  }));
+  const addOutlineSlide = () => setOutlineDraft((draft) => {
+    const slides = [...draft.slides];
+    slides.splice(slides.length - 1, 0, { key: nextOutlineKey(), source_index: null, title: '', purpose: '', role: '' });
+    return { ...draft, slides };
+  });
+  const outlineReady = Boolean(outlineDraft?.slides?.length >= 2)
+    && outlineDraft.slides.every((slide) => slide.title.trim());
+
+  const handleApproveOutline = () => {
+    if (!outlineReady) {
+      addToast(tr('Slide nào cũng cần có tiêu đề'), 'error');
+      return;
+    }
+    const reviewed = {
+      taskId: outlineDraft.taskId,
+      slides: outlineDraft.slides.map(({ source_index, title, purpose }) => ({
+        source_index: Number.isInteger(source_index) ? source_index : null,
+        title: title.trim(),
+        purpose: purpose.trim(),
+      })),
+    };
+    setOutlineDraft(null);
+    handleCreate(reviewed);
+  };
+
   // Create project
-  const handleCreate = async () => {
+  const handleCreate = async (reviewedOutline = null) => {
     if (!promptQuality.valid) {
       addToast(promptQuality.message, 'error');
       return;
@@ -328,6 +475,10 @@ export default function GeneratePage() {
 
     let intervalId = null;
     setGenError(null);
+    setProgressKind('deck');
+    setPreview(null);
+    setPreviewRevealed(false);
+    setDrawingImages(false);
 
     try {
       setLoading(true);
@@ -335,7 +486,7 @@ export default function GeneratePage() {
       setProgressStatus(tr('Đang chuẩn bị bài trình chiếu...'));
       setShowProgress(true);
       const promptText = form.prompt.trim();
-      
+
       const project = await projectService.create(
         promptText,
         // Every prompt gets its own template, derived from the subject, unless the user picked one.
@@ -345,6 +496,9 @@ export default function GeneratePage() {
         uploadedFileData?.fileName || null,
         uploadedFileData?.fileSize || null,
         uploadedFileData?.sourceDocId || null,
+        false,
+        deckMode,
+        reviewedOutline,
       );
       
       addProject(project);
@@ -370,16 +524,25 @@ export default function GeneratePage() {
           const status = res.aiStatus || 'processing';
           
           setProgressVal(pct);
-          setProgressStatus(getProgressMessage(pct, status));
+          setDrawingImages(Boolean(res.result?.images));
+          setProgressStatus(getProgressMessage(pct, status, Boolean(res.result?.images)));
+          const previewSlides = res.result?.preview?.slides;
+          if (Array.isArray(previewSlides) && previewSlides.length) {
+            setPreview({ stage: res.result.preview.stage, slides: previewSlides });
+          }
 
           if (res.projectStatus === 1) {
             clearInterval(intervalId);
             setPollingIntervalId(null);
             updateProject(project.id, { status: 1 });
-            setShowProgress(false);
-            setLoading(false);
             addToast('🎉 Tạo slide thành công!', 'success');
-            navigate(`/editor/${project.id}`);
+            // The blurred draft comes into focus for a moment before the finished deck opens.
+            setPreviewRevealed(true);
+            setTimeout(() => {
+              setShowProgress(false);
+              setLoading(false);
+              navigate(`/editor/${project.id}`);
+            }, 700);
           } else if (status === 'failed' || status === 'error' || res.projectStatus === 2) {
             clearInterval(intervalId);
             setPollingIntervalId(null);
@@ -498,7 +661,7 @@ export default function GeneratePage() {
                         <button type="button" className="gen2-error-btn primary" onClick={() => navigate('/pricing')}>{tr('Nâng cấp gói')}</button>
                       )}
                       {genError.action === 'retry' && (
-                        <button type="button" className="gen2-error-btn primary" onClick={handleCreate} disabled={loading}>{tr('Thử lại')}</button>
+                        <button type="button" className="gen2-error-btn primary" onClick={handleSubmit} disabled={loading}>{tr('Thử lại')}</button>
                       )}
                       <button type="button" className="gen2-error-btn" onClick={() => setGenError(null)}>{tr('Đóng')}</button>
                     </div>
@@ -526,6 +689,28 @@ export default function GeneratePage() {
                   disabled={loading || uploading}
                 >
                   {tr(suggestion.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Kind of deck */}
+          <div className="gen2-field">
+            <label className="gen2-label"><Shapes size={15} /> {tr('Loại bài')}</label>
+            <div className="gen2-mode-grid" role="radiogroup" aria-label={tr('Loại bài')}>
+              {DECK_MODES.map(({ value, label, hint, icon: Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={deckMode === value}
+                  className={`gen2-count-btn gen2-mode-btn${deckMode === value ? ' active' : ''}`}
+                  onClick={() => setDeckMode(value)}
+                  disabled={loading || uploading}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <b>{tr(label)}</b>
+                  <span>{tr(hint)}</span>
                 </button>
               ))}
             </div>
@@ -581,15 +766,36 @@ export default function GeneratePage() {
             )}
           </div>
 
+          <div className={`gen2-review-toggle${reviewOutline ? ' is-on' : ''}`}>
+            <ListChecks size={18} className="gen2-review-icon" aria-hidden="true" />
+            <span className="gen2-review-text" id="gen-review-label">
+              <strong>{tr('Xem và sửa dàn ý trước khi tạo slide')}</strong>
+              <small>{reviewOutline ? tr('Bạn duyệt dàn ý, rồi AI mới viết slide') : tr('AI viết thẳng toàn bộ bài')}</small>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reviewOutline}
+              aria-labelledby="gen-review-label"
+              className={`gen2-switch${reviewOutline ? ' on' : ''}`}
+              onClick={() => setReviewOutline((value) => !value)}
+              disabled={loading}
+            />
+          </div>
+
           <button
             id="create-btn"
             className="btn btn-primary btn-lg gen2-submit"
-            onClick={handleCreate}
+            onClick={handleSubmit}
             disabled={loading || uploading || !promptQuality.valid}
           >
             {loading && !showProgress ? (
               <>
                 <Loader2 size={18} className="spin" /> {tr('Đang chuẩn bị bài trình chiếu...')}
+              </>
+            ) : reviewOutline ? (
+              <>
+                <ListChecks size={18} /> {tr('Lập dàn ý')} <ChevronRight size={18} />
               </>
             ) : (
               <>
@@ -698,11 +904,11 @@ export default function GeneratePage() {
           <div className="gen2-progress-modal">
             <div className="gen2-progress-header">
               <Sparkles size={32} className="gen2-progress-sparkle spin-slow" />
-              <h3>{tr('Đang tạo bài trình chiếu')}</h3>
+              <h3>{progressKind === 'outline' ? tr('Đang lập dàn ý') : tr('Đang tạo bài trình chiếu')}</h3>
             </div>
             
             <div className="gen2-progress-circle-container">
-              <div className="gen2-progress-circle">
+              <div className="gen2-progress-circle" style={{ '--pct': progressVal }}>
                 <span className="gen2-progress-percent">{progressVal}%</span>
               </div>
             </div>
@@ -714,16 +920,27 @@ export default function GeneratePage() {
             </div>
             
             <p className="gen2-progress-status">{progressStatus}</p>
-            
+
+            <div className="gen2-preview">
+              {progressKind === 'deck' && <GenerationSteps pct={progressVal} drawingImages={drawingImages} />}
+              <GenerationPreview
+                preview={progressKind === 'deck' ? preview : null}
+                revealed={previewRevealed}
+                placeholders={progressKind === 'deck' ? 10 : 6}
+              />
+            </div>
+
             <div className="gen2-progress-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleTrackOnDashboard}
-              >
-                <LayoutDashboard size={16} />
-                {tr('Theo dõi ở Dashboard')}
-              </button>
+              {progressKind === 'deck' && (
+                <button
+                  type="button"
+                  className="btn gen2-progress-track"
+                  onClick={handleTrackOnDashboard}
+                >
+                  <LayoutDashboard size={16} />
+                  {tr('Theo dõi ở Dashboard')}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn gen2-progress-cancel"
@@ -731,6 +948,108 @@ export default function GeneratePage() {
               >
                 {tr('Hủy tác vụ')}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {outlineDraft && (
+        <div className="gen2-outline-overlay" role="presentation">
+          <div className="gen2-outline-dialog" role="dialog" aria-modal="true" aria-labelledby="outline-title">
+            <div className="gen2-outline-head">
+              <h2 id="outline-title">{tr('Dàn ý bài trình chiếu')}</h2>
+              <p>{tr('Sửa tiêu đề và nội dung chính, thêm, xóa hoặc kéo ⋮⋮ để đổi thứ tự slide. AI sẽ viết từng slide đúng theo dàn ý này.')}</p>
+            </div>
+            <div className="gen2-outline-list">
+              {outlineDraft.slides.map((slide, index) => {
+                const fixed = index === 0 || index === outlineDraft.slides.length - 1;
+                const roleLabel = index === 0 ? 'Bìa' : OUTLINE_ROLE_LABELS[slide.role];
+                const dragging = outlineDrag.from === index;
+                const showGap = outlineDrag.from != null
+                  && outlineDrag.gap !== outlineDrag.from && outlineDrag.gap !== outlineDrag.from + 1;
+                const lineAbove = showGap && outlineDrag.gap === index;
+                const lineBelow = showGap && outlineDrag.gap === index + 1 && index === outlineDraft.slides.length - 2;
+                return (
+                  <div
+                    key={slide.key}
+                    className={`outline-item${fixed ? ' fixed' : ''}${dragging ? ' is-dragging' : ''}${lineAbove ? ' drop-above' : ''}${lineBelow ? ' drop-below' : ''}`}
+                    draggable={!fixed && outlineDrag.armed === index}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', String(index));
+                      setOutlineDrag({ armed: index, from: index, gap: null });
+                    }}
+                    onDragOver={(event) => outlineDragOver(event, index)}
+                    onDrop={(event) => { event.preventDefault(); dropOutlineSlide(); }}
+                    onDragEnd={() => setOutlineDrag({ armed: null, from: null, gap: null })}
+                  >
+                    {fixed ? (
+                      <span className="outline-grip is-fixed" aria-hidden="true" />
+                    ) : (
+                      <span
+                        className="outline-grip"
+                        title={tr('Kéo để đổi vị trí')}
+                        aria-hidden="true"
+                        onPointerDown={() => setOutlineDrag((drag) => ({ ...drag, armed: index }))}
+                        onPointerUp={() => setOutlineDrag((drag) => (drag.from == null ? { ...drag, armed: null } : drag))}
+                      >
+                        <GripVertical size={16} />
+                      </span>
+                    )}
+                    <span className="outline-num">{index + 1}</span>
+                    <div className="outline-fields">
+                      <div className="outline-title-row">
+                        <input
+                          className="outline-title-input"
+                          value={slide.title}
+                          onChange={(event) => updateOutlineSlide(index, 'title', event.target.value)}
+                          placeholder={tr('Tiêu đề slide')}
+                          maxLength={200}
+                          aria-label={`${tr('Tiêu đề slide')} ${index + 1}`}
+                        />
+                        {roleLabel && <span className="outline-role">{tr(roleLabel)}</span>}
+                      </div>
+                      <textarea
+                        className="outline-purpose-input"
+                        value={slide.purpose}
+                        onChange={(event) => updateOutlineSlide(index, 'purpose', event.target.value)}
+                        placeholder={tr('Slide này trình bày gì')}
+                        maxLength={600}
+                        rows={2}
+                        aria-label={`${tr('Nội dung chính của slide')} ${index + 1}`}
+                      />
+                    </div>
+                    <div className="outline-actions">
+                      <button type="button" className="outline-action-btn" onClick={() => moveOutlineSlide(index, -1)}
+                        disabled={fixed || index <= 1} title={tr('Đưa lên')} aria-label={tr('Đưa lên')}>
+                        <ArrowUp size={14} />
+                      </button>
+                      <button type="button" className="outline-action-btn" onClick={() => moveOutlineSlide(index, 1)}
+                        disabled={fixed || index >= outlineDraft.slides.length - 2} title={tr('Đưa xuống')} aria-label={tr('Đưa xuống')}>
+                        <ArrowDown size={14} />
+                      </button>
+                      <button type="button" className="outline-action-btn del" onClick={() => removeOutlineSlide(index)}
+                        disabled={fixed} title={tr('Xóa slide')} aria-label={tr('Xóa slide')}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              <button type="button" className="gen2-add-slide" onClick={addOutlineSlide} disabled={outlineDraft.slides.length >= 40}>
+                <Plus size={15} /> {tr('Thêm slide')}
+              </button>
+            </div>
+            <div className="gen2-outline-foot">
+              <span className="gen2-outline-count">{outlineDraft.slides.length} {tr('slide')}</span>
+              <div className="gen2-outline-buttons">
+                <button type="button" className="btn btn-secondary" onClick={() => setOutlineDraft(null)}>
+                  {tr('Quay lại')}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={handleApproveOutline} disabled={!outlineReady}>
+                  <Sparkles size={16} /> {tr('Tạo slide theo dàn ý')}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -626,9 +626,12 @@ export default function ScriptPage() {
             <p className="sp-desc">{tr('Tải slide lên, AI viết lời thoại cho từng slide. Xem và sửa xong thì xuất Excel.')}</p>
           </div>
           {view === 'list' ? (
-            <button type="button" className="btn btn-primary sp-new" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
-              <Plus size={17} /> {tr('Tạo kịch bản mới')}
-            </button>
+            // With no saved sets the empty state below carries this action.
+            (setsLoading || sets.length > 0) && (
+              <button type="button" className="btn btn-primary sp-new" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
+                <Plus size={17} /> {tr('Tạo kịch bản mới')}
+              </button>
+            )
           ) : !opening && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={backToList}>
               <ArrowLeft size={14} /> {tr('Danh sách kịch bản')}
@@ -719,13 +722,14 @@ export default function ScriptPage() {
               </div>
             )}
             {!setsLoading && sets.length === 0 && (
-              <div className="sp-card sp-empty">
+              <div className="sp-empty">
                 <span className="sp-empty-icon"><Clapperboard size={26} /></span>
                 <h3>{tr('Chưa có bộ kịch bản nào')}</h3>
                 <p>{tr('Tải file slide lên, AI viết lời thoại cho từng slide. Kịch bản tạo xong sẽ tự lưu ở đây.')}</p>
                 <button type="button" className="btn btn-primary" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
                   <Plus size={16} /> {tr('Tạo kịch bản mới')}
                 </button>
+                <small>{tr('PPTX hoặc PDF, tối đa 50 MB mỗi file')}</small>
               </div>
             )}
             {!setsLoading && sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">{tr('Không có bộ nào khớp “{{query}}”.', { query: search })}</p>}

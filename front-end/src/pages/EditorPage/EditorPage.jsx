@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import ElementCanvas from '../../components/slides/ElementCanvas';
@@ -34,6 +34,8 @@ import {
   Undo2, Redo2, Copy, Trash2, GripVertical, Plus, ZoomIn, ZoomOut, UploadCloud,
   ImagePlus, Scissors, Type, BarChart3, ChevronDown, MonitorPlay, Hash, AlertCircle
 } from 'lucide-react';
+import { GenerationPreview, GenerationSteps } from '../../components/generation/GenerationProgress';
+import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import './EditorPage.css';
 
 const DEFAULT_LEFT_PANEL_WIDTH = 180;
@@ -388,11 +390,17 @@ export default function EditorPage() {
         const progress = await projectService.getProgress(id);
         if (disposed) return;
         const value = Math.max(0, Math.min(100, Number(progress?.progress) || 0));
-        setGenerationProgress({
+        const drawingImages = Boolean(progress?.result?.images);
+        const previewSlides = progress?.result?.preview?.slides;
+        setGenerationProgress((current) => ({
           active: true,
           value,
-          status: progress?.errorMessage || progress?.aiStatus || 'AI đang tạo nội dung và hình ảnh...',
-        });
+          drawingImages,
+          status: progress?.errorMessage || generationMessage(value, progress?.aiStatus, drawingImages),
+          preview: Array.isArray(previewSlides) && previewSlides.length
+            ? { stage: progress.result.preview.stage, slides: previewSlides }
+            : current.preview,
+        }));
         const done = progress?.projectStatus === 1 || progress?.aiStatus === 'completed' || value >= 100;
         if (done) {
           const pages = await projectService.getSlidePages(id);
@@ -421,6 +429,29 @@ export default function EditorPage() {
       window.clearInterval(intervalId);
     };
   }, [id, projects, slides.length, updateProject]);
+
+  // While the deck is still being written, the outline or draft the AI service publishes is shown as real slides
+  // in the deck's template, blurred and read-only, with the status in a small bar above them.
+  const [draftIdx, setDraftIdx] = useState(0);
+  const draftProject = projects.find((item) => item.id === id);
+  const draftPreview = generationProgress.active && slides.length === 0 ? generationProgress.preview : null;
+  const draftSlides = useMemo(() => {
+    const items = draftPreview?.slides || [];
+    if (!items.length) return [];
+    const last = items.length - 1;
+    const pages = items.map((item, index) => ({
+      id: `draft-${index}`,
+      pageIndex: index,
+      title: item.title || '',
+      bullets: Array.isArray(item.bullets) ? item.bullets : [],
+      layout: index === 0 ? 'title' : index === last ? 'thankyou' : 'text_only',
+      pedagogicalRole: index === last ? 'summary' : '',
+    }));
+    const theme = draftProject?.templateId;
+    return formatSlideDeck(pages, draftProject?.presentationMode, isCustomTemplateId(theme) ? undefined : theme);
+  }, [draftPreview, draftProject?.templateId, draftProject?.presentationMode]);
+  const draftAt = Math.min(draftIdx, Math.max(0, draftSlides.length - 1));
+  const draftShown = draftSlides.length ? draftSlides[draftAt] : null;
 
   useEffect(() => {
     if (!centerRef.current || typeof ResizeObserver === 'undefined') return undefined;
@@ -1764,7 +1795,7 @@ export default function EditorPage() {
               <div className="thumbs-header-title">
                 <LayoutTemplate size={15} />
                 <span>Slides</span>
-                <span className="thumbs-header-count">{slides.length}</span>
+                <span className="thumbs-header-count">{slides.length || draftSlides.length}</span>
               </div>
               <button type="button" className="thumbs-add" onClick={() => addSlide()} title={tr('Thêm slide mới')} aria-label={tr('Thêm slide')}>
                 <Plus size={15} strokeWidth={2.4} />
@@ -1792,6 +1823,20 @@ export default function EditorPage() {
               setSelectedSlideIndexes(new Set(slides.map((_, index) => index)));
             }}
           >
+            {slides.length === 0 && draftSlides.map((sl, i) => (
+              <button
+                key={sl.id || i}
+                type="button"
+                className={`thumb2 is-draft ${i === draftAt ? 'active' : ''}`}
+                onClick={() => setDraftIdx(i)}
+                aria-label={`${tr('Bản nháp')} ${i + 1}`}
+              >
+                <span className="thumb2-num">{i + 1}</span>
+                <div className="thumb2-preview" aria-hidden="true">
+                  <UnifiedSlideView slide={sl} theme={templateId} scale={Math.max(0.1, (leftPanelWidth - 42) / 960)} />
+                </div>
+              </button>
+            ))}
             {slides.map((sl, i) => (
               <div
                 key={`${sl.id || 'new'}-${i}`}
@@ -1841,7 +1886,11 @@ export default function EditorPage() {
         {/* ── CENTER: Editable slide ── */}
         <div className="editor2-center" ref={centerRef}>
           <div className="e2-slide-nav">
-            <button className="e2-nav-btn" onClick={() => setActiveIdx(Math.max(0, activeIdx - 1))} disabled={activeIdx === 0 || slides.length === 0}>
+            <button
+              className="e2-nav-btn"
+              onClick={() => (draftShown ? setDraftIdx(Math.max(0, draftAt - 1)) : setActiveIdx(Math.max(0, activeIdx - 1)))}
+              disabled={draftShown ? draftAt === 0 : activeIdx === 0 || slides.length === 0}
+            >
               <ChevronLeft size={20}/>
             </button>
 
@@ -1858,13 +1907,32 @@ export default function EditorPage() {
                     </div>
                   ) : slides.length === 0 ? (
                     <div className="e2-slide-state e2-slide-state-empty">
-                      {generationProgress.active ? (
+                      {generationProgress.active && draftShown ? (
+                        <div className="e2-draft-stage">
+                          <div className="e2-draft-slide" aria-hidden="true">
+                            <ElementCanvas slide={draftShown} theme={templateId} scale={scale} onUpdate={() => {}} readonly />
+                          </div>
+                          <div className="e2-draft-status" role="status">
+                            <Loader2 size={16} className="spin" />
+                            <span className="e2-draft-step">
+                              {tr(GENERATION_STEPS[generationStep(generationProgress.value, generationProgress.drawingImages)])}
+                            </span>
+                            <span className="e2-draft-text">{tr(generationProgress.status)}</span>
+                            <span className="e2-draft-pct">{generationProgress.value}%</span>
+                            <span className="e2-draft-bar"><span style={{ width: `${generationProgress.value}%` }} /></span>
+                          </div>
+                        </div>
+                      ) : generationProgress.active ? (
                         <div className="e2-generation-wait">
-                          <Loader2 size={34} className="spin"/>
-                          <strong>{tr('Đang tạo bài trình chiếu')}</strong>
+                          <div className="e2-generation-head">
+                            <Loader2 size={22} className="spin"/>
+                            <strong>{tr('Đang tạo bài trình chiếu')}</strong>
+                            <span className="e2-generation-pct">{generationProgress.value}%</span>
+                          </div>
                           <div className="e2-generation-track"><span style={{ width: `${generationProgress.value}%` }}/></div>
-                          <span>{generationProgress.value}%</span>
-                          <small>{generationProgress.status}</small>
+                          <small>{tr(generationProgress.status)}</small>
+                          <GenerationSteps pct={generationProgress.value} drawingImages={generationProgress.drawingImages} />
+                          <GenerationPreview preview={generationProgress.preview} placeholders={8} />
                         </div>
                       ) : (
                         <>
@@ -1892,7 +1960,9 @@ export default function EditorPage() {
 
               {/* Slide indicator */}
               <div className="e2-slide-info">
-                <span className="e2-slide-counter">{activeIdx + 1} / {slides.length || 0}</span>
+                <span className="e2-slide-counter">
+                  {draftShown ? `${draftAt + 1} / ${draftSlides.length}` : `${activeIdx + 1} / ${slides.length || 0}`}
+                </span>
                 <div className="e2-zoom-controls">
                   <button type="button" onClick={() => setZoomPercent((value) => Math.max(50, value - 10))} disabled={zoomPercent <= 50} title={tr('Thu nhỏ')} aria-label={tr('Thu nhỏ')}><ZoomOut size={14} /></button>
                   <button type="button" className="e2-zoom-value" onClick={() => setZoomPercent(100)} title={tr('Vừa màn hình')}>{zoomPercent}%</button>
@@ -1901,7 +1971,13 @@ export default function EditorPage() {
               </div>
             </div>
 
-            <button className="e2-nav-btn" onClick={() => setActiveIdx(Math.min(slides.length - 1, activeIdx + 1))} disabled={activeIdx === slides.length - 1 || slides.length === 0}>
+            <button
+              className="e2-nav-btn"
+              onClick={() => (draftShown
+                ? setDraftIdx(Math.min(draftSlides.length - 1, draftAt + 1))
+                : setActiveIdx(Math.min(slides.length - 1, activeIdx + 1)))}
+              disabled={draftShown ? draftAt >= draftSlides.length - 1 : activeIdx === slides.length - 1 || slides.length === 0}
+            >
               <ChevronRight size={20}/>
             </button>
           </div>

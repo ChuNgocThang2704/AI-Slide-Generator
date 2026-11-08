@@ -6,6 +6,8 @@ import { resolveAssetUrl } from '../../utils/assetUrl';
 import AssetImage from './AssetImage';
 import { inferImageFit } from '../../utils/imageFit';
 import { withGeneratedThemes, isGeneratedTheme, buildGeneratedTheme } from '../../utils/generatedTheme';
+import { isOutlineDecor, ornamentsClearOf, themeOrnaments } from '../../utils/themeOrnaments';
+import { ShapeGlyph } from './ElementGlyphs';
 
 // ─────────────────────────────────────────────
 // Template Themes (colors, fonts, accent styles)
@@ -142,9 +144,27 @@ const THEMES = withGeneratedThemes(BASE_THEMES, (built) => built.theme);
 // ─────────────────────────────────────────────
 // Decorative background shapes per template
 // ─────────────────────────────────────────────
-function GeneratedDecorations({ code }) {
+function GeneratedDecorations({ code, elements }) {
   const built = buildGeneratedTheme(code);
   if (built.theme.decorKind === 'none') return null;
+  if (isOutlineDecor(built.theme.decorKind)) {
+    // Drawn from the very shapes the PPTX export and "adopt" use, so all three look the same.
+    return (
+      <div className="slide-bg-deco" aria-hidden="true">
+        {(elements ? ornamentsClearOf(themeOrnaments(code), elements) : themeOrnaments(code)).map((piece) => (
+          <div
+            key={`${piece.shape}-${piece.x}-${piece.y}-${piece.width}`}
+            style={{
+              position: 'absolute', left: piece.x, top: piece.y, width: piece.width, height: piece.height,
+              transform: piece.rotation ? `rotate(${piece.rotation}deg)` : undefined,
+            }}
+          >
+            <ShapeGlyph element={piece} />
+          </div>
+        ))}
+      </div>
+    );
+  }
   const [ar, ag, ab] = built.accentRgb;
   const [pr, pg, pb] = built.primaryRgb;
   const accent = (alpha) => `rgba(${ar}, ${ag}, ${ab}, ${alpha})`;
@@ -206,8 +226,9 @@ function GeneratedDecorations({ code }) {
   return <div className="slide-bg-deco" aria-hidden="true">{shapes}</div>;
 }
 
-export function BgDecorations({ theme }) {
-  if (isGeneratedTheme(theme)) return <GeneratedDecorations code={theme} />;
+// `elements`: the slide's boxes, when known, so no line of the decoration runs across them.
+export function BgDecorations({ theme, elements }) {
+  if (isGeneratedTheme(theme)) return <GeneratedDecorations code={theme} elements={elements} />;
   const t = THEMES[theme] || THEMES['clean-white'];
 
   if (t.id === 'royal-purple') {

@@ -43,7 +43,7 @@ npm run build
 ## Quy tắc tích hợp
 
 - FE chỉ gọi Java API Gateway.
-- Contract request/response: [../fe_api_spec.md](../fe_api_spec.md).
+- Chi tiết request/response: [../back-end/document-service/document_api_spec.md](../back-end/document-service/document_api_spec.md).
 - Tạo project: `POST /api/document/projects`.
 - Poll: `GET /api/document/projects/{id}/progress`.
 - Lấy deck: `GET /api/document/projects/{id}/pages`.
