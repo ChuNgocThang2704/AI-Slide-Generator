@@ -2341,3 +2341,242 @@ Doanh thu hoạt động (commit 8):
 - Ba lần gọi `tr('...')` cho nút preset dùng các chuỗi đã có trong từ điển (lấy nguyên từ `AdminPage` cũ).
 - Thay đổi hành vi duy nhất so với bản cũ: không có (nút "Tải lại" gọi lại với đúng hai ngày đang hiển thị).
 
+---
+
+### Commit 8 — `refactor(front-end): add AdminRevenuePage`
+
+#### Mục đích
+
+Tách tab "Doanh thu & Giao dịch" của `AdminPage` thành một trang riêng `AdminRevenuePage`, kèm khung dùng chung
+`AdminPageFrame` và CSS dùng chung `Admin.css`. Nội dung giao diện giữ nguyên; điều thay đổi là trang tự quản lý
+dữ liệu của mình, không còn rẽ nhánh theo `activeTab`.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/pages/admin/AdminRevenuePage.jsx` | Thêm | Trang doanh thu |
+| `front-end/src/pages/admin/AdminPageFrame.jsx` | Thêm | Khung chung: khoảng đệm, biến theme, lớp phủ đang tải |
+| `front-end/src/pages/admin/Admin.css` | Thêm | CSS các trang admin, chép từ `AdminPage.css` |
+| `front-end/src/pages/admin/DateFilterBar.jsx` | Sửa | Điều chỉnh để tải lại theo state (xem bên dưới) |
+
+#### Điều chỉnh so với commit 7
+
+Khi viết trang đầu tiên dùng `DateFilterBar`, mình đối chiếu lại với `AdminPage` cũ và thấy một điểm lệch:
+ở bản cũ, `loadTabData` phụ thuộc `startDate` và `endDate`, nên **đổi ngày (gõ tay hoặc chọn preset) là tự tải lại**.
+Mô tả ở commit 7 ("nhập tay không tự tải lại") và API `onApply(start, end)` làm mất hành vi này.
+
+Cách sửa ở commit 8, để giữ đúng hành vi cũ:
+
+| Thành phần | Commit 7 | Commit 8 |
+|---|---|---|
+| Trang tải dữ liệu khi nào | Khi gọi `onApply` | Khi `startDate` hoặc `endDate` đổi (qua `useEffect`) |
+| Nút preset | `applyPreset` rồi `onApply(start, end)` | Chỉ `applyPreset`; effect lo việc tải |
+| Nút tải lại | `onApply(startDate, endDate)` | `onRefresh()` ép tải lại cùng khoảng ngày |
+| Prop của `DateFilterBar` | `range`, `onApply` | `range`, `onRefresh` |
+
+Nhờ vậy một lần chọn preset chỉ gây **một** request, và gõ ngày vẫn tải lại như trước. Phần mô tả ở commit 7 về
+luồng `onApply` nên đọc kèm mục này.
+
+#### Cấu trúc trang
+
+```mermaid
+flowchart TD
+    P["AdminRevenuePage"] --> F["AdminPageFrame<br/>loading overlay + tab-pane"]
+    F --> H["pane-header-with-filter<br/>tiêu đề + DateFilterBar"]
+    F --> B["dashboard-body (khi có dữ liệu)"]
+    B --> W["Cảnh báo giao dịch cũ chưa phân loại"]
+    B --> K["kpi-grid: 3 thẻ KPI"]
+    B --> G["dashboard-grid-2"]
+    K --> K1["Doanh thu VNĐ (PayOS)"]
+    K --> K2["Doanh thu USD (Stripe)"]
+    K --> K3["Gói cước đang hoạt động"]
+    G --> G1["Phân bổ gói dịch vụ"]
+    G --> G2["Trạng thái giao dịch"]
+```
+
+#### Luồng dữ liệu
+
+```mermaid
+sequenceDiagram
+    participant P as AdminRevenuePage
+    participant R as useDateRange
+    participant S as adminService
+    participant B as statistic-service
+    P->>R: lấy startDate, endDate
+    P->>P: useEffect (setTimeout 0)
+    P->>S: getRevenueDashboard(start, end)
+    S->>B: GET dashboard doanh thu
+    B-->>S: { summary, package_distribution, transaction_status_distribution, ... }
+    S-->>P: dữ liệu
+    alt có summary
+        P->>P: setRevenueData
+    else lỗi hoặc thiếu summary
+        P->>P: setRevenueData(null) + toast lỗi
+    end
+```
+
+#### Hai điểm đáng chú ý trong mã
+
+**1. `setTimeout(..., 0)` trong `useEffect`.** Bản cũ cũng làm vậy. Quy tắc `react-hooks/set-state-in-effect` của dự án
+không cho gọi hàm đổi state đồng bộ ngay trong thân effect; trì hoãn một nhịp vừa qua lint vừa gom các lần đổi ngày liên tiếp
+(khi gõ tay) thành một lần gọi, vì hàm dọn dẹp `clearTimeout` huỷ lần chờ trước đó.
+
+**2. Dữ liệu không hợp lệ được coi là lỗi.** Nếu API trả về nhưng thiếu `summary`, trang ném lỗi và hiện toast thay vì
+vẽ một dashboard rỗng gây hiểu nhầm là "doanh thu bằng 0".
+
+#### Mã nguồn khung dùng chung
+
+`front-end/src/pages/admin/AdminPageFrame.jsx`
+
+```jsx
+import { Loader2 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
+
+// Common wrapper of every admin page: spacing, theme variables and the loading overlay.
+export default function AdminPageFrame({ loading = false, children }) {
+  const { tr } = useI18n();
+  return (
+    <div className="admin-page page-enter">
+      <div className="admin-inner">
+        <div className="admin-layout">
+          <div className="admin-content">
+            {loading && (
+              <div className="admin-loading-overlay">
+                <Loader2 className="spin" size={24} />
+                <span>{tr('Đang tải dữ liệu báo cáo...')}</span>
+              </div>
+            )}
+            <div className="tab-pane">{children}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+#### Mã nguồn phần đầu của trang (state, tải dữ liệu, tiêu đề)
+
+`front-end/src/pages/admin/AdminRevenuePage.jsx`
+
+```jsx
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, CreditCard, DollarSign, Sparkles } from 'lucide-react';
+import { useUIStore } from '../../store';
+import { adminService } from '../../services/adminService';
+import { useI18n } from '../../i18n/I18nContext';
+import { formatCurrency, packageTone } from './adminShared.js';
+import { useDateRange } from './useDateRange.js';
+import AdminPageFrame from './AdminPageFrame.jsx';
+import DateFilterBar from './DateFilterBar.jsx';
+import GrowthBadge from './GrowthBadge.jsx';
+import './Admin.css';
+
+export default function AdminRevenuePage() {
+  const { tr } = useI18n();
+  const { addToast } = useUIStore();
+  const range = useDateRange();
+  const [loading, setLoading] = useState(false);
+  const [revenueData, setRevenueData] = useState(null);
+
+  const load = useCallback(async (start, end) => {
+    setLoading(true);
+    try {
+      const data = await adminService.getRevenueDashboard(start, end);
+      if (!data?.summary) throw new Error('Dữ liệu dashboard doanh thu không hợp lệ');
+      setRevenueData(data);
+    } catch (error) {
+      console.error('[AdminRevenuePage] Gọi API Revenue Dashboard thất bại:', error);
+      setRevenueData(null);
+      addToast(tr('Không thể tải dữ liệu doanh thu. Vui lòng kiểm tra các service.'), 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [addToast, tr]);
+
+  // Reload whenever the reporting window changes (typed dates, presets, first visit).
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(range.startDate, range.endDate), 0);
+    return () => window.clearTimeout(timer);
+  }, [load, range.startDate, range.endDate]);
+
+  return (
+    <AdminPageFrame loading={loading}>
+      {/* Header & Date Filter */}
+      <div className="pane-header-with-filter">
+        <div>
+          <h3>{tr('Báo cáo Doanh Thu & Giao Dịch')}</h3>
+          <p>{tr('Theo dõi doanh thu VNĐ/USD, số gói cước đang hoạt động và trạng thái giao dịch.')}</p>
+        </div>
+        <DateFilterBar range={range} onRefresh={() => load(range.startDate, range.endDate)} />
+      </div>
+
+      {revenueData && (
+```
+
+Phần còn lại của file (thẻ KPI, hai bảng phân bổ) là JSX chép từ `AdminPage` cũ, với hai thay thế cơ học:
+
+| Trong `AdminPage` cũ | Trong trang mới |
+|---|---|
+| `{dateFilter}` | `<DateFilterBar range={range} onRefresh={...} />` |
+| `{renderGrowthBadge(x ?? 0)}` | `<GrowthBadge growth={x ?? 0} />` |
+
+#### Về `Admin.css`
+
+File được chép từ `AdminPage.css` (235 dòng) và bỏ ba nhóm không còn dùng, còn 213 dòng:
+
+| Đã bỏ | Lý do |
+|---|---|
+| Tiêu đề trang `admin-header`, `admin-heading-icon`, `admin-title`, `admin-desc` | Thanh trên của `AdminLayout` đã hiển thị tiêu đề mục |
+| Thanh tab `admin-tabs`, `admin-tab` | Menu giờ nằm ở thanh bên |
+| `min-height: 100vh` và đệm trên 42px của `.admin-page` | Thanh trên đã chiếm chỗ; đệm trên giảm còn 28px |
+
+Mọi lớp còn lại (`kpi-card`, `panel-card`, `admin-table`, `role-switch`, `admin-modal-*`...) giữ nguyên tên
+để JSX chép sang không cần đổi class. Biến màu `--adm-*` vẫn được khai báo trên `.admin-page`, và `AdminPageFrame`
+chính là phần tử mang class này.
+
+#### Vì sao có `AdminPageFrame`
+
+Bản cũ lồng bốn cấp thẻ (`admin-page > admin-inner > admin-layout > admin-content`) và đặt lớp phủ "Đang tải" ngay trong
+`admin-content`. Bốn trang mới đều cần đúng cấu trúc này; chép lại bốn lần sẽ dễ lệch. Khung nhận hai thứ:
+
+| Prop | Ý nghĩa |
+|---|---|
+| `loading` | `true` thì hiện lớp phủ mờ với biểu tượng quay |
+| `children` | Nội dung trang, đặt trong `div.tab-pane` |
+
+#### Đối chiếu hành vi với bản cũ
+
+| Hành vi | Bản cũ | Trang mới |
+|---|---|---|
+| Khoảng ngày mặc định | Mùng 1 tháng này đến hôm nay | Giống |
+| Đổi ngày thì tải lại | Có | Có |
+| Dữ liệu lỗi | Toast, `revenueData = null` | Giống |
+| Cảnh báo giao dịch chưa phân loại | Có | Có |
+| Kiểm tra quyền admin trong trang | Có, rồi `navigate('/dashboard')` | Không; `AdminRoute` lo (commit 12 gắn vào router) |
+| Tiêu đề lớn "Quản trị hệ thống" | Có | Không; thanh trên hiển thị tên mục |
+
+#### Kiểm tra
+
+```bash
+cd front-end
+npx eslint src/pages/admin
+```
+
+Trang chưa được router dùng nên chưa mở được trong trình duyệt ở commit này; việc kiểm tra bằng mắt thực hiện sau
+commit 12. Các điểm cần xem lúc đó:
+
+| # | Mục | Kết quả mong đợi |
+|---|---|---|
+| 1 | Mở `/admin/revenue` | Ba thẻ KPI và hai bảng phân bổ hiển thị |
+| 2 | Bấm "7 ngày" | Một request duy nhất tới API doanh thu |
+| 3 | Tắt `statistic-service` rồi tải lại | Toast "Không thể tải dữ liệu doanh thu", không còn số liệu cũ |
+| 4 | Chuyển theme sáng/tối | Thẻ KPI đổi màu theo theme |
+
+#### Ghi chú cho người review
+
+- Trang này chưa được import ở đâu nên `vite build` không đóng gói nó; ESLint là bước kiểm tra cú pháp ở commit này.
+- `Admin.css` được import trực tiếp trong từng trang, nên trang nào được tải cũng kéo theo CSS (Vite loại bỏ trùng lặp).
+- File `AdminPage.css` cũ vẫn còn đến commit 12; hai file CSS không xung đột vì chỉ một trong hai được import tại một thời điểm.
+
