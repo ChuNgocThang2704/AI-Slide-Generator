@@ -199,18 +199,25 @@ html[data-theme='light'] .admin-sidebar-link.active { color: #4f46c8; background
   position: sticky;
   top: 0;
   z-index: 90;
-  min-height: 60px;
+  min-height: 84px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 clamp(20px, 4vw, 56px);
+  padding: 12px clamp(20px, 4vw, 56px);
   background: color-mix(in srgb, var(--app-canvas) 88%, transparent);
   border-bottom: 1px solid var(--app-border);
   backdrop-filter: blur(8px);
 }
 
-.admin-topbar-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.admin-topbar-title {
+  margin: 0;
+  font-family: 'Be Vietnam Pro', sans-serif;
+  font-size: clamp(1.4rem, 2.4vw, 2rem);
+  font-weight: 800;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
 .admin-topbar-actions { display: flex; align-items: center; gap: 10px; }
 
 .admin-main { min-width: 0; }

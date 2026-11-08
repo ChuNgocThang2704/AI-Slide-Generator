@@ -3623,3 +3623,18 @@ Mọi API quản trị phải tiếp tục có `@PreAuthorize("hasRole('ADMIN')"
 | Tách bảng dịch i18n thành nhiều file theo khu vực | `I18nProvider.jsx` đang gần 1000 dòng |
 | Thêm kiểm thử giao diện cho `AdminRoute` | Hiện chỉ kiểm tra bằng tay |
 
+---
+
+## Chỉnh sửa sau khi xem giao diện thật
+
+Sau khi xem giao diện chạy thực tế, có ba điểm được tinh chỉnh (ghi đè một phần các mô tả ở commit 4, 5 và 14):
+
+| Hạng mục | Trước | Sau |
+|---|---|---|
+| Tiêu đề trang ở thanh trên (`.admin-topbar-title`, `AdminLayout.css`) | Cỡ nhỏ `1.05rem`, chữ thường | Cỡ to `clamp(1.4rem, 2.4vw, 2rem)`, đậm 800, **in hoa**, cùng phông với tiêu đề "Xin chào" của người dùng; thanh trên cao 84px. Tiêu đề phụ trong nội dung (`h3`) giữ cỡ nhỏ như cũ |
+| Nút trong thanh bên admin | Biểu tượng `ArrowLeftRight`, nhãn "Chuyển sang giao diện người dùng" | Biểu tượng `Home`, nhãn "Trang người dùng" |
+| Lối vào admin ở giao diện USER | Mục "Vào trang quản trị" trong nhóm menu của sidebar | Nút gọn "Quản trị" (biểu tượng khiên) nằm cùng hàng với nút ngôn ngữ và nút theme, chỉ hiện với ADMIN |
+| Nhãn trong `Navbar` (menu thả xuống, menu di động) | Vào trang quản trị | Quản trị |
+
+`InterfaceSwitchers` nhận thêm `children` để sidebar USER đặt nút "Quản trị" vào cùng hàng với hai nút chuyển đổi.
+Khi sidebar thu gọn, nút chỉ còn biểu tượng. Chuỗi tiếng Anh tương ứng: "User site" và "Admin".

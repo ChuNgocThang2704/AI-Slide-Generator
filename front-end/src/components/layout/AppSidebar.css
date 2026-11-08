@@ -154,6 +154,29 @@
   justify-content: flex-start;
 }
 
+.app-sidebar-admin-btn {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 11px;
+  color: #675ff0;
+  font-size: .8rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  background: rgba(108, 99, 255, .1);
+  border: 1px solid rgba(108, 99, 255, .28);
+  border-radius: 8px;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.app-sidebar-admin-btn:hover { background: rgba(108, 99, 255, .18); border-color: rgba(108, 99, 255, .5); }
+html[data-theme='light'] .app-sidebar-admin-btn { color: #4f46c8; }
+.app-sidebar.is-collapsed .app-sidebar-admin-btn { width: 36px; padding: 0; }
+.app-sidebar.is-collapsed .app-sidebar-admin-btn span { display: none; }
+
 .app-sidebar-profile { position: relative; }
 
 .app-sidebar-user {

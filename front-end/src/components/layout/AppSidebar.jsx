@@ -64,7 +64,6 @@ export default function AppSidebar() {
       items: [
         { to: '/pricing', label: tr('Bảng giá'), icon: CreditCard },
         { to: '/settings', label: tr('Tài khoản'), icon: Settings },
-        ...(canManage ? [{ to: '/admin', label: tr('Vào trang quản trị'), icon: Shield }] : []),
       ],
     },
   ];
@@ -134,7 +133,14 @@ export default function AppSidebar() {
 
       <div className="app-sidebar-bottom">
         <div className="app-sidebar-switchers" aria-label={tr('Tùy chọn giao diện')}>
-          <InterfaceSwitchers />
+          <InterfaceSwitchers>
+            {canManage && (
+              <Link to="/admin" className="app-sidebar-admin-btn" title={tr('Quản trị')} aria-label={tr('Quản trị')}>
+                <Shield size={16} />
+                <span>{tr('Quản trị')}</span>
+              </Link>
+            )}
+          </InterfaceSwitchers>
         </div>
         <div className={`app-sidebar-profile${profileOpen ? ' profile-open' : ''}`}>
           {profileOpen && (
