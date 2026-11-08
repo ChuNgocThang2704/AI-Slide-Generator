@@ -2129,3 +2129,215 @@ trình duyệt. Mọi thứ cần JSX (như huy hiệu tăng trưởng) nằm �
 - Commit chỉ thêm file nên không thể làm hỏng trang admin hiện tại.
 - `GrowthBadge` dùng lớp CSS `growth-badge` đã có trong `AdminPage.css`; file CSS dùng chung cho các trang mới được tạo ở commit 8.
 
+---
+
+### Commit 7 — `refactor(front-end): extract date range filter`
+
+#### Mục đích
+
+Hai trang thống kê (Doanh thu, Hoạt động) cùng cần một khoảng ngày và các nút chọn nhanh "7 ngày / Tháng này /
+Năm nay / Tải lại". Ở `AdminPage` cũ, state ngày, hàm `handleApplyPreset` và JSX `dateFilter` nằm trong component lớn.
+Commit này tách thành một hook và một component để hai trang dùng lại mà không chép.
+
+#### File thay đổi
+
+| File | Loại | Nội dung |
+|---|---|---|
+| `front-end/src/pages/admin/useDateRange.js` | Thêm | Hook giữ `startDate`, `endDate`, `applyPreset` |
+| `front-end/src/pages/admin/DateFilterBar.jsx` | Thêm | Thanh lọc ngày dùng hook trên |
+
+#### Từ code cũ sang code mới
+
+| Phần | Ở `AdminPage` cũ | Ở code mới |
+|---|---|---|
+| State `startDate`, `endDate` | `useState` trong component | `useDateRange()` |
+| Tính ngày bắt đầu theo preset | `handleApplyPreset(days)` | `applyPreset(preset)` |
+| Tải lại sau khi chọn preset | Gọi `loadTabData(start, end)` ngay trong hàm | Component gọi `onApply(start, end)` |
+| JSX của thanh lọc | Biến `dateFilter` | `<DateFilterBar range onApply />` |
+
+#### Luồng khi bấm một nút preset
+
+```mermaid
+sequenceDiagram
+    actor U as Admin
+    participant B as DateFilterBar
+    participant H as useDateRange
+    participant P as Trang (Revenue / Activity)
+    participant A as adminService
+
+    U->>B: Bấm "Tháng này"
+    B->>H: applyPreset('month')
+    H->>H: setStartDate, setEndDate
+    H-->>B: { start, end }
+    B->>P: onApply(start, end)
+    P->>A: getRevenueDashboard(start, end)
+    A-->>P: dữ liệu
+    P->>P: setRevenueData(dữ liệu)
+```
+
+#### Vì sao `applyPreset` phải trả về `{ start, end }`
+
+`setStartDate` và `setEndDate` của React không đổi giá trị ngay trong lần chạy hiện tại; chúng chỉ lên lịch cập nhật cho lần
+render kế. Nếu trang gọi tải dữ liệu bằng `startDate` đọc từ state, nó vẫn thấy **ngày cũ**.
+Vì vậy hàm trả luôn khoảng ngày vừa tính, và trang tải dữ liệu bằng giá trị này. Bản cũ làm đúng như vậy bằng cách truyền
+`loadTabData(start, end)` thủ công; hook giữ nguyên ý đó nhưng gói gọn lại.
+
+```text
+  Sai:  setStartDate(start); load(startDate)   → load nhận ngày CŨ
+  Đúng: const r = applyPreset('month'); load(r.start, r.end)
+```
+
+#### Các preset
+
+| Preset | Khoảng ngày | Ví dụ khi hôm nay là 2026-11-18 |
+|---|---|---|
+| `7` | 7 ngày gần nhất, tính cả hôm nay | 2026-11-12 đến 2026-11-18 |
+| `'month'` | Từ mùng 1 tháng này đến hôm nay | 2026-11-01 đến 2026-11-18 |
+| `'year'` | Từ 1 tháng 1 năm nay đến hôm nay | 2026-01-01 đến 2026-11-18 |
+| Mặc định khi mở trang | Giống `'month'` | 2026-11-01 đến 2026-11-18 |
+
+Công thức 7 ngày: `ngày hôm nay - (7 - 1)`, trừ 1 vì hôm nay đã được tính là ngày đầu tiên của khoảng.
+
+#### Mã nguồn hook
+
+`front-end/src/pages/admin/useDateRange.js`
+
+```js
+import { useCallback, useState } from 'react';
+import { toLocalDateInput } from './adminShared.js';
+
+// The reporting window shared by the revenue and activity pages.
+// Starts at the first day of the current month and ends today.
+export function useDateRange() {
+  const [startDate, setStartDate] = useState(() => {
+    const today = new Date();
+    return toLocalDateInput(new Date(today.getFullYear(), today.getMonth(), 1));
+  });
+  const [endDate, setEndDate] = useState(() => toLocalDateInput(new Date()));
+
+  // preset: a number of days (7), 'month' for this month or 'year' for this year.
+  // Returns the new range so the caller can reload with it before state has re-rendered.
+  const applyPreset = useCallback((preset) => {
+    const today = new Date();
+    const end = toLocalDateInput(today);
+    let start;
+    if (preset === 'year') {
+      start = `${today.getFullYear()}-01-01`;
+    } else if (preset === 'month') {
+      start = toLocalDateInput(new Date(today.getFullYear(), today.getMonth(), 1));
+    } else {
+      const from = new Date(today);
+      from.setDate(from.getDate() - (preset - 1));
+      start = toLocalDateInput(from);
+    }
+    setStartDate(start);
+    setEndDate(end);
+    return { start, end };
+  }, []);
+
+  return { startDate, endDate, setStartDate, setEndDate, applyPreset };
+}
+```
+
+#### Mã nguồn component
+
+`front-end/src/pages/admin/DateFilterBar.jsx`
+
+```jsx
+import { RefreshCw } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
+
+// range: the object returned by useDateRange().
+// onApply(start, end): called when the user picks a preset or presses reload.
+export default function DateFilterBar({ range, onApply }) {
+  const { tr } = useI18n();
+  const { startDate, endDate, setStartDate, setEndDate, applyPreset } = range;
+  const pick = (preset) => {
+    const { start, end } = applyPreset(preset);
+    onApply(start, end);
+  };
+
+  return (
+    <div className="date-filter-bar">
+      <div className="date-inputs">
+        <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="date-input" aria-label={tr('Từ ngày')} />
+        <span>{tr('đến')}</span>
+        <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="date-input" aria-label={tr('Đến ngày')} />
+      </div>
+      <div className="filter-presets">
+        <button type="button" className="preset-btn" onClick={() => pick(7)}>{tr('7 ngày')}</button>
+        <button type="button" className="preset-btn" onClick={() => pick('month')}>{tr('Tháng này')}</button>
+        <button type="button" className="preset-btn" onClick={() => pick('year')}>{tr('Năm nay')}</button>
+        <button type="button" className="refresh-btn" onClick={() => onApply(startDate, endDate)} title={tr('Tải lại')} aria-label={tr('Tải lại')}>
+          <RefreshCw size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
+```
+
+#### Giao diện
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│ [ 2026-11-01 ]  đến  [ 2026-11-18 ]   [7 ngày] [Tháng này]      │
+│                                        [Năm nay] [⟳]            │
+└─────────────────────────────────────────────────────────────────┘
+        date-inputs                          filter-presets
+```
+
+Các lớp CSS `date-filter-bar`, `date-inputs`, `date-input`, `filter-presets`, `preset-btn`, `refresh-btn` đã có
+trong `AdminPage.css` cũ và được chuyển sang `Admin.css` ở commit 8.
+
+#### Props và hợp đồng
+
+| Prop | Kiểu | Bắt buộc | Ý nghĩa |
+|---|---|---|---|
+| `range` | Object từ `useDateRange()` | Có | Truyền cả object để thanh lọc đọc và ghi cùng một state với trang |
+| `onApply` | `(start, end) => void` | Có | Gọi khi cần tải lại dữ liệu |
+
+Nhập tay vào ô ngày **không** tự tải lại; người dùng phải bấm nút "Tải lại" (hành vi giống bản cũ). Làm vậy tránh gọi
+API liên tục khi họ đang gõ hoặc chọn từng phần của ngày.
+
+#### Vì sao hook trả cả `setStartDate` và `setEndDate`
+
+Hai ô `<input type="date">` là input có kiểm soát (controlled), nên cần setter để cập nhật mỗi lần đổi giá trị.
+Nếu giấu setter bên trong hook thì thanh lọc không thể ghi giá trị người dùng nhập.
+
+#### Lý do dùng `useCallback` cho `applyPreset`
+
+Hàm không phụ thuộc state hay props nào (mảng phụ thuộc rỗng), nên danh tính ổn định giữa các lần render.
+Trang con có thể đưa nó vào mảng phụ thuộc của `useEffect` mà không gây vòng lặp tải lại.
+
+#### Kiểm thử
+
+Hook và component phụ thuộc React nên không nằm trong bộ `node --test` của dự án (chỉ chứa test hàm thuần).
+Phần tính ngày dùng `toLocalDateInput` đã được kiểm thử ở commit 6. Phần còn lại kiểm tra thủ công khi trang
+Doanh thu hoạt động (commit 8):
+
+| # | Thao tác | Kết quả mong đợi |
+|---|---|---|
+| 1 | Mở trang lần đầu | Ô ngày là mùng 1 tháng này đến hôm nay |
+| 2 | Bấm "7 ngày" | Hai ô ngày đổi và dữ liệu tải lại với khoảng mới |
+| 3 | Bấm "Năm nay" | Ô bắt đầu là 01/01 của năm hiện tại |
+| 4 | Sửa tay ô bắt đầu rồi bấm "Tải lại" | Dữ liệu tải lại với khoảng đã sửa |
+| 5 | Sửa tay ô bắt đầu, chưa bấm gì | Không có request mới |
+
+#### Múi giờ
+
+`toLocalDateInput` dùng `getFullYear/getMonth/getDate` (giờ địa phương), **không** dùng `toISOString()`.
+`toISOString()` trả giờ UTC, nên với người dùng ở UTC+7 vào buổi sáng sớm, ngày hôm nay có thể bị lùi một ngày.
+
+```text
+  Hôm nay 2026-11-18 06:00 ở Việt Nam (UTC+7) = 2026-11-17 23:00 UTC
+  toISOString().slice(0, 10)  → "2026-11-17"   (sai ngày)
+  toLocalDateInput(date)      → "2026-11-18"   (đúng)
+```
+
+#### Ghi chú cho người review
+
+- Hai file mới chưa được trang nào import, nên không ảnh hưởng đến ứng dụng.
+- Ba lần gọi `tr('...')` cho nút preset dùng các chuỗi đã có trong từ điển (lấy nguyên từ `AdminPage` cũ).
+- Thay đổi hành vi duy nhất so với bản cũ: không có (nút "Tải lại" gọi lại với đúng hai ngày đang hiển thị).
+
