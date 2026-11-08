@@ -284,805 +284,534 @@ async def _process_single_slide(
     force_requested: bool = False,
     requested_instruction: str = "",
 ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
-    """Làm ảnh cho một slide: hiểu slide, viết prompt, tạo ảnh ở các nơi theo thứ tự dự phòng, kiểm tra ảnh, thử ảnh stock hoặc hình trong tài liệu nếu cần. Trả về (đường dẫn ảnh, hồ sơ)."""
-    if should_stop is not None and await should_stop():
+    """Làm ảnh cho một slide (các bước ở `_SlideImageJob.run`). Trả về (đường dẫn ảnh, hồ sơ); huỷ thì (None, None)."""
+    job = _SlideImageJob(
+        idx=idx, client=client, extractor=content_extractor, structured=structured, slides=slides,
+        table_specs=table_specs, chart_specs=chart_specs, deck_title=deck_title, task_id=task_id,
+        base=base, headers=headers, negative=negative, url=url, should_stop=should_stop,
+        plan_tier=plan_tier, force_requested=force_requested, requested_instruction=requested_instruction,
+    )
+    try:
+        return await job.run()
+    except _Stopped:
         return None, None
 
-    slide = _normalize_slide_content(slides[idx])
-    if force_requested and str(requested_instruction or "").strip():
-        instruction = str(requested_instruction).strip()
-        slide["title"] = "Hình minh họa theo yêu cầu"
-        slide["bullets"] = [instruction]
-        slide["content"] = [instruction]
-        slide["_image_revision_instruction"] = instruction
 
-    # Continuation slide check
-    prev_slide = _normalize_slide_content(slides[idx - 1]) if idx > 0 else None
-    if _is_continuation_slide(slide, prev_slide):
-        print(f"[slide_images] skip image for continuation slide {idx} ({slide.get('title')})")
-        rec = {
-            "slide_index": idx,
-            "title": str(slide.get("title") or ""),
-            "status": "skipped_continuation_slide",
-        }
-        return None, rec
+class _Stopped(Exception):
+    """Người dùng đã huỷ task giữa chừng."""
 
-    if "title" in slide:
-        slide["title"] = re.sub(r"\s*\((?:tiếp|tiep|continued)\)\s*$", "", str(slide["title"]), flags=re.IGNORECASE).strip()
 
-    tried_candidates = []
-    if deck_title and not slide.get("_deck_title"):
-        slide["_deck_title"] = re.sub(r"\s*\((?:tiếp|tiep|continued)\)\s*$", "", deck_title, flags=re.IGNORECASE).strip()
+_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
-    # Table skip
-    if table_specs and idx in table_specs:
-        print(f"[slide_images] skip image for table slide {idx}")
-        rec = {
-            "slide_index": idx,
-            "title": str(slide.get("title") or ""),
-            "status": "skipped_table_spec_route",
-            "table_spec": table_specs[idx],
-        }
-        return None, rec
 
-    # Chart skip
-    if chart_specs and idx in chart_specs:
-        print(f"[slide_images] skip image for chart slide {idx}")
-        rec = {
-            "slide_index": idx,
-            "title": str(slide.get("title") or ""),
-            "status": "skipped_chart_spec_route",
-            "chart_spec": chart_specs[idx],
-        }
-        return None, rec
+class _SlideImageJob:
+    """Làm ảnh cho một slide. Thứ tự thử (dừng ở nơi đầu tiên có ảnh đạt):
 
-    # Slide type / semantic analysis. A data-heavy slide may still need a
-    # contextual image when the visual plan explicitly selected one. Concrete
-    # chart/table specs above remain authoritative and already skip images.
-    semantic = await _get_image_semantic(content_extractor, slide)
-    slide_type = _slide_type(semantic)
-    content_type = str(semantic.get("content_type") or "normal")
+    1. Bỏ qua slide nối tiếp, slide đã có bảng hoặc biểu đồ.
+    2. AI hiểu slide và viết mô tả ảnh (prompt).
+    3. Gói Free: chỉ dùng ảnh kho.
+    4. Chủ đề cần ảnh thật (lịch sử, bản đồ, người thật...): thử ảnh kho đã kiểm chứng trước.
+    5. FLUX tự host: lần đầu với prompt chính, lần sau với prompt đơn giản hơn.
+    6. Imagen (ảnh AI dự phòng).
+    7. Ảnh kho (Pexels, Wikimedia).
+    Mỗi ảnh đều qua kiểm tra điểm ảnh, CLIP và AI chấm; không đạt thì slide không có ảnh.
+    """
 
-    # Free tier: skip all AI generation, go straight to stock photo
-    if plan_tier == "free":
-        print(f"[slide_images] slide {idx} plan=free -> skip AI generation, use stock photo only")
-        rec = {
-            "slide_index": idx,
-            "title": str(slide.get("title") or ""),
-            "status": "pending_stock_only",
-            "plan_tier": "free",
-            "content_type": content_type,
-            "semantic": semantic,
-        }
-        # Still need full_prompt for VLM validation of stock photos
-        domain = str(semantic.get("domain") or "general")
-        risk = _classify_risk(semantic)
-        if str(slide.get("_image_revision_instruction") or "").strip():
-            risk = None
-        semantic["risk"] = risk
-        deck_ctx = _build_deck_context(
-            slides,
-            idx,
-            deck_title=str(slide.get("_deck_title") or structured.get("title") or ""),
+    def __init__(self, *, idx, client, extractor, structured, slides, table_specs, chart_specs, deck_title,
+                 task_id, base, headers, negative, url, should_stop, plan_tier, force_requested, requested_instruction):
+        self.idx = idx
+        self.client = client
+        self.extractor = extractor
+        self.structured = structured
+        self.slides = slides
+        self.table_specs = table_specs
+        self.chart_specs = chart_specs
+        self.deck_title = deck_title
+        self.task_id = task_id
+        self.base = base
+        self.headers = headers
+        self.negative = negative
+        self.url = url
+        self.should_stop = should_stop
+        self.plan_tier = plan_tier
+        self.force_requested = force_requested
+        self.requested_instruction = requested_instruction
+        self.rejected_stock: List[Dict[str, Any]] = []   # ảnh kho bị chấm trượt, để cứu lại ảnh khá nhất
+        self.saved = False
+        self.image_path: Optional[str] = None
+        self.last_error: Optional[str] = None
+
+    async def run(self) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        """Các bước làm ảnh cho slide, theo thứ tự ở mô tả lớp."""
+        await self._check_stop()
+        skipped = self._prepare_slide()
+        if skipped is not None:
+            return None, skipped
+        await self._understand_slide()
+        if self.plan_tier == "free":
+            return await self._stock_only()
+        self._start_record()
+        if self.sensitive_route:
+            await self._try_verified_stock_first()
+            if not self.saved and not self.allow_generated:
+                return self._give_up_sensitive()
+        if not self.saved:
+            await self._generate_with_flux()
+        if not self.saved:
+            await self._check_stop()
+            await self._try_secondary_ai()
+        if not self.saved:
+            await self._check_stop()
+            await self._try_stock_fallback()
+        if not self.saved:
+            # Không cứu ảnh đã trượt kiểm tra: slide không có ảnh còn hơn ảnh sai.
+            self.record["status"] = "failed_validation"
+            self._keep_last_error()
+            print(f"[slide_images] slide {self.idx} failed all validations. No image will be included.")
+        return self.image_path, self.record
+
+    async def _check_stop(self) -> None:
+        if self.should_stop is not None and await self.should_stop():
+            raise _Stopped()
+
+    def _keep_last_error(self) -> None:
+        if self.last_error and not self.record.get("error"):
+            self.record["error"] = self.last_error
+
+    # ---- 1. Chuẩn bị slide ----------------------------------------------------------------------------------
+
+    def _prepare_slide(self) -> Optional[Dict[str, Any]]:
+        """Chuẩn hoá slide; trả hồ sơ "bỏ qua" cho slide nối tiếp, slide có bảng hoặc biểu đồ, không thì None."""
+        idx = self.idx
+        slide = _normalize_slide_content(self.slides[idx])
+        if self.force_requested and str(self.requested_instruction or "").strip():
+            instruction = str(self.requested_instruction).strip()
+            slide.update(title="Hình minh họa theo yêu cầu", bullets=[instruction], content=[instruction],
+                         _image_revision_instruction=instruction)
+        self.slide = slide
+        previous = _normalize_slide_content(self.slides[idx - 1]) if idx > 0 else None
+        if _is_continuation_slide(slide, previous):
+            print(f"[slide_images] skip image for continuation slide {idx} ({slide.get('title')})")
+            return {"slide_index": idx, "title": str(slide.get("title") or ""), "status": "skipped_continuation_slide"}
+        if "title" in slide:
+            slide["title"] = re.sub(r"\s*\((?:tiếp|tiep|continued)\)\s*$", "", str(slide["title"]), flags=re.IGNORECASE).strip()
+        if self.deck_title and not slide.get("_deck_title"):
+            slide["_deck_title"] = re.sub(r"\s*\((?:tiếp|tiep|continued)\)\s*$", "", self.deck_title, flags=re.IGNORECASE).strip()
+        if self.table_specs and idx in self.table_specs:
+            print(f"[slide_images] skip image for table slide {idx}")
+            return {"slide_index": idx, "title": str(slide.get("title") or ""), "status": "skipped_table_spec_route",
+                    "table_spec": self.table_specs[idx]}
+        if self.chart_specs and idx in self.chart_specs:
+            print(f"[slide_images] skip image for chart slide {idx}")
+            return {"slide_index": idx, "title": str(slide.get("title") or ""), "status": "skipped_chart_spec_route",
+                    "chart_spec": self.chart_specs[idx]}
+        return None
+
+    # ---- 2. Hiểu slide và viết prompt -----------------------------------------------------------------------
+
+    async def _understand_slide(self) -> None:
+        """AI hiểu slide (loại, lĩnh vực, mức nhạy cảm) rồi chọn cảnh và viết prompt tốt nhất trong các phương án."""
+        slide = self.slide
+        self.semantic = await _get_image_semantic(self.extractor, slide)
+        self.slide_type = _slide_type(self.semantic)
+        self.content_type = str(self.semantic.get("content_type") or "normal")
+        self.domain = str(self.semantic.get("domain") or "general")
+        # Ảnh người dùng yêu cầu rõ thì không áp phong cách an toàn cho chủ đề nhạy cảm.
+        self.risk = None if str(slide.get("_image_revision_instruction") or "").strip() else _classify_risk(self.semantic)
+        self.semantic["risk"] = self.risk
+        deck_context = _build_deck_context(
+            self.slides, self.idx, deck_title=str(slide.get("_deck_title") or self.structured.get("title") or ""),
         )
-        llm_scene, scene_candidates, alternate_prompt = await _select_best_scene(
-            content_extractor,
-            slide,
-            slide_type,
-            content_type,
-            idx,
-            semantic,
-            domain,
-            risk,
-            deck_context=deck_ctx,
+        _scene, self.scene_candidates, self.alternate_prompt = await _select_best_scene(
+            self.extractor, slide, self.slide_type, self.content_type, self.idx, self.semantic,
+            self.domain, self.risk, deck_context=deck_context,
         )
-        best_candidate = max(
-            scene_candidates or [{"scene": "", "prompt": "", "prompt_quality": {}}],
-            key=lambda c: (
-                float((c.get("prompt_quality") or {}).get("score_after") or 0.0),
-                -len(str(c.get("prompt") or "")),
-            ),
+        best = max(
+            self.scene_candidates or [{"scene": "", "prompt": "", "prompt_quality": {}}],
+            key=lambda c: (float((c.get("prompt_quality") or {}).get("score_after") or 0.0), -len(str(c.get("prompt") or ""))),
         )
-        full_prompt = str(best_candidate.get("prompt") or "")
-        async def _external_vlm_validate_free(img_bytes: bytes, meta: Dict[str, Any]) -> bool:
-            """Nhờ AI nhìn một ảnh bên ngoài và cho biết có đạt không (nhánh ảnh miễn phí)."""
-            vlm_judge_res = await _vlm_judge_image(
-                client,
-                image_bytes=img_bytes,
-                prompt=full_prompt,
-                slide=slide,
-                semantic=semantic,
-                min_relevance=0.80 if force_requested else 0.45,
-                is_stock_photo=True,
+        self.scene = str(best.get("scene") or "")
+        self.prompt = str(best.get("prompt") or "")
+        self.prompt_quality = dict(best.get("prompt_quality") or {})
+
+    # ---- Ảnh kho: chấm, cứu, lưu (dùng ở bước 3, 4 và 7) ----------------------------------------------------
+
+    def _stock_judge(self, min_relevance: float, remember: bool = True):
+        """Hàm cho quy trình ảnh kho gọi với từng ảnh tìm được: AI chấm ảnh, trả đạt hay không."""
+        async def judge(image_bytes: bytes, meta: Dict[str, Any]) -> bool:
+            verdict = await _vlm_judge_image(
+                self.client, image_bytes=image_bytes, prompt=self.prompt, slide=self.slide,
+                semantic=self.semantic, min_relevance=min_relevance, is_stock_photo=True,
             )
-            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else _unverified_stock_verdict(meta)
-            meta["vlm_judge"] = vlm_judge_dict
-            tried_candidates.append({
-                "type": "external",
-                "bytes": img_bytes,
-                "relevance_score": float(vlm_judge_dict.get("relevance_score") or 0.0),
-                "artifact_score": float(vlm_judge_dict.get("artifact_score") or 1.0),
-                "severe_failure": bool(vlm_judge_dict.get("severe_failure") or False),
-                "extension": str(meta.get("extension") or ".jpg"),
-                "meta": {
-                    "status": "saved_external_fallback",
-                    "external_source": meta.get("source"),
-                    "external_query": meta.get("query"),
-                    "external_page_url": meta.get("page_url"),
-                    "external_vlm_judge": vlm_judge_dict,
-                    "external_license": meta.get("license"),
-                    "external_license_url": meta.get("license_url"),
-                    "external_author": meta.get("author")
-                }
-            })
-            return bool(vlm_judge_dict.get("pass"))
+            verdict = verdict if verdict is not None else _unverified_stock_verdict(meta)
+            meta["vlm_judge"] = verdict
+            if remember:
+                self.rejected_stock.append({
+                    "bytes": image_bytes,
+                    "relevance_score": float(verdict.get("relevance_score") or 0.0),
+                    "severe_failure": bool(verdict.get("severe_failure") or False),
+                    "extension": str(meta.get("extension") or ".jpg"),
+                    "meta": {
+                        "status": "saved_external_fallback",
+                        "external_source": meta.get("source"),
+                        "external_query": meta.get("query"),
+                        "external_page_url": meta.get("page_url"),
+                        "external_vlm_judge": verdict,
+                        "external_license": meta.get("license"),
+                        "external_license_url": meta.get("license_url"),
+                        "external_author": meta.get("author"),
+                    },
+                })
+            return bool(verdict.get("pass"))
+        return judge
 
+    def _stock_min_relevance(self) -> float:
+        """Ảnh người dùng yêu cầu rõ phải sát slide hơn ảnh minh hoạ thường."""
+        return 0.80 if self.force_requested else 0.45
+
+    def _best_rejected_stock(self, label: str = "") -> Optional[Dict[str, Any]]:
+        """Không ảnh kho nào đạt: lấy ảnh khá nhất trong số đã chấm nếu nó vẫn đạt và đủ liên quan (từ 0,30)."""
+        if not self.rejected_stock:
+            return None
+        best = sorted(self.rejected_stock, key=lambda c: (not c.get("severe_failure", False), c.get("relevance_score", 0.0)),
+                      reverse=True)[0]
+        verdict = (best.get("meta") or {}).get("external_vlm_judge") or {}
+        if best.get("relevance_score", 0.0) >= 0.30 and bool(verdict.get("pass")):
+            print(f"[slide_images] slide {self.idx} {label}recovering best stock candidate with relevance={best.get('relevance_score')}")
+            return {"bytes": best["bytes"], "extension": best["extension"], **best["meta"]}
+        return None
+
+    def _save_stock(self, external: Dict[str, Any], record: Dict[str, Any]) -> None:
+        """Lưu ảnh kho đã đạt vào thư mục ảnh và ghi nguồn, giấy phép vào hồ sơ."""
+        ext = str(external.get("extension") or ".jpg").lower()
+        ext = ext if ext in _IMAGE_EXTENSIONS else ".jpg"
+        dest = IMAGE_DIR / f"{self.task_id}_{self.idx}_external{ext}"
+        dest.write_bytes(external["bytes"])
+        self.image_path = str(dest.resolve())
+        self.saved = True
+        record.update(
+            status="saved_external_fallback",
+            image_path=self.image_path,
+            response_len=len(external["bytes"]),
+            external_source=external.get("source"),
+            external_query=external.get("query"),
+            external_page_url=external.get("page_url"),
+            external_vlm_judge=external.get("external_vlm_judge") or external.get("vlm_judge"),
+            external_license=external.get("license"),
+            external_license_url=external.get("license_url"),
+            external_author=external.get("author"),
+        )
+
+    # ---- 3. Gói Free: chỉ ảnh kho ---------------------------------------------------------------------------
+
+    async def _stock_only(self) -> Tuple[Optional[str], Dict[str, Any]]:
+        """Gói Free không sinh ảnh AI: chỉ tìm ảnh kho, AI chấm từng ảnh."""
+        idx = self.idx
+        print(f"[slide_images] slide {idx} plan=free -> skip AI generation, use stock photo only")
+        record = {
+            "slide_index": idx, "title": str(self.slide.get("title") or ""), "status": "pending_stock_only",
+            "plan_tier": "free", "content_type": self.content_type, "semantic": self.semantic,
+        }
         external = await _try_stock_photo_fallback(
-            client, slide, semantic, content_type, risk,
-            vlm_validate_fn=_external_vlm_validate_free,
+            self.client, self.slide, self.semantic, self.content_type, self.risk,
+            vlm_validate_fn=self._stock_judge(self._stock_min_relevance()),
+        )
+        external = external or self._best_rejected_stock("(free) ")
+        if external and _validate_output_image(external["bytes"], prompt_text=self.prompt, strict=False).get("ok"):
+            self._save_stock(external, record)
+            print(f"[slide_images] slide {idx} (free) saved stock photo (source={external.get('source')})")
+            return self.image_path, record
+        record["status"] = "failed"
+        print(f"[slide_images] slide {idx} (free) no stock photo found")
+        return None, record
+
+    # ---- Hồ sơ của các gói trả phí --------------------------------------------------------------------------
+
+    def _start_record(self) -> None:
+        """Thêm hậu tố chất lượng cho gói Ultra, ghi nhật ký prompt, dựng hồ sơ và các thông số gọi FLUX."""
+        idx, prompt_quality = self.idx, self.prompt_quality
+        if self.plan_tier == "ultra" and self.prompt:
+            self.prompt = self.prompt.rstrip(", ") + _ULTRA_PROMPT_SUFFIX
+            print(f"[slide_images] slide {idx} plan=ultra -> premium prompt suffix applied")
+        if self.risk:
+            print(f"[slide_images] slide {idx} risk={self.risk} -> illustration style override")
+        if len(self.scene_candidates) > 1:
+            scores = [round(float((c.get("prompt_quality") or {}).get("score_after") or 0.0), 3) for c in self.scene_candidates]
+            print(f"[slide_images] slide {idx} multi-scene scores={scores}")
+        tokens = _estimate_clip_tokens(self.prompt)
+        coverage = (f"coverage={prompt_quality.get('score_after')}/{prompt_quality.get('threshold')} "
+                    f"step={prompt_quality.get('reinforced_step')}")
+        if prompt_quality.get("missed_anchors"):
+            coverage += f" missed={prompt_quality['missed_anchors'][:3]}"
+        print(f"[slide_images] slide {idx} [{self.slide_type}/{self.content_type}/{self.domain}] "
+              f"semantic(a/o/c={self.semantic.get('action')}/{self.semantic.get('object')}/{self.semantic.get('context')}) "
+              f"{coverage} prompt ({len(self.prompt)}c, est_tokens={tokens}): {self.prompt[:200]}")
+        self.record: Dict[str, Any] = {
+            "slide_index": idx, "title": str(self.slide.get("title") or ""), "status": "pending",
+            "slide_type": self.slide_type, "content_type": self.content_type, "domain": self.domain,
+            "risk": self.risk, "semantic": self.semantic, "raw_scene": self.scene[:500],
+            "scene_candidates": self.scene_candidates, "prompt": self.prompt, "prompt_quality": prompt_quality,
+            "prompt_chars": len(self.prompt), "prompt_est_tokens": tokens, "negative_prompt": self.negative,
+            "negative_est_tokens": _estimate_clip_tokens(self.negative or ""), "model_type": IMAGE_MODEL_TYPE,
+            "width": IMAGE_WIDTH, "height": IMAGE_HEIGHT, "steps": IMAGE_STEPS,
+            "guidance_scale": float(IMAGE_GUIDANCE_SCALE),
+        }
+        if prompt_quality and prompt_quality.get("coverage_ok") is False and self.content_type not in {"historical"}:
+            self.record["prompt_coverage_warning"] = "coverage_check_failed_generation_allowed"
+            print(f"[slide_images] slide {idx} prompt coverage warning; generation remains allowed "
+                  f"(score={prompt_quality.get('score_after')}, threshold={prompt_quality.get('threshold')})")
+        steps = IMAGE_STEPS
+        if self.plan_tier == "ultra":
+            steps = max(IMAGE_STEPS, int(IMAGE_STEPS * 1.3))   # Ultra: thêm 30% bước khử nhiễu cho ảnh nét hơn
+            print(f"[slide_images] slide {idx} plan=ultra -> steps boosted {IMAGE_STEPS} -> {steps}")
+        self.steps = steps
+        self.flux_payload = {"width": IMAGE_WIDTH, "height": IMAGE_HEIGHT, "steps": steps,
+                             "guidance_scale": float(IMAGE_GUIDANCE_SCALE), "return_base64": False}
+        self.sensitive_route = _requires_factual_visual_source(self.semantic, self.content_type, self.risk)
+        self.allow_generated = bool(IMAGE_SENSITIVE_ALLOW_FLUX and _allows_generated_factual_fallback(self.semantic))
+
+    # ---- 4. Chủ đề cần ảnh thật -----------------------------------------------------------------------------
+
+    async def _try_verified_stock_first(self) -> None:
+        """Chủ đề cần ảnh thật (lịch sử, bản đồ, người thật...): thử ảnh kho đã kiểm chứng trước ảnh AI."""
+        record = self.record
+        record["priority_route"] = "factual_source_then_validated_generation"
+        record["sensitive_allow_generated_model"] = self.allow_generated
+        print(f"[slide_images] slide {self.idx} factual route -> try verified source before generated AI")
+        external = await _try_stock_photo_fallback(
+            self.client, self.slide, self.semantic, self.content_type, self.risk,
+            vlm_validate_fn=self._stock_judge(0.72, remember=False),
         )
         if not external:
-            external_candidates = [c for c in tried_candidates if c.get("type") == "external"]
-            if external_candidates:
-                external_candidates.sort(key=lambda c: (not c.get("severe_failure", False), c.get("relevance_score", 0.0)), reverse=True)
-                best_c = external_candidates[0]
-                best_vlm = ((best_c.get("meta") or {}).get("external_vlm_judge") or {})
-                if best_c.get("relevance_score", 0.0) >= 0.30 and bool(best_vlm.get("pass")):
-                    print(f"[slide_images] slide {idx} (free) recovering best stock candidate with relevance={best_c.get('relevance_score')}")
-                    external = {
-                        "bytes": best_c["bytes"],
-                        "extension": best_c["extension"],
-                        **best_c["meta"]
-                    }
-
-        if external:
-            validation = _validate_output_image(external["bytes"], prompt_text=full_prompt, strict=False)
-            if validation.get("ok"):
-                ext = str(external.get("extension") or ".jpg").lower()
-                if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
-                    ext = ".jpg"
-                dest = IMAGE_DIR / f"{task_id}_{idx}_external{ext}"
-                dest.write_bytes(external["bytes"])
-                image_path = str(dest.resolve())
-                rec["status"] = "saved_external_fallback"
-                rec["image_path"] = image_path
-                rec["external_source"] = external.get("source")
-                rec["external_query"] = external.get("query")
-                rec["external_vlm_judge"] = external.get("external_vlm_judge") or external.get("vlm_judge")
-                print(f"[slide_images] slide {idx} (free) saved stock photo (source={external.get('source')})")
-                return image_path, rec
-        rec["status"] = "failed"
-        print(f"[slide_images] slide {idx} (free) no stock photo found")
-        return None, rec
-
-    # Risk and Scene selection
-    domain = str(semantic.get("domain") or "general")
-    risk = _classify_risk(semantic)
-    if str(slide.get("_image_revision_instruction") or "").strip():
-        risk = None
-    semantic["risk"] = risk
-    deck_ctx = _build_deck_context(
-        slides,
-        idx,
-        deck_title=str(slide.get("_deck_title") or structured.get("title") or ""),
-    )
-    llm_scene, scene_candidates, alternate_prompt = await _select_best_scene(
-        content_extractor,
-        slide,
-        slide_type,
-        content_type,
-        idx,
-        semantic,
-        domain,
-        risk,
-        deck_context=deck_ctx,
-    )
-    best_candidate = max(
-        scene_candidates or [{"scene": "", "prompt": "", "prompt_quality": {}}],
-        key=lambda c: (
-            float((c.get("prompt_quality") or {}).get("score_after") or 0.0),
-            -len(str(c.get("prompt") or "")),
-        ),
-    )
-    llm_scene = str(best_candidate.get("scene") or "")
-    full_prompt = str(best_candidate.get("prompt") or "")
-    prompt_quality = dict(best_candidate.get("prompt_quality") or {})
-
-    # Ultra tier: append premium quality suffix to boost image detail
-    if plan_tier == "ultra" and full_prompt:
-        full_prompt = full_prompt.rstrip(", ") + _ULTRA_PROMPT_SUFFIX
-        print(f"[slide_images] slide {idx} plan=ultra -> premium prompt suffix applied")
-
-    if risk:
-        print(
-            f"[slide_images] slide {idx} risk={risk} -> illustration style override"
-        )
-    if len(scene_candidates) > 1:
-        scores = [
-            round(float((c.get("prompt_quality") or {}).get("score_after") or 0.0), 3)
-            for c in scene_candidates
-        ]
-        print(f"[slide_images] slide {idx} multi-scene scores={scores}")
-    slide_negative = negative
-    est_tokens = _estimate_clip_tokens(full_prompt)
-
-    coverage_info = (
-        f"coverage={prompt_quality.get('score_after')}/"
-        f"{prompt_quality.get('threshold')} "
-        f"step={prompt_quality.get('reinforced_step')}"
-    )
-    missed = prompt_quality.get("missed_anchors") or []
-    if missed:
-        coverage_info += f" missed={missed[:3]}"
-    print(
-        f"[slide_images] slide {idx} [{slide_type}/{content_type}/{domain}] "
-        f"semantic(a/o/c={semantic.get('action')}/{semantic.get('object')}/{semantic.get('context')}) "
-        f"{coverage_info} "
-        f"prompt ({len(full_prompt)}c, est_tokens={est_tokens}): {full_prompt[:200]}"
-    )
-
-    debug_record: Dict[str, Any] = {
-        "slide_index": idx,
-        "title": str(slide.get("title") or ""),
-        "status": "pending",
-        "slide_type": slide_type,
-        "content_type": content_type,
-        "domain": domain,
-        "risk": risk,
-        "semantic": semantic,
-        "raw_scene": str(llm_scene or "")[:500],
-        "scene_candidates": scene_candidates,
-        "prompt": full_prompt,
-        "prompt_quality": prompt_quality,
-        "prompt_chars": len(full_prompt),
-        "prompt_est_tokens": est_tokens,
-        "negative_prompt": slide_negative,
-        "negative_est_tokens": _estimate_clip_tokens(slide_negative or ""),
-        "model_type": IMAGE_MODEL_TYPE,
-        "width": IMAGE_WIDTH,
-        "height": IMAGE_HEIGHT,
-        "steps": IMAGE_STEPS,
-        "guidance_scale": float(IMAGE_GUIDANCE_SCALE),
-    }
-    prompt_coverage_failed = (
-        bool(prompt_quality)
-        and prompt_quality.get("coverage_ok") is False
-        and content_type not in {"historical"}
-    )
-    if prompt_coverage_failed:
-        debug_record["prompt_coverage_warning"] = "coverage_check_failed_generation_allowed"
-        print(
-            f"[slide_images] slide {idx} prompt coverage warning; generation remains allowed "
-            f"(score={prompt_quality.get('score_after')}, threshold={prompt_quality.get('threshold')})"
-        )
-
-    # Ultra tier: boost steps by 30% for higher detail and sharpness
-    effective_steps = IMAGE_STEPS
-    if plan_tier == "ultra":
-        effective_steps = max(IMAGE_STEPS, int(IMAGE_STEPS * 1.3))
-        print(f"[slide_images] slide {idx} plan=ultra -> steps boosted {IMAGE_STEPS} -> {effective_steps}")
-
-    base_payload = {
-        "width": IMAGE_WIDTH,
-        "height": IMAGE_HEIGHT,
-        "steps": effective_steps,
-        "guidance_scale": float(IMAGE_GUIDANCE_SCALE),
-        "return_base64": False,
-    }
-
-    sensitive_route = _requires_factual_visual_source(semantic, content_type, risk)
-    allow_generated_fallback = bool(
-        IMAGE_SENSITIVE_ALLOW_FLUX and _allows_generated_factual_fallback(semantic)
-    )
-    saved = False
-    last_error: Optional[str] = None
-    image_path: Optional[str] = None
-
-    if sensitive_route:
-        debug_record["priority_route"] = "factual_source_then_validated_generation"
-        debug_record["sensitive_allow_generated_model"] = allow_generated_fallback
-        print(f"[slide_images] slide {idx} factual route -> try verified source before generated AI")
-
-        async def _priority_external_vlm_validate(img_bytes: bytes, meta: Dict[str, Any]) -> bool:
-            """Nhờ AI nhìn một ảnh bên ngoài và cho biết có đạt không (nhánh ưu tiên)."""
-            vlm_judge_res = await _vlm_judge_image(
-                client,
-                image_bytes=img_bytes,
-                prompt=full_prompt,
-                slide=slide,
-                semantic=semantic,
-                min_relevance=0.72,
-                is_stock_photo=True,
-            )
-            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else _unverified_stock_verdict(meta)
-            meta["vlm_judge"] = vlm_judge_dict
-            tried_candidates.append({
-                "type": "external_priority",
-                "bytes": img_bytes,
-                "relevance_score": float(vlm_judge_dict.get("relevance_score") or 0.0),
-                "artifact_score": float(vlm_judge_dict.get("artifact_score") or 1.0),
-                "severe_failure": bool(vlm_judge_dict.get("severe_failure") or False),
-                "extension": str(meta.get("extension") or ".jpg"),
-                "meta": {
-                    "status": "saved_external_fallback",
-                    "external_source": meta.get("source"),
-                    "external_query": meta.get("query"),
-                    "external_page_url": meta.get("page_url"),
-                    "external_vlm_judge": vlm_judge_dict,
-                    "external_license": meta.get("license"),
-                    "external_license_url": meta.get("license_url"),
-                    "external_author": meta.get("author"),
-                },
-            })
-            return bool(vlm_judge_dict.get("pass"))
-
-        external_priority = await _try_stock_photo_fallback(
-            client,
-            slide,
-            semantic,
-            content_type,
-            risk,
-            vlm_validate_fn=_priority_external_vlm_validate,
-        )
-        if external_priority:
-            validation = _validate_output_image(external_priority["bytes"], prompt_text=full_prompt, strict=False)
-            debug_record["priority_external_output_validation"] = validation
-            if validation.get("ok"):
-                ext = str(external_priority.get("extension") or ".jpg").lower()
-                if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
-                    ext = ".jpg"
-                dest_priority = IMAGE_DIR / f"{task_id}_{idx}_external{ext}"
-                dest_priority.write_bytes(external_priority["bytes"])
-                image_path = str(dest_priority.resolve())
-                debug_record["status"] = "saved_external_fallback"
-                debug_record["image_path"] = image_path
-                debug_record["response_len"] = len(external_priority["bytes"])
-                debug_record["external_source"] = external_priority.get("source")
-                debug_record["external_query"] = external_priority.get("query")
-                debug_record["external_page_url"] = external_priority.get("page_url")
-                debug_record["external_vlm_judge"] = external_priority.get("external_vlm_judge") or external_priority.get("vlm_judge")
-                debug_record["external_license"] = external_priority.get("license")
-                debug_record["external_license_url"] = external_priority.get("license_url")
-                debug_record["external_author"] = external_priority.get("author")
-                debug_record["used_attempt"] = "priority_external"
-                saved = True
-                print(f"[slide_images] slide {idx} sensitive route saved stock image first")
-            else:
-                debug_record["priority_external_rejection"] = f"output_validation_failed (reasons={validation.get('reasons')})"
+            record["priority_external_rejection"] = "no valid stock candidate"
         else:
-            debug_record["priority_external_rejection"] = "no valid stock candidate"
-
-        if not saved:
-            debug_record["secondary_ai_route"] = "deferred_until_after_flux"
-            print(f"[slide_images] slide {idx} sensitive route -> try FLUX before secondary AI")
-
-        if not saved and not allow_generated_fallback:
-            debug_record["status"] = "sensitive_flux_skipped"
-            debug_record["error"] = "sensitive topic failed stock validation; FLUX fallback disabled"
-            print(
-                f"[slide_images] slide {idx} sensitive route -> skip generated-model fallback "
-                "(IMAGE_SENSITIVE_ALLOW_FLUX=false)"
-            )
-            return None, debug_record
-
-    attempts_plan = [
-        {
-            "label": "primary",
-            "prompt": full_prompt,
-            "negative": slide_negative,
-        },
-    ]
-    retry_prompt = alternate_prompt or _simplify_prompt_for_retry(
-        semantic,
-        slide,
-        content_type,
-    )
-    if retry_prompt and retry_prompt.strip() != full_prompt.strip():
-        attempts_plan.append({
-            "label": "semantic_retry",
-            "prompt": retry_prompt,
-            "negative": slide_negative,
-        })
-    debug_record["attempts"] = []
-
-    dest = IMAGE_DIR / f"{task_id}_{idx}.png"
-
-    try:
-        for attempt_idx, plan in enumerate(attempts_plan):
-            if saved:
-                break
-            if time.monotonic() < _IMAGE_SERVER_DOWN_UNTIL[0]:
-                last_error = "image server unreachable (paused)"
-                break
-            if should_stop is not None and await should_stop():
-                return None, None
-            payload = dict(base_payload)
-            payload["prompt"] = plan["prompt"]
-            if plan["negative"]:
-                payload["negative_prompt"] = plan["negative"]
-            attempt_record: Dict[str, Any] = {
-                "label": plan["label"],
-                "prompt": plan["prompt"],
-                "prompt_chars": len(plan["prompt"]),
-                "prompt_est_tokens": _estimate_clip_tokens(plan["prompt"]),
-            }
-            try:
-                print(
-                    f"[slide_images] slide {idx} calling {IMAGE_MODEL_TYPE} "
-                    f"server: POST {url} (attempt={plan['label']}, steps={effective_steps})"
-                )
-                r = await client.post(url, json=payload, headers=headers)
-            except Exception as e:
-                attempt_record["status"] = "exception"
-                attempt_record["error"] = str(e)
-                last_error = str(e)
-                if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
-                    _IMAGE_SERVER_DOWN_UNTIL[0] = time.monotonic() + 600.0
-                    print("[slide_images] image server unreachable -> skipping it for 10 minutes")
-                debug_record["attempts"].append(attempt_record)
-                if attempt_idx == 0:
-                    print(f"[slide_images] slide {idx} primary failed: {e} -> retry next candidate")
-                    continue
-                raise
-
-            if r.status_code != 200:
-                attempt_record["status"] = "http_error"
-                attempt_record["http_status"] = r.status_code
-                attempt_record["error"] = r.text[:500]
-                last_error = f"HTTP {r.status_code}: {r.text[:120]}"
-                print(f"[slide_images] slide {idx} {plan['label']} HTTP {r.status_code}: {r.text[:200]}")
-                debug_record["attempts"].append(attempt_record)
-                if attempt_idx == 0:
-                    continue
-                debug_record["status"] = "http_error"
-                debug_record["http_status"] = r.status_code
-                debug_record["error"] = r.text[:500]
-                break
-
-            raw = r.content
-            if len(raw) < 8 or not raw.startswith(b"\x89PNG"):
-                ct = (r.headers.get("content-type") or "").lower()
-                attempt_record["status"] = "invalid_png"
-                attempt_record["content_type_header"] = ct
-                attempt_record["response_len"] = len(raw)
-                last_error = f"invalid PNG (type={ct!r}, len={len(raw)})"
-                print(f"[slide_images] slide {idx} {plan['label']}: not PNG (type={ct!r}, len={len(raw)})")
-                debug_record["attempts"].append(attempt_record)
-                if attempt_idx == 0:
-                    continue
-                debug_record["status"] = "invalid_png"
-                debug_record["content_type_header"] = ct
-                debug_record["response_len"] = len(raw)
-                break
-
-            validation = _validate_output_image(raw, prompt_text=plan["prompt"])
-            attempt_record["output_validation"] = validation
-            if not validation.get("ok"):
-                last_error = f"output_validation_failed: {validation.get('reasons')}"
-                print(
-                    f"[slide_images] slide {idx} {plan['label']}: output validation failed "
-                    f"(reasons={validation.get('reasons')})"
-                )
-                attempt_record["status"] = "output_validation_failed"
-                debug_record["attempts"].append(attempt_record)
-                if attempt_idx < len(attempts_plan) - 1:
-                    continue
-                debug_record["status"] = "output_validation_failed"
-                debug_record["output_validation"] = validation
-                break
-
-            clip_score = await _clip_score_image(
-                client,
-                base_url=base,
-                image_bytes=raw,
-                text=plan["prompt"],
-            )
-            if clip_score is not None:
-                attempt_record["clip_score"] = clip_score
-                attempt_record["clip_min_score"] = float(IMAGE_CLIP_MIN_SCORE)
-                if clip_score < float(IMAGE_CLIP_MIN_SCORE):
-                    last_error = f"clip_mismatch: score={clip_score} < {float(IMAGE_CLIP_MIN_SCORE)}"
-                    print(
-                        f"[slide_images] slide {idx} {plan['label']}: CLIP mismatch "
-                        f"(score={clip_score:.3f} < {float(IMAGE_CLIP_MIN_SCORE):.3f})"
-                    )
-                    attempt_record["status"] = "clip_mismatch"
-                    debug_record["attempts"].append(attempt_record)
-                    if attempt_idx < len(attempts_plan) - 1:
-                        continue
-                    debug_record["status"] = "clip_mismatch"
-                    debug_record["clip_score"] = clip_score
-                    break
-
-            vlm_judge = await _vlm_judge_image(
-                client,
-                image_bytes=raw,
-                prompt=plan["prompt"],
-                slide=slide,
-                semantic=semantic,
-                min_relevance=0.70,
-            )
-            if vlm_judge is None:
-                last_error = "vlm_unavailable: rejecting unverified AI image"
-                print(f"[slide_images] slide {idx} {plan['label']}: VLM unavailable -> reject unverified AI image")
-                attempt_record["status"] = "vlm_unavailable"
-                debug_record["attempts"].append(attempt_record)
-                if attempt_idx < len(attempts_plan) - 1:
-                    continue
-                debug_record["status"] = "vlm_unavailable"
-                debug_record["error"] = last_error
-                break
-            if vlm_judge is not None:
-                attempt_record["vlm_judge"] = vlm_judge
-                if not vlm_judge.get("pass"):
-                    last_error = (
-                        "vlm_reject: "
-                        f"relevance={vlm_judge.get('relevance_score')}, "
-                        f"artifact={vlm_judge.get('artifact_score')}"
-                    )
-                    print(
-                        f"[slide_images] slide {idx} {plan['label']}: VLM reject "
-                        f"(relevance={vlm_judge.get('relevance_score')}, "
-                        f"artifact={vlm_judge.get('artifact_score')})"
-                    )
-                    attempt_record["status"] = "vlm_reject"
-                    debug_record["attempts"].append(attempt_record)
-                    if attempt_idx < len(attempts_plan) - 1:
-                        vlm_reasons = vlm_judge.get("reasons") or []
-                        extra_neg = _vlm_reasons_to_negative(vlm_reasons)
-                        if extra_neg:
-                            print(
-                                f"[slide_images] slide {idx} VLM feedback "
-                                f"→ adding to negative: {extra_neg[:120]}"
-                            )
-                            for future_plan in attempts_plan[attempt_idx + 1:]:
-                                future_plan["negative"] = _merge_negative_prompt(
-                                    future_plan.get("negative", ""),
-                                    extra_neg,
-                                    max_words=55,
-                                )
-                        continue
-                    debug_record["status"] = "vlm_reject"
-                    debug_record["vlm_judge"] = vlm_judge
-                    break
-
-            tried_candidates.append({
-                "type": f"ai_attempt_{plan['label']}",
-                "bytes": raw,
-                "relevance_score": float(vlm_judge.get("relevance_score") or 0.0),
-                "artifact_score": float(vlm_judge.get("artifact_score") or 1.0),
-                "severe_failure": bool(vlm_judge.get("severe_failure") or False),
-                "extension": ".png",
-                "meta": {
-                    "status": "saved",
-                    "used_attempt": plan["label"]
-                }
-            })
-
-            dest.write_bytes(raw)
-            image_path = str(dest.resolve())
-            debug_record["status"] = "saved"
-            debug_record["image_path"] = image_path
-            debug_record["response_len"] = len(raw)
-            debug_record["output_validation"] = validation
-            if vlm_judge is not None:
-                debug_record["vlm_judge"] = vlm_judge
-            debug_record["used_attempt"] = plan["label"]
-            if attempt_idx > 0:
-                debug_record["used_simplified_retry"] = True
-            attempt_record["status"] = "saved"
-            attempt_record["response_len"] = len(raw)
-            debug_record["attempts"].append(attempt_record)
-            saved = True
-            if plan["label"] != "primary":
-                print(f"[slide_images] slide {idx} saved by retry attempt: {plan['label']}")
-            break
-    except Exception as e:
-        print(f"[slide_images] slide {idx} error: {e}")
-        last_error = str(e)
-        debug_record["status"] = "exception"
-        debug_record["error"] = str(e)
-
-    # Fallback to secondary AI
-    if not saved:
-        if should_stop is not None and await should_stop():
-            return None, None
-        secondary_raw = await _try_secondary_ai_image_fallback(
-            client,
-            prompt=full_prompt,
-            negative_prompt=slide_negative,
-            payload_template=base_payload,
-        )
-        if secondary_raw:
-            validation = _validate_output_image(secondary_raw, prompt_text=full_prompt, strict=False)
-            debug_record["ai_fallback_output_validation"] = validation
+            validation = _validate_output_image(external["bytes"], prompt_text=self.prompt, strict=False)
+            record["priority_external_output_validation"] = validation
             if validation.get("ok"):
-                clip_score = await _clip_score_image(
-                    client,
-                    base_url=base,
-                    image_bytes=secondary_raw,
-                    text=full_prompt,
-                )
-                if clip_score is not None:
-                    debug_record["ai_fallback_clip_score"] = clip_score
-                vlm_judge = await _vlm_judge_image(
-                    client,
-                    image_bytes=secondary_raw,
-                    prompt=full_prompt,
-                    slide=slide,
-                    semantic=semantic,
-                    min_relevance=0.65,
-                )
-                if vlm_judge is not None:
-                    debug_record["ai_fallback_vlm_judge"] = vlm_judge
-                    tried_candidates.append({
-                        "type": "ai_fallback",
-                        "bytes": secondary_raw,
-                        "relevance_score": float(vlm_judge.get("relevance_score") or 0.0),
-                        "artifact_score": float(vlm_judge.get("artifact_score") or 1.0),
-                        "severe_failure": bool(vlm_judge.get("severe_failure") or False),
-                        "extension": ".png",
-                        "meta": {
-                            "status": "saved_ai_fallback",
-                            "ai_fallback_provider": "secondary_generate_api"
-                        }
-                    })
-                # Judge unavailable (quota/outage) is "could not check", not "failed the check".
-                vlm_pass = vlm_judge is None or bool(vlm_judge.get("pass"))
-                if (clip_score is None or clip_score >= float(IMAGE_CLIP_MIN_SCORE)) and vlm_pass:
-                    dest = IMAGE_DIR / f"{task_id}_{idx}_ai_fallback.png"
-                    dest.write_bytes(secondary_raw)
-                    image_path = str(dest.resolve())
-                    debug_record["status"] = "saved_ai_fallback"
-                    debug_record["image_path"] = image_path
-                    debug_record["response_len"] = len(secondary_raw)
-                    debug_record["ai_fallback_provider"] = "secondary_generate_api"
-                    saved = True
-                    print(f"[slide_images] slide {idx} saved via secondary AI fallback")
-                else:
-                    if clip_score is not None and clip_score < float(IMAGE_CLIP_MIN_SCORE):
-                        print(
-                            f"[slide_images] slide {idx} secondary AI fallback rejected by CLIP "
-                            f"(score={clip_score:.3f} < {float(IMAGE_CLIP_MIN_SCORE):.3f})"
-                        )
-                        debug_record["ai_fallback_rejection"] = f"clip_mismatch (score={clip_score:.3f})"
-                    elif vlm_judge is not None and not vlm_judge.get("pass"):
-                        print(
-                            f"[slide_images] slide {idx} secondary AI fallback rejected by VLM "
-                            f"(relevance={vlm_judge.get('relevance_score')}, "
-                            f"artifact={vlm_judge.get('artifact_score')})"
-                        )
-                        debug_record["ai_fallback_rejection"] = f"vlm_reject (relevance={vlm_judge.get('relevance_score')}, artifact={vlm_judge.get('artifact_score')})"
-                    elif vlm_judge is None:
-                        print(f"[slide_images] slide {idx} secondary AI fallback rejected: VLM judge unavailable")
-                        debug_record["ai_fallback_rejection"] = "vlm_unavailable"
+                self._save_stock(external, record)
+                record["used_attempt"] = "priority_external"
+                print(f"[slide_images] slide {self.idx} sensitive route saved stock image first")
             else:
-                print(
-                    f"[slide_images] slide {idx} secondary AI fallback rejected "
-                    f"(reasons={validation.get('reasons')})"
-                )
-                debug_record["ai_fallback_rejection"] = f"output_validation_failed (reasons={validation.get('reasons')})"
-        else:
-            print(f"[slide_images] slide {idx} secondary AI fallback returned no usable image")
-            debug_record["ai_fallback_rejection"] = "returned no usable image"
+                record["priority_external_rejection"] = f"output_validation_failed (reasons={validation.get('reasons')})"
+        if not self.saved:
+            record["secondary_ai_route"] = "deferred_until_after_flux"
+            print(f"[slide_images] slide {self.idx} sensitive route -> try FLUX before secondary AI")
 
-    # Fallback to stock photo
-    if not saved:
-        if should_stop is not None and await should_stop():
-            return None, None
-        async def _external_vlm_validate(img_bytes: bytes, meta: Dict[str, Any]) -> bool:
-            """Nhờ AI nhìn một ảnh bên ngoài và cho biết có đạt không."""
-            vlm_judge_res = await _vlm_judge_image(
-                client,
-                image_bytes=img_bytes,
-                prompt=full_prompt,
-                slide=slide,
-                semantic=semantic,
-                min_relevance=0.80 if force_requested else 0.45,
-                is_stock_photo=True,
-            )
-            vlm_judge_dict = vlm_judge_res if vlm_judge_res is not None else _unverified_stock_verdict(meta)
-            meta["vlm_judge"] = vlm_judge_dict
-            tried_candidates.append({
-                "type": "external",
-                "bytes": img_bytes,
-                "relevance_score": float(vlm_judge_dict.get("relevance_score") or 0.0),
-                "artifact_score": float(vlm_judge_dict.get("artifact_score") or 1.0),
-                "severe_failure": bool(vlm_judge_dict.get("severe_failure") or False),
-                "extension": str(meta.get("extension") or ".jpg"),
-                "meta": {
-                    "status": "saved_external_fallback",
-                    "external_source": meta.get("source"),
-                    "external_query": meta.get("query"),
-                    "external_page_url": meta.get("page_url"),
-                    "external_vlm_judge": vlm_judge_dict,
-                    "external_license": meta.get("license"),
-                    "external_license_url": meta.get("license_url"),
-                    "external_author": meta.get("author")
-                }
-            })
-            return bool(vlm_judge_dict.get("pass"))
+    def _give_up_sensitive(self) -> Tuple[None, Dict[str, Any]]:
+        """Chủ đề nhạy cảm không có ảnh thật đạt và cấu hình không cho dùng ảnh AI: slide không có ảnh."""
+        self.record["status"] = "sensitive_flux_skipped"
+        self.record["error"] = "sensitive topic failed stock validation; FLUX fallback disabled"
+        print(f"[slide_images] slide {self.idx} sensitive route -> skip generated-model fallback (IMAGE_SENSITIVE_ALLOW_FLUX=false)")
+        return None, self.record
 
+    # ---- 5. FLUX tự host ------------------------------------------------------------------------------------
+
+    def _flux_attempts(self) -> List[Dict[str, Any]]:
+        """Lần thử chính với prompt tốt nhất, rồi một lần với prompt khác hoặc đơn giản hơn (nếu khác prompt chính)."""
+        attempts = [{"label": "primary", "prompt": self.prompt, "negative": self.negative}]
+        retry = self.alternate_prompt or _simplify_prompt_for_retry(self.semantic, self.slide, self.content_type)
+        if retry and retry.strip() != self.prompt.strip():
+            attempts.append({"label": "semantic_retry", "prompt": retry, "negative": self.negative})
+        return attempts
+
+    async def _generate_with_flux(self) -> None:
+        """Gọi máy FLUX qua các lần thử; máy không nối được thì tạm bỏ qua 10 phút cho mọi slide."""
+        attempts = self._flux_attempts()
+        self.record["attempts"] = []
         try:
-            external_call = _try_stock_photo_fallback(
-                client,
-                slide,
-                semantic,
-                content_type,
-                risk,
-                vlm_validate_fn=_external_vlm_validate,
-            )
-            external = (
-                await asyncio.wait_for(external_call, timeout=180.0)
-                if force_requested
-                else await external_call
-            )
+            for number, attempt in enumerate(attempts):
+                if self.saved:
+                    break
+                if time.monotonic() < _IMAGE_SERVER_DOWN_UNTIL[0]:
+                    self.last_error = "image server unreachable (paused)"
+                    break
+                await self._check_stop()
+                if await self._flux_attempt(number, attempt, attempts) != "next":
+                    break
+        except _Stopped:
+            raise
+        except Exception as error:
+            print(f"[slide_images] slide {self.idx} error: {error}")
+            self.last_error = str(error)
+            self.record.update(status="exception", error=str(error))
+
+    def _reject(self, attempt_record: Dict[str, Any], status: str, error: str, retry: bool, **final) -> str:
+        """Ghi một lần thử bị loại; còn lần thử sau thì "next", không thì ghi lý do vào hồ sơ và "stop"."""
+        attempt_record["status"] = status
+        self.last_error = error
+        self.record["attempts"].append(attempt_record)
+        if retry:
+            return "next"
+        self.record["status"] = status
+        self.record.update(final)
+        return "stop"
+
+    async def _flux_attempt(self, number: int, attempt: Dict[str, Any], attempts: List[Dict[str, Any]]) -> str:
+        """Một lần gọi FLUX rồi kiểm tra ảnh (PNG hợp lệ, điểm ảnh, CLIP, AI chấm). Trả "saved", "next" hoặc "stop"."""
+        idx, label, prompt = self.idx, attempt["label"], attempt["prompt"]
+        has_next = number < len(attempts) - 1
+        payload = {**self.flux_payload, "prompt": prompt}
+        if attempt["negative"]:
+            payload["negative_prompt"] = attempt["negative"]
+        record = {"label": label, "prompt": prompt, "prompt_chars": len(prompt), "prompt_est_tokens": _estimate_clip_tokens(prompt)}
+        try:
+            print(f"[slide_images] slide {idx} calling {IMAGE_MODEL_TYPE} server: POST {self.url} (attempt={label}, steps={self.steps})")
+            response = await self.client.post(self.url, json=payload, headers=self.headers)
+        except Exception as error:
+            record["error"] = str(error)
+            if isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout)):
+                _IMAGE_SERVER_DOWN_UNTIL[0] = time.monotonic() + 600.0
+                print("[slide_images] image server unreachable -> skipping it for 10 minutes")
+            if number == 0:
+                print(f"[slide_images] slide {idx} primary failed: {error} -> retry next candidate")
+                return self._reject(record, "exception", str(error), retry=True)
+            self._reject(record, "exception", str(error), retry=True)
+            raise
+        if response.status_code != 200:
+            record.update(http_status=response.status_code, error=response.text[:500])
+            print(f"[slide_images] slide {idx} {label} HTTP {response.status_code}: {response.text[:200]}")
+            return self._reject(record, "http_error", f"HTTP {response.status_code}: {response.text[:120]}", retry=number == 0,
+                                http_status=response.status_code, error=response.text[:500])
+        raw = response.content
+        if len(raw) < 8 or not raw.startswith(b"\x89PNG"):
+            kind = (response.headers.get("content-type") or "").lower()
+            record.update(content_type_header=kind, response_len=len(raw))
+            print(f"[slide_images] slide {idx} {label}: not PNG (type={kind!r}, len={len(raw)})")
+            return self._reject(record, "invalid_png", f"invalid PNG (type={kind!r}, len={len(raw)})", retry=number == 0,
+                                content_type_header=kind, response_len=len(raw))
+        return await self._check_generated(raw, number, attempt, attempts, record, has_next)
+
+    async def _check_generated(self, raw: bytes, number: int, attempt, attempts, record, has_next: bool) -> str:
+        """Kiểm tra ảnh FLUX vừa tạo: điểm ảnh, CLIP, rồi AI chấm; đạt thì lưu. AI chê thì lần sau tránh lỗi đó."""
+        idx, label, prompt = self.idx, attempt["label"], attempt["prompt"]
+        validation = _validate_output_image(raw, prompt_text=prompt)
+        record["output_validation"] = validation
+        if not validation.get("ok"):
+            print(f"[slide_images] slide {idx} {label}: output validation failed (reasons={validation.get('reasons')})")
+            return self._reject(record, "output_validation_failed", f"output_validation_failed: {validation.get('reasons')}",
+                                retry=has_next, output_validation=validation)
+        clip = await _clip_score_image(self.client, base_url=self.base, image_bytes=raw, text=prompt)
+        if clip is not None:
+            record.update(clip_score=clip, clip_min_score=float(IMAGE_CLIP_MIN_SCORE))
+            if clip < float(IMAGE_CLIP_MIN_SCORE):
+                print(f"[slide_images] slide {idx} {label}: CLIP mismatch (score={clip:.3f} < {float(IMAGE_CLIP_MIN_SCORE):.3f})")
+                return self._reject(record, "clip_mismatch", f"clip_mismatch: score={clip} < {float(IMAGE_CLIP_MIN_SCORE)}",
+                                    retry=has_next, clip_score=clip)
+        verdict = await _vlm_judge_image(self.client, image_bytes=raw, prompt=prompt, slide=self.slide,
+                                         semantic=self.semantic, min_relevance=0.70)
+        if verdict is None:
+            print(f"[slide_images] slide {idx} {label}: VLM unavailable -> reject unverified AI image")
+            error = "vlm_unavailable: rejecting unverified AI image"
+            return self._reject(record, "vlm_unavailable", error, retry=has_next, error=error)
+        record["vlm_judge"] = verdict
+        if not verdict.get("pass"):
+            print(f"[slide_images] slide {idx} {label}: VLM reject "
+                  f"(relevance={verdict.get('relevance_score')}, artifact={verdict.get('artifact_score')})")
+            if has_next:
+                self._avoid_in_next_attempts(verdict, attempts[number + 1:])
+            return self._reject(record, "vlm_reject",
+                                f"vlm_reject: relevance={verdict.get('relevance_score')}, artifact={verdict.get('artifact_score')}",
+                                retry=has_next, vlm_judge=verdict)
+        dest = IMAGE_DIR / f"{self.task_id}_{idx}.png"
+        dest.write_bytes(raw)
+        self.image_path = str(dest.resolve())
+        self.saved = True
+        self.record.update(status="saved", image_path=self.image_path, response_len=len(raw), output_validation=validation,
+                           vlm_judge=verdict, used_attempt=label)
+        if number > 0:
+            self.record["used_simplified_retry"] = True
+        record.update(status="saved", response_len=len(raw))
+        self.record["attempts"].append(record)
+        if label != "primary":
+            print(f"[slide_images] slide {idx} saved by retry attempt: {label}")
+        return "saved"
+
+    def _avoid_in_next_attempts(self, verdict: Dict[str, Any], later_attempts: List[Dict[str, Any]]) -> None:
+        """Lỗi AI chấm ra (chữ lạ, méo hình...) được thêm vào negative prompt của các lần thử sau."""
+        extra = _vlm_reasons_to_negative(verdict.get("reasons") or [])
+        if not extra:
+            return
+        print(f"[slide_images] slide {self.idx} VLM feedback → adding to negative: {extra[:120]}")
+        for attempt in later_attempts:
+            attempt["negative"] = _merge_negative_prompt(attempt.get("negative", ""), extra, max_words=55)
+
+    # ---- 6. Imagen ------------------------------------------------------------------------------------------
+
+    async def _try_secondary_ai(self) -> None:
+        """Ảnh AI dự phòng (Imagen): qua kiểm tra điểm ảnh, CLIP và AI chấm như ảnh FLUX."""
+        idx, record = self.idx, self.record
+        raw = await _try_secondary_ai_image_fallback(
+            self.client, prompt=self.prompt, negative_prompt=self.negative, payload_template=self.flux_payload,
+        )
+        if not raw:
+            print(f"[slide_images] slide {idx} secondary AI fallback returned no usable image")
+            record["ai_fallback_rejection"] = "returned no usable image"
+            return
+        validation = _validate_output_image(raw, prompt_text=self.prompt, strict=False)
+        record["ai_fallback_output_validation"] = validation
+        if not validation.get("ok"):
+            print(f"[slide_images] slide {idx} secondary AI fallback rejected (reasons={validation.get('reasons')})")
+            record["ai_fallback_rejection"] = f"output_validation_failed (reasons={validation.get('reasons')})"
+            return
+        clip = await _clip_score_image(self.client, base_url=self.base, image_bytes=raw, text=self.prompt)
+        if clip is not None:
+            record["ai_fallback_clip_score"] = clip
+        verdict = await _vlm_judge_image(self.client, image_bytes=raw, prompt=self.prompt, slide=self.slide,
+                                         semantic=self.semantic, min_relevance=0.65)
+        if verdict is not None:
+            record["ai_fallback_vlm_judge"] = verdict
+        # AI chấm không trả lời (hết hạn mức, sự cố) là "chưa kiểm được", không phải "trượt".
+        clip_ok = clip is None or clip >= float(IMAGE_CLIP_MIN_SCORE)
+        if clip_ok and (verdict is None or bool(verdict.get("pass"))):
+            dest = IMAGE_DIR / f"{self.task_id}_{idx}_ai_fallback.png"
+            dest.write_bytes(raw)
+            self.image_path = str(dest.resolve())
+            self.saved = True
+            record.update(status="saved_ai_fallback", image_path=self.image_path, response_len=len(raw),
+                          ai_fallback_provider="secondary_generate_api")
+            print(f"[slide_images] slide {idx} saved via secondary AI fallback")
+        elif not clip_ok:
+            print(f"[slide_images] slide {idx} secondary AI fallback rejected by CLIP "
+                  f"(score={clip:.3f} < {float(IMAGE_CLIP_MIN_SCORE):.3f})")
+            record["ai_fallback_rejection"] = f"clip_mismatch (score={clip:.3f})"
+        else:
+            print(f"[slide_images] slide {idx} secondary AI fallback rejected by VLM "
+                  f"(relevance={verdict.get('relevance_score')}, artifact={verdict.get('artifact_score')})")
+            record["ai_fallback_rejection"] = (f"vlm_reject (relevance={verdict.get('relevance_score')}, "
+                                               f"artifact={verdict.get('artifact_score')})")
+
+    # ---- 7. Ảnh kho -----------------------------------------------------------------------------------------
+
+    async def _try_stock_fallback(self) -> None:
+        """Ảnh kho (Pexels, Wikimedia) khi mọi ảnh AI đều không đạt; ảnh người dùng yêu cầu rõ chờ tối đa 3 phút."""
+        idx, record = self.idx, self.record
+        call = _try_stock_photo_fallback(
+            self.client, self.slide, self.semantic, self.content_type, self.risk,
+            vlm_validate_fn=self._stock_judge(self._stock_min_relevance()),
+        )
+        try:
+            external = await asyncio.wait_for(call, timeout=180.0) if self.force_requested else await call
         except asyncio.TimeoutError:
             external = None
-            debug_record["external_rejection"] = "forced stock fallback timed out after 180s"
+            record["external_rejection"] = "forced stock fallback timed out after 180s"
             print(f"[slide_images] slide {idx} forced stock fallback timed out")
+        external = external or self._best_rejected_stock()
         if not external:
-            external_candidates = [c for c in tried_candidates if c.get("type") == "external"]
-            if external_candidates:
-                external_candidates.sort(key=lambda c: (not c.get("severe_failure", False), c.get("relevance_score", 0.0)), reverse=True)
-                best_c = external_candidates[0]
-                best_vlm = ((best_c.get("meta") or {}).get("external_vlm_judge") or {})
-                if best_c.get("relevance_score", 0.0) >= 0.30 and bool(best_vlm.get("pass")):
-                    print(f"[slide_images] slide {idx} recovering best stock candidate with relevance={best_c.get('relevance_score')}")
-                    external = {
-                        "bytes": best_c["bytes"],
-                        "extension": best_c["extension"],
-                        **best_c["meta"]
-                    }
-
-        if external:
-            validation = _validate_output_image(external["bytes"], prompt_text=full_prompt, strict=False)
-            debug_record["external_output_validation"] = validation
-            if not validation.get("ok"):
-                debug_record["status"] = "external_output_validation_failed"
-                if last_error and not debug_record.get("error"):
-                    debug_record["error"] = last_error
-                print(
-                    f"[slide_images] slide {idx} external fallback rejected "
-                    f"(reasons={validation.get('reasons')})"
-                )
-            else:
-                print(
-                    f"[slide_images] slide {idx} found valid external fallback candidate "
-                    f"(source={external.get('source')}, query={external.get('query')})"
-                )
-                ext = str(external.get("extension") or ".jpg").lower()
-                if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
-                    ext = ".jpg"
-                dest = IMAGE_DIR / f"{task_id}_{idx}_external{ext}"
-                dest.write_bytes(external["bytes"])
-                image_path = str(dest.resolve())
-                debug_record["status"] = "saved_external_fallback"
-                debug_record["image_path"] = image_path
-                debug_record["response_len"] = len(external["bytes"])
-                debug_record["external_source"] = external.get("source")
-                debug_record["external_query"] = external.get("query")
-                debug_record["external_page_url"] = external.get("page_url")
-                debug_record["external_vlm_judge"] = external.get("external_vlm_judge") or external.get("vlm_judge")
-                debug_record["external_license"] = external.get("license")
-                debug_record["external_license_url"] = external.get("license_url")
-                debug_record["external_author"] = external.get("author")
-                saved = True
-        else:
-            debug_record["external_fallback_rejection"] = "no stock photo found"
-            if not debug_record.get("status") or debug_record["status"] == "pending":
-                debug_record["status"] = "failed"
-            if last_error and not debug_record.get("error"):
-                debug_record["error"] = last_error
- 
-    # Do not recover failed candidates. If they failed validation, leave the slide without an image.
-    if not saved:
-        debug_record["status"] = "failed_validation"
-        if last_error and not debug_record.get("error"):
-            debug_record["error"] = last_error
-        print(f"[slide_images] slide {idx} failed all validations. No image will be included.")
-
-    return image_path, debug_record
+            record["external_fallback_rejection"] = "no stock photo found"
+            if not record.get("status") or record["status"] == "pending":
+                record["status"] = "failed"
+            self._keep_last_error()
+            return
+        validation = _validate_output_image(external["bytes"], prompt_text=self.prompt, strict=False)
+        record["external_output_validation"] = validation
+        if not validation.get("ok"):
+            record["status"] = "external_output_validation_failed"
+            self._keep_last_error()
+            print(f"[slide_images] slide {idx} external fallback rejected (reasons={validation.get('reasons')})")
+            return
+        print(f"[slide_images] slide {idx} found valid external fallback candidate "
+              f"(source={external.get('source')}, query={external.get('query')})")
+        self._save_stock(external, record)
 
 
 async def _validate_source_visual_candidate(

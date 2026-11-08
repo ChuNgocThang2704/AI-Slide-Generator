@@ -11,25 +11,35 @@ import json
 import re
 
 from services.content.extractor import ContentExtractor, TaskCancelledError
-from services.visuals.charts import build_chart_specs_for_slides
-from services.visuals.tables import build_table_specs_for_slides
-from services.images import build_image_paths_for_slides
-from services.visuals.visual_plan import build_visual_plan
-from services.deck.finalize import assert_deck_structure_locked
+from services.content.factory import new_task_extractor
+from services.deck.finalize import (
+    assert_deck_structure_locked,
+    assign_stable_slide_ids,
+    deck_structure_signature,
+    paths_by_slide_id,
+    specs_by_slide_id,
+)
 from services.deck.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
-from services.source.plan_limits import plan_slide_maximum
+from services.deck.presentation_mode import lock_presentation_mode
+from services.deck.spec_payload import build_slide_spec_payload, complete_bullets_from_previous
+from services.images import build_image_paths_for_slides
+from services.quality.deck_coherence import improve_deck_coherence
+from services.quality.deck_review import review_deck
+from services.quality.technical import validate_technical_content
+from services.quality.text_review import improve_slide_titles_quality, improve_speaker_notes_quality
+from services.quality.title_case import sentence_case_deck_titles
+from services.revision.intent import added_indices, read_revision_request
 from services.revision.rules import (
-    apply_explicit_chart_type_targets as _apply_explicit_chart_type_targets,
-    explicit_slide_instruction_from_prompt as _explicit_slide_instruction_from_prompt,
+    apply_explicit_chart_type_targets,
+    explicit_slide_instruction_from_prompt,
     fold_revision_text as _fold_revision_text,
     internal_slide_to_spec_row as _internal_slide_to_spec_row,
 )
-
-from services.content.factory import new_task_extractor
-from services.deck.spec_payload import (
-    build_slide_spec_payload,
-    complete_bullets_from_previous,
-)
+from services.source.plan_limits import plan_slide_maximum
+from services.visuals.charts import build_chart_specs_for_slides
+from services.visuals.tables import build_table_specs_for_slides, normalize_table_spec
+from services.visuals.translate import restore_dropped_bullets, translate_deck_text, translate_visual_text
+from services.visuals.visual_plan import build_visual_plan
 
 
 def review_revised_spec_payload(
@@ -255,841 +265,797 @@ async def build_revised_slide_spec_payload(
     content_extractor_instance: Optional[ContentExtractor] = None,
     user_authored: bool = False,
 ) -> Dict[str, Any]:
-    """Làm trọn một lần sửa bài: hiểu lời nhắn, AI viết lại các slide được nhắc tới, giữ nguyên phần còn lại, dựng lại bảng, biểu đồ, ảnh khi cần rồi đóng gói kết quả."""
-    from services.deck.presentation_mode import lock_presentation_mode
-
-    # Keep the optional fallback for internal callers while request paths pass an
-    # isolated instance. The local binding prevents accidental use of shared state.
-    content_extractor = content_extractor_instance or new_task_extractor(task_id)
-
-    existing_mode = str(
-        previous_structured_content.get("presentation_mode") or "presentation"
-    ).strip().lower()
-    if existing_mode not in {"lecture", "presentation"}:
-        existing_mode = "presentation"
-    existing_decision = previous_structured_content.get("mode_decision")
-    if not isinstance(existing_decision, dict):
-        existing_decision = {
-            "mode": existing_mode,
-            "confidence": 1.0,
-            "provider": "existing_deck",
-            "reason": "Preserved from the deck being revised.",
-        }
-    old_slides = previous_structured_content.get("slides") or []
-    bind_legacy_extractor_state(
-        content_extractor,
-        GenerationContext(
-            task_id=task_id,
-            mode=GenerationMode.REVISION,
-            user_instruction=revision_prompt,
-            target_slides=max(2, len(old_slides)),
-            output_language=str(getattr(content_extractor, "_slide_lang_hint", "auto") or "auto"),
-            presentation_mode=existing_mode,
-        ).evolve(mode_decision=existing_decision),
-    )
-    revision_plan = await content_extractor.plan_slide_revision(
-        previous_structured_content,
-        revision_prompt,
+    """Làm trọn một lần sửa bài và trả slide spec mới; các bước nằm trong `RevisionJob.run`."""
+    job = RevisionJob(
+        task_id=task_id,
+        previous=previous_structured_content,
+        prompt=revision_prompt,
+        slide_theme=slide_theme,
+        want_images=want_images,
+        image_limit=image_limit,
+        plan=plan,
+        should_stop=should_stop,
+        selected=list(target_slide_indices or []),
         context_slide_number=context_slide_number,
+        extractor=content_extractor_instance or new_task_extractor(task_id),
+        user_authored=user_authored,
     )
-    planner_succeeded = bool(revision_plan.get("planner_succeeded"))
-    # The request is read once (services/revision/intent.py): the planner's reading when it answered,
-    # the keyword rules only when it failed. Every step below uses this reading.
-    from services.revision.intent import added_indices as _intent_added_indices, read_revision_request
-    intent = read_revision_request(
-        revision_plan.get("intent_raw"),
-        planner_succeeded=planner_succeeded,
-        slide_count=len(old_slides),
-        context_slide_number=context_slide_number,
-    )
-    if not planner_succeeded and not target_slide_indices and not intent.edit:
-        # The AI could not read the request, and no slide was chosen: guessing from keywords would edit
-        # the wrong slides without telling anyone, so the deck is left as it is.
-        raise RuntimeError(
-            "Hệ thống chưa đọc được yêu cầu chỉnh sửa lúc này (AI tạm thời không phản hồi). "
-            "Bài được giữ nguyên, bạn vui lòng thử lại sau ít phút."
+    return await job.run()
+
+
+def _visual_kind(slide: Dict[str, Any]) -> str:
+    """Loại hình slide đang có: "table", "chart", "image" hoặc "none"."""
+    if isinstance(slide.get("table"), dict):
+        return "table"
+    if isinstance(slide.get("chart"), dict):
+        return "chart"
+    if slide.get("image_url") or "image" in str(slide.get("layout") or "").lower():
+        return "image"
+    return "none"
+
+
+def _bullet_count(slide: Any) -> int:
+    """Số ý không rỗng của một slide."""
+    if not isinstance(slide, dict):
+        return 0
+    return len([bullet for bullet in (slide.get("bullets") or []) if str(bullet).strip()])
+
+
+class RevisionJob:
+    """Một lần sửa bài. Các bước chạy theo thứ tự trong `run`; trạng thái dùng chung giữa các bước là thuộc tính.
+
+    Thuật ngữ:
+    - `old_slides`: các slide của bài trước khi sửa (sau khi đổi số slide, nếu lời nhắn yêu cầu).
+    - `targets`: vị trí các slide được sửa; slide ngoài danh sách này được trả về nguyên vẹn.
+    - `revised`: bài đang được sửa, đi qua từng bước.
+    """
+
+    def __init__(self, *, task_id, previous, prompt, slide_theme, want_images, image_limit, plan, should_stop,
+                 selected, context_slide_number, extractor, user_authored):
+        self.task_id = task_id
+        self.previous = previous
+        self.prompt = prompt
+        self.slide_theme = slide_theme
+        self.want_images = want_images
+        self.image_limit = image_limit
+        self.plan = plan
+        self.should_stop = should_stop
+        self.selected = selected                        # slide chọn qua form (slide đang mở, ô số slide)
+        self.context_slide_number = context_slide_number
+        self.extractor = extractor
+        self.user_authored = user_authored              # bài người dùng tự làm hoặc nhập từ PPTX
+        self.old_slides: List[Any] = previous.get("slides") or []
+        self.changed_fields: List[str] = []
+        self.translated_in_place: Optional[Dict[str, Any]] = None
+        self.added: List[int] = []                      # vị trí các slide mới thêm
+        self.image_targets: List[int] = []
+        self.untouched: Dict[int, Dict[str, Any]] = {}
+        self.forced_tables: set = set()
+
+    async def run(self) -> Dict[str, Any]:
+        """Các bước của một lần sửa bài, theo đúng thứ tự."""
+        await self.read_request()                 # 1. AI đọc lời nhắn: sửa slide nào, thêm, xoá, dịch, đổi số slide
+        self.decide_what_changes()                # 2. sửa chữ, làm lại ảnh hay đổi cấu trúc bài
+        await self.rewrite()                      # 3. AI viết lại cả bài, các slide được nhắc tới, hoặc dịch tại chỗ
+        await self.apply_add_and_delete()         # 4. thêm, xoá slide; slide cũ giữ nguyên
+        await self.keep_slide_count()             # 5. không tự thêm, bớt slide khi không được yêu cầu
+        await self.retranslate_shortened_slides() # 6. bản dịch không được làm mất ý
+        self.restore_visuals_after_deck_rewrite() # 7. viết lại cả bài chỉ đổi chữ, hình và bố cục giữ nguyên
+        self.put_back_untouched_slides()          # 8. slide ngoài phạm vi sửa trở về nguyên vẹn
+        await self.enforce_bullet_count()         # 9. đúng số ý người dùng yêu cầu
+        self.mark_image_targets()                 # 10. slide cần làm lại ảnh
+        if await self.should_stop():
+            raise TaskCancelledError()
+        await self.polish()                       # 11. trau chuốt tiêu đề, ghi chú, mạch bài; dịch bảng và biểu đồ
+        await self.review_facts()                 # 12. soát kiến thức phần vừa viết
+        self.lock_structure()                     # 13. tiêu đề người dùng gõ là cuối cùng; khoá số slide và thứ tự
+        await self.plan_visuals()                 # 14. chọn hình cho từng slide
+        await self.build_tables()                 # 15. dựng bảng
+        await self.build_charts()                 # 16. dựng biểu đồ
+        await self.make_images()                  # 17. làm lại ảnh khi được yêu cầu
+        return self.package()                     # 18. đóng gói và soát lần cuối
+
+    # ---- 1. Đọc lời nhắn ------------------------------------------------------------------------------------
+
+    async def read_request(self) -> None:
+        """AI đọc lời nhắn (services/revision/intent.py); chưa đọc được hay quá mơ hồ thì giữ nguyên bài và báo lỗi."""
+        self._bind_context()
+        self.revision_plan = await self.extractor.plan_slide_revision(
+            self.previous, self.prompt, context_slide_number=self.context_slide_number,
         )
-    # "Shorten the deck to 8 slides": the deck is brought to that size first, then revised as a whole.
-    if intent.total_slides and not target_slide_indices and old_slides:
-        maximum = plan_slide_maximum(plan)
-        resized = await content_extractor._force_slide_count_exact(
-            previous_structured_content, min(intent.total_slides, maximum),
+        planner_succeeded = bool(self.revision_plan.get("planner_succeeded"))
+        self.intent = read_revision_request(
+            self.revision_plan.get("intent_raw"),
+            planner_succeeded=planner_succeeded,
+            slide_count=len(self.old_slides),
+            context_slide_number=self.context_slide_number,
         )
-        previous_structured_content = {**previous_structured_content, **resized}
-        old_slides = previous_structured_content.get("slides") or []
-        # Slide numbers the request gave refer to the deck before resizing: they no longer apply.
+        if not planner_succeeded and not self.selected and not self.intent.edit:
+            # Đoán bằng từ khoá sẽ sửa nhầm slide mà không ai biết, nên giữ nguyên bài.
+            raise RuntimeError(
+                "Hệ thống chưa đọc được yêu cầu chỉnh sửa lúc này (AI tạm thời không phản hồi). "
+                "Bài được giữ nguyên, bạn vui lòng thử lại sau ít phút."
+            )
+        await self._resize_if_asked()
+        intent = self.intent
+        self.add_count = intent.add_count
+        self.delete_targets = list(intent.delete)
+        self.title_overrides = dict(intent.titles)
+        self.visual_requests = dict(intent.visuals)
+        self.extractor._revision_target_language = intent.language
+        if self.revision_plan.get("unclear") and not self.selected:
+            raise RuntimeError(
+                "Chưa hiểu yêu cầu chỉnh sửa. Hãy mô tả rõ hơn, ví dụ: \"Rút gọn slide 3\" hoặc \"Thêm 1 slide về ...\"."
+            )
+        self.targets = self._target_slides()
+
+    def _bind_context(self) -> None:
+        """Gắn ngữ cảnh sửa bài vào extractor; giữ nguyên chế độ (bài giảng, thuyết trình) của bài đang sửa."""
+        mode = str(self.previous.get("presentation_mode") or "presentation").strip().lower()
+        if mode not in {"lecture", "presentation"}:
+            mode = "presentation"
+        decision = self.previous.get("mode_decision")
+        if not isinstance(decision, dict):
+            decision = {"mode": mode, "confidence": 1.0, "provider": "existing_deck",
+                        "reason": "Preserved from the deck being revised."}
+        self.existing_decision = decision
+        bind_legacy_extractor_state(
+            self.extractor,
+            GenerationContext(
+                task_id=self.task_id,
+                mode=GenerationMode.REVISION,
+                user_instruction=self.prompt,
+                target_slides=max(2, len(self.old_slides)),
+                output_language=str(getattr(self.extractor, "_slide_lang_hint", "auto") or "auto"),
+                presentation_mode=mode,
+            ).evolve(mode_decision=decision),
+        )
+
+    async def _resize_if_asked(self) -> None:
+        """"Rút bài còn 8 slide": đưa bài về đúng số slide trước, rồi sửa cả bài."""
+        intent = self.intent
+        if not (intent.total_slides and not self.selected and self.old_slides):
+            return
+        resized = await self.extractor._force_slide_count_exact(
+            self.previous, min(intent.total_slides, plan_slide_maximum(self.plan)),
+        )
+        self.previous = {**self.previous, **resized}
+        self.old_slides = self.previous.get("slides") or []
+        # Số slide trong lời nhắn là số của bài trước khi đổi: không còn đúng nữa.
         intent.titles, intent.visuals, intent.chart_types, intent.keep_text = {}, {}, {}, {}
         intent.edit, intent.keep = [], []
-        revision_plan = {**revision_plan, "scope": "deck", "target_slide_numbers": []}
-    explicit_add_count = intent.add_count
-    explicit_delete_targets = list(intent.delete)
-    explicit_title_overrides = dict(intent.titles)
-    explicit_visual_targets = dict(intent.visuals)
-    content_extractor._revision_target_language = intent.language
-    if revision_plan.get("unclear") and not target_slide_indices:
-        # Rewriting the deck for a request nobody can read only damages it.
-        raise RuntimeError(
-            "Chưa hiểu yêu cầu chỉnh sửa. Hãy mô tả rõ hơn, ví dụ: \"Rút gọn slide 3\" hoặc \"Thêm 1 slide về ...\"."
-        )
-    plan_targets = [
-        int(n) - 1
-        for n in (revision_plan.get("target_slide_numbers") or [])
-        if isinstance(n, int) or str(n).isdigit()
-    ]
-    plan_targets = [
-        idx
-        for idx in plan_targets
-        if 0 <= idx < len(previous_structured_content.get("slides") or [])
-    ]
-    # Slides the request itself names ("slide 3", "this slide" with the open slide) are the edit scope;
-    # the planner's scope is used when the request names none. Slides the user said to keep stay out.
-    if intent.edit:
-        plan_targets = list(intent.edit)
-        revision_plan = {**revision_plan, "target_slide_numbers": [index + 1 for index in plan_targets]}
-    if not plan_targets and target_slide_indices:
-        plan_targets = list(target_slide_indices)
-    if not plan_targets and explicit_title_overrides:
-        plan_targets = sorted(explicit_title_overrides.keys())
-    plan_targets = [index for index in plan_targets if index not in set(intent.keep)]
+        self.revision_plan = {**self.revision_plan, "scope": "deck", "target_slide_numbers": []}
 
-    op_types = {
-        str(op.get("type") or "").strip().lower()
-        for op in (revision_plan.get("operations") or [])
-        if isinstance(op, dict)
-    }
-    if explicit_add_count or explicit_delete_targets:
-        op_types.add("restructure_deck")
-    if explicit_title_overrides:
-        op_types.add("rewrite_text")
-    text_ops = {"rewrite_text", "change_layout", "restructure_deck"}
-    wants_text_revision = bool(op_types & text_ops)
-    wants_image_revision = "regenerate_image" in op_types
-    wants_deck_restructure = "restructure_deck" in op_types or (
-        revision_plan.get("scope") == "deck" and not plan_targets
-    )
-    changed_fields: List[str] = []
+    def _target_slides(self) -> List[int]:
+        """Slide được sửa: slide lời nhắn nêu tên, không có thì phạm vi AI chọn, slide đang mở, hoặc slide đổi tiêu đề.
+        Slide người dùng bảo giữ nguyên thì không bao giờ được sửa."""
+        count = len(self.previous.get("slides") or [])
+        targets = [
+            int(number) - 1 for number in (self.revision_plan.get("target_slide_numbers") or [])
+            if isinstance(number, int) or str(number).isdigit()
+        ]
+        targets = [index for index in targets if 0 <= index < count]
+        if self.intent.edit:
+            targets = list(self.intent.edit)
+            self.revision_plan = {**self.revision_plan, "target_slide_numbers": [index + 1 for index in targets]}
+        if not targets and self.selected:
+            targets = list(self.selected)
+        if not targets and self.title_overrides:
+            targets = sorted(self.title_overrides.keys())
+        return [index for index in targets if index not in set(self.intent.keep)]
 
-    # A request that only asks for a translation is not handed to the deck rewriter (which
-    # reorders and reinvents slides while it "translates"): every string is translated in place.
-    pure_translation_target = intent.language
-    translation_is_whole_request = bool(pure_translation_target) and not (
-        explicit_add_count or explicit_delete_targets or explicit_title_overrides
-        or intent.visuals or intent.bullet_count
-    ) and (
-        intent.translate_only if intent.translate_only is not None
-        # The planner named a language but not whether that is all: a short request is.
-        else len(str(revision_prompt or "").split()) <= 14
-    )
-    translated_in_place = None
-    if translation_is_whole_request:
-        from services.visuals.translate import translate_deck_text
-        # Only slides the user named or selected narrow a translation; the planner's own target
-        # list is a guess (it tends to leave the closing slide out of "the whole deck").
-        translation_targets = list(target_slide_indices or []) or list(intent.edit)
-        translated_in_place = await translate_deck_text(
-            content_extractor, previous_structured_content, pure_translation_target, translation_targets or None,
-        )
+    # ---- 2. Loại thay đổi -----------------------------------------------------------------------------------
 
-    if translated_in_place is not None:
-        revised = translated_in_place
-        # Later steps put back every slide outside plan_targets: they must cover what was translated.
-        plan_targets = list(translation_targets) or list(range(len(old_slides)))
-        changed_fields.append("text" if plan_targets else "deck")
-    elif wants_deck_restructure:
-        revised = await content_extractor.revise_slide_deck(
-            previous_structured_content,
-            revision_prompt,
-        )
-        changed_fields.append("deck")
-    elif wants_text_revision and plan_targets:
-        revised = await content_extractor.revise_selected_slides(
-            previous_structured_content,
-            revision_prompt,
-            plan_targets,
-        )
-        changed_fields.append("text")
-    elif wants_text_revision:
-        revised = await content_extractor.revise_slide_deck(
-            previous_structured_content,
-            revision_prompt,
-        )
-        changed_fields.append("text")
-    else:
-        revised = {
-            "title": previous_structured_content.get("title") or "Bài thuyết trình",
-            "slides": [dict(s) for s in (previous_structured_content.get("slides") or []) if isinstance(s, dict)],
+    def decide_what_changes(self) -> None:
+        """Từ kế hoạch của AI và ý định đã đọc: có sửa chữ không, làm lại ảnh không, đổi cấu trúc cả bài không."""
+        ops = {
+            str(op.get("type") or "").strip().lower()
+            for op in (self.revision_plan.get("operations") or []) if isinstance(op, dict)
         }
+        if self.add_count or self.delete_targets:
+            ops.add("restructure_deck")
+        if self.title_overrides:
+            ops.add("rewrite_text")
+        self.wants_text = bool(ops & {"rewrite_text", "change_layout", "restructure_deck"})
+        self.wants_image = "regenerate_image" in ops
+        self.wants_restructure = "restructure_deck" in ops or (
+            self.revision_plan.get("scope") == "deck" and not self.targets
+        )
 
-    revised = lock_presentation_mode(revised, existing_decision)
+    # ---- 3. Viết lại ----------------------------------------------------------------------------------------
 
-    if wants_deck_restructure and old_slides:
-        revised_slides = [
-            slide for slide in (revised.get("slides") or []) if isinstance(slide, dict)
-        ]
-        if explicit_delete_targets:
-            revised_slides = [
-                dict(slide)
-                for idx, slide in enumerate(old_slides)
-                if idx not in set(explicit_delete_targets) and isinstance(slide, dict)
+    async def rewrite(self) -> None:
+        """AI viết lại: dịch tại chỗ khi lời nhắn chỉ xin dịch, cả bài khi đổi cấu trúc, hoặc chỉ các slide được nhắc tới."""
+        await self._translate_in_place_if_only_translation()
+        if self.translated_in_place is not None:
+            self.revised = self.translated_in_place
+            self.changed_fields.append("text" if self.targets else "deck")
+        elif self.wants_restructure:
+            self.revised = await self.extractor.revise_slide_deck(self.previous, self.prompt)
+            self.changed_fields.append("deck")
+        elif self.wants_text and self.targets:
+            self.revised = await self.extractor.revise_selected_slides(self.previous, self.prompt, self.targets)
+            self.changed_fields.append("text")
+        elif self.wants_text:
+            self.revised = await self.extractor.revise_slide_deck(self.previous, self.prompt)
+            self.changed_fields.append("text")
+        else:
+            self.revised = {
+                "title": self.previous.get("title") or "Bài thuyết trình",
+                "slides": [dict(slide) for slide in (self.previous.get("slides") or []) if isinstance(slide, dict)],
+            }
+        self.revised = lock_presentation_mode(self.revised, self.existing_decision)
+
+    async def _translate_in_place_if_only_translation(self) -> None:
+        """Lời nhắn chỉ xin dịch: dịch từng chuỗi tại chỗ thay vì để AI viết lại cả bài (nó hay đảo, bịa slide)."""
+        intent = self.intent
+        target = intent.language
+        whole_request = bool(target) and not (
+            self.add_count or self.delete_targets or self.title_overrides or intent.visuals or intent.bullet_count
+        ) and (
+            intent.translate_only if intent.translate_only is not None
+            else len(str(self.prompt or "").split()) <= 14     # AI nêu ngôn ngữ mà không nói chỉ dịch: lời nhắn ngắn thì coi là chỉ dịch
+        )
+        if not whole_request:
+            return
+        # Chỉ slide người dùng nêu hoặc chọn mới thu hẹp bản dịch (danh sách của AI hay bỏ sót slide kết).
+        translation_targets = list(self.selected or []) or list(intent.edit)
+        self.translated_in_place = await translate_deck_text(
+            self.extractor, self.previous, target, translation_targets or None,
+        )
+        if self.translated_in_place is not None:
+            # Các bước sau trả lại mọi slide ngoài `targets`: danh sách phải phủ hết phần đã dịch.
+            self.targets = list(translation_targets) or list(range(len(self.old_slides)))
+
+    # ---- 4. Thêm và xoá slide -------------------------------------------------------------------------------
+
+    async def apply_add_and_delete(self) -> None:
+        """Xoá đúng các slide được nêu, thêm đúng số slide được xin; các slide cũ còn lại giữ nguyên."""
+        if self.wants_restructure and self.old_slides:
+            await self._delete_and_count()
+        new_count = len(self.revised.get("slides") or [])
+        self.added = added_indices(self.intent, len(self.old_slides), new_count) or []
+        if not self.added and self.add_count and new_count > len(self.old_slides):
+            # Lời nhắn không nói vị trí: slide mới ở cuối (trước slide kết, xem bên dưới).
+            added = min(self.add_count, new_count - len(self.old_slides))
+            self.added = list(range(new_count - added, new_count))
+        if self.added:
+            await self._insert_new_slides()
+
+    async def _delete_and_count(self) -> None:
+        """Bỏ các slide bị xoá khỏi bài cũ; khi thêm slide mà AI trả sai số slide thì chỉnh lại cho đúng."""
+        slides = [slide for slide in (self.revised.get("slides") or []) if isinstance(slide, dict)]
+        if self.delete_targets:
+            slides = [
+                dict(slide) for index, slide in enumerate(self.old_slides)
+                if index not in set(self.delete_targets) and isinstance(slide, dict)
             ]
-        if explicit_add_count:
-            expected_count = len(old_slides) + explicit_add_count
-            # Keep the model's requested insertion position when the returned
-            # deck already has the exact count. Recompose only on mismatch.
-            if len(revised_slides) != expected_count:
-                revised_with_count = await content_extractor._force_slide_count_exact(
-                    {**revised, "slides": revised_slides},
-                    expected_count,
-                )
-                revised_slides = [
-                    dict(slide)
-                    for slide in (revised_with_count.get("slides") or [])
-                    if isinstance(slide, dict)
-                ]
-        revised["slides"] = revised_slides
+        if self.add_count:
+            expected = len(self.old_slides) + self.add_count
+            # AI trả đúng số slide thì giữ vị trí nó chèn; sai thì dựng lại cho đúng số.
+            if len(slides) != expected:
+                fixed = await self.extractor._force_slide_count_exact({**self.revised, "slides": slides}, expected)
+                slides = [dict(slide) for slide in (fixed.get("slides") or []) if isinstance(slide, dict)]
+        self.revised["slides"] = slides
 
-    new_slide_count = len(revised.get("slides") or [])
-    added_slide_indices = _intent_added_indices(intent, len(old_slides), new_slide_count) or []
-    if not added_slide_indices and explicit_add_count and new_slide_count > len(old_slides):
-        # The request gave no position: the new slides go at the end (in front of a closing slide, below).
-        added = min(explicit_add_count, new_slide_count - len(old_slides))
-        added_slide_indices = list(range(new_slide_count - added, new_slide_count))
-    if added_slide_indices:
-        model_slides = [
-            slide for slide in (revised.get("slides") or []) if isinstance(slide, dict)
-        ]
-        additions = [
-            dict(model_slides[idx])
-            for idx in added_slide_indices
-            if 0 <= idx < len(model_slides)
-        ]
-        # Existing slides are immutable during an add operation. Rebuild from
-        # the saved originals and insert only the newly generated candidates.
-        rebuilt = [dict(slide) for slide in old_slides if isinstance(slide, dict)]
-        # A deck that ends on a closing slide gets its new content in front of it, not after it.
-        last_old = old_slides[-1] if old_slides and isinstance(old_slides[-1], dict) else {}
+    async def _insert_new_slides(self) -> None:
+        """Dựng lại bài từ các slide cũ đã lưu và chỉ chèn các slide mới, rồi AI viết lại riêng các slide mới."""
+        model_slides = [slide for slide in (self.revised.get("slides") or []) if isinstance(slide, dict)]
+        additions = [dict(model_slides[index]) for index in self.added if 0 <= index < len(model_slides)]
+        rebuilt = [dict(slide) for slide in self.old_slides if isinstance(slide, dict)]
+        # Bài kết bằng slide kết: nội dung mới chèn trước slide kết chứ không sau nó.
+        last_old = self.old_slides[-1] if self.old_slides and isinstance(self.old_slides[-1], dict) else {}
         if (
             str(last_old.get("layout") or "").strip().lower() in {"thankyou", "thank_you", "closing"}
-            and min(added_slide_indices) >= len(rebuilt)
+            and min(self.added) >= len(rebuilt)
             and len(rebuilt) >= 2
         ):
-            added_slide_indices = [idx - 1 for idx in added_slide_indices]
-        for offset, target_idx in enumerate(added_slide_indices):
+            self.added = [index - 1 for index in self.added]
+        for offset, index in enumerate(self.added):
             if offset >= len(additions):
                 break
-            rebuilt.insert(max(0, min(target_idx, len(rebuilt))), additions[offset])
-        revised["slides"] = rebuilt
-        addition_prompt = (
+            rebuilt.insert(max(0, min(index, len(rebuilt))), additions[offset])
+        self.revised["slides"] = rebuilt
+        self.revised = await self.extractor.revise_selected_slides(
+            self.revised,
             "Rewrite only the newly added slide(s) so they satisfy the user's request exactly. "
             "Keep them distinct from existing slides, preserve the requested topic, intent, language, "
             "bullet count, visual requirement, and insertion purpose. Do not replace the request with "
             "a merely related example or opportunity.\n\nOriginal user request:\n"
-            f"{revision_prompt}"
+            f"{self.prompt}",
+            self.added,
         )
-        revised = await content_extractor.revise_selected_slides(
-            revised,
-            addition_prompt,
-            added_slide_indices,
-        )
-        from services.quality.title_case import sentence_case_deck_titles
-        title_of_deck = revised.get("title")
-        sentence_case_deck_titles(revised, added_slide_indices)
-        revised["title"] = title_of_deck
+        deck_title = self.revised.get("title")
+        sentence_case_deck_titles(self.revised, self.added)
+        self.revised["title"] = deck_title
 
-    # A deck-level wording/layout revision must not silently add or remove slides.
-    # Slide count changes are allowed only when the request explicitly asks for them.
-    if old_slides and not explicit_add_count and not explicit_delete_targets:
-        revised_slides = [
-            slide for slide in (revised.get("slides") or []) if isinstance(slide, dict)
-        ]
-        if len(revised_slides) != len(old_slides):
-            revised = await content_extractor._force_slide_count_exact(
-                revised,
-                len(old_slides),
-            )
+    # ---- 5. Giữ số slide ------------------------------------------------------------------------------------
 
-    # A translation must carry every point across. The model tends to summarise while it translates
-    # (on the one-call deck rewrite and on single slides alike), so a slide that came back with fewer
-    # bullets is translated again by itself, bullet by bullet.
-    if (
-        intent.language
-        and old_slides and not explicit_add_count and not explicit_delete_targets
-        and len(revised.get("slides") or []) == len(old_slides)
-    ):
-        def _count(slide: Any) -> int:
-            """Đếm số gạch đầu dòng không rỗng của một slide."""
-            return len([b for b in ((slide or {}).get("bullets") or []) if str(b).strip()]) if isinstance(slide, dict) else 0
+    def _count_changes_allowed(self) -> bool:
+        """Lời nhắn có xin thêm hoặc xoá slide không."""
+        return bool(self.add_count or self.delete_targets)
+
+    async def keep_slide_count(self) -> None:
+        """Sửa chữ hay bố cục không được ngầm thêm, bớt slide: chỉ thêm, xoá rõ ràng mới đổi số slide."""
+        if not self.old_slides or self._count_changes_allowed():
+            return
+        slides = [slide for slide in (self.revised.get("slides") or []) if isinstance(slide, dict)]
+        if len(slides) != len(self.old_slides):
+            self.revised = await self.extractor._force_slide_count_exact(self.revised, len(self.old_slides))
+
+    # ---- 6. Dịch không mất ý --------------------------------------------------------------------------------
+
+    async def retranslate_shortened_slides(self) -> None:
+        """AI hay tóm tắt khi dịch: slide nào ít ý hơn bản gốc thì được dịch lại riêng, từng ý một."""
+        slides = self.revised.get("slides") or []
+        if not (self.intent.language and self.old_slides and not self._count_changes_allowed()
+                and len(slides) == len(self.old_slides)):
+            return
         shortened = [
-            idx for idx, (new_slide, old_slide) in enumerate(zip(revised["slides"], old_slides))
-            if _count(new_slide) < _count(old_slide)
+            index for index, (new, old) in enumerate(zip(slides, self.old_slides))
+            if _bullet_count(new) < _bullet_count(old)
         ]
-        if shortened:
-            print(f"[revise-spec] translation dropped bullets on slides {shortened}; translating them one by one")
-            try:
-                for idx in shortened:
-                    wanted = _count(old_slides[idx])
-                    retry_base = {**revised, "slides": [
-                        dict(old_slides[i]) if i == idx else slide
-                        for i, slide in enumerate(revised["slides"])
-                    ]}
-                    retried = await content_extractor.revise_selected_slides(
-                        retry_base,
-                        f"{revision_prompt} MANDATORY: translate this slide bullet by bullet. Return exactly "
-                        f"{wanted} bullets, in the same order, one for each original bullet; do not merge, drop or "
-                        "summarise any of them.",
-                        [idx],
-                    )
-                    retried_slides = retried.get("slides") or []
-                    if idx < len(retried_slides) and _count(retried_slides[idx]) > _count(revised["slides"][idx]):
-                        revised["slides"][idx] = retried_slides[idx]
-            except Exception as translation_retry_error:
-                print(f"[revise-spec] per-slide translation retry failed: {translation_retry_error!r}")
+        if not shortened:
+            return
+        print(f"[revise-spec] translation dropped bullets on slides {shortened}; translating them one by one")
+        try:
+            for index in shortened:
+                wanted = _bullet_count(self.old_slides[index])
+                base = {**self.revised, "slides": [
+                    dict(self.old_slides[i]) if i == index else slide for i, slide in enumerate(self.revised["slides"])
+                ]}
+                retried = await self.extractor.revise_selected_slides(
+                    base,
+                    f"{self.prompt} MANDATORY: translate this slide bullet by bullet. Return exactly "
+                    f"{wanted} bullets, in the same order, one for each original bullet; do not merge, drop or "
+                    "summarise any of them.",
+                    [index],
+                )
+                retried_slides = retried.get("slides") or []
+                if index < len(retried_slides) and _bullet_count(retried_slides[index]) > _bullet_count(self.revised["slides"][index]):
+                    self.revised["slides"][index] = retried_slides[index]
+        except Exception as error:
+            print(f"[revise-spec] per-slide translation retry failed: {error!r}")
 
-    # A deck-wide rewrite (fix wording, translate, change tone) returns text only: each slide keeps
-    # the table, chart, picture and layout it had, and the cover stays a cover.
-    if (
-        wants_deck_restructure and old_slides and not explicit_add_count and not explicit_delete_targets
-        and len(revised.get("slides") or []) == len(old_slides)
-    ):
-        for idx, (new_slide, old_slide) in enumerate(zip(revised["slides"], old_slides)):
-            if not isinstance(new_slide, dict) or not isinstance(old_slide, dict) or idx in explicit_visual_targets:
+    # ---- 7. Giữ hình khi viết lại cả bài --------------------------------------------------------------------
+
+    def restore_visuals_after_deck_rewrite(self) -> None:
+        """Viết lại cả bài (sửa câu chữ, dịch, đổi giọng) chỉ đổi chữ: bảng, biểu đồ, ảnh, bố cục giữ nguyên, bìa vẫn là bìa."""
+        slides = self.revised.get("slides") or []
+        if not (self.wants_restructure and self.old_slides and not self._count_changes_allowed()
+                and len(slides) == len(self.old_slides)):
+            return
+        for index, (new, old) in enumerate(zip(slides, self.old_slides)):
+            if not isinstance(new, dict) or not isinstance(old, dict) or index in self.visual_requests:
                 continue
             for key in ("table", "chart"):
-                if isinstance(old_slide.get(key), dict) and not isinstance(new_slide.get(key), dict):
-                    new_slide[key] = old_slide[key]
-            if old_slide.get("image_url") and not new_slide.get("image_url"):
-                new_slide["image_url"] = old_slide["image_url"]
-            if old_slide.get("layout"):
-                new_slide["layout"] = old_slide["layout"]
-            if old_slide.get("slide_id") and not new_slide.get("slide_id"):
-                new_slide["slide_id"] = old_slide["slide_id"]
-            old_bullets = [b for b in (old_slide.get("bullets") or []) if str(b).strip()]
-            if idx == 0 and str(old_slide.get("layout") or "").lower() in {"intro", "title"}:
-                new_slide["bullets"] = (new_slide.get("bullets") or [])[: max(1, len(old_bullets))]
+                if isinstance(old.get(key), dict) and not isinstance(new.get(key), dict):
+                    new[key] = old[key]
+            if old.get("image_url") and not new.get("image_url"):
+                new["image_url"] = old["image_url"]
+            if old.get("layout"):
+                new["layout"] = old["layout"]
+            if old.get("slide_id") and not new.get("slide_id"):
+                new["slide_id"] = old["slide_id"]
+            if index == 0 and str(old.get("layout") or "").lower() in {"intro", "title"}:
+                new["bullets"] = (new.get("bullets") or [])[: max(1, _bullet_count(old))]
 
-    if plan_targets and old_slides and not wants_deck_restructure:
-        revised_slides = [
-            slide for slide in (revised.get("slides") or []) if isinstance(slide, dict)
-        ]
-        selected_slide_map: Dict[int, Dict[str, Any]] = {}
-        if len(revised_slides) == len(plan_targets) and len(revised_slides) != len(old_slides):
-            selected_slide_map = {
-                target_idx: revised_slides[pos]
-                for pos, target_idx in enumerate(plan_targets)
-                if pos < len(revised_slides)
-            }
+    # ---- 8. Slide ngoài phạm vi sửa -------------------------------------------------------------------------
 
-        normalized_slides: List[Dict[str, Any]] = []
-        for idx, old_slide in enumerate(old_slides):
-            if not isinstance(old_slide, dict):
+    def put_back_untouched_slides(self) -> None:
+        """Slide ngoài phạm vi sửa trở về nguyên vẹn; slide được sửa giữ hình, ảnh và bố cục nó đang có."""
+        if self.targets and self.old_slides and not self.wants_restructure:
+            self._line_up_selected_slides()
+        if self.intent.keep and self.old_slides and not self._count_changes_allowed():
+            # "Giữ nguyên slide 2" khi sửa cả bài: các slide đó trở về y như cũ.
+            kept = self.revised.get("slides") or []
+            if len(kept) == len(self.old_slides):
+                for index in self.intent.keep:
+                    if 0 <= index < len(self.old_slides) and isinstance(self.old_slides[index], dict):
+                        kept[index] = dict(self.old_slides[index])
+        for index, title in self.title_overrides.items():
+            slides = self.revised.get("slides") or []
+            if 0 <= index < len(slides) and isinstance(slides[index], dict):
+                if index < len(self.old_slides) and isinstance(self.old_slides[index], dict):
+                    slides[index] = dict(self.old_slides[index])
+                slides[index]["title"] = title
+        for index, slide in enumerate(self.revised.get("slides") or []):
+            if isinstance(slide, dict) and not self.wants_restructure and index < len(self.old_slides) \
+                    and isinstance(self.old_slides[index], dict):
+                self._carry_over_from_old_slide(index, slide, self.old_slides[index])
+
+    def _line_up_selected_slides(self) -> None:
+        """Ghép slide AI trả về vào đúng vị trí: chỉ slide được sửa lấy bản mới, còn lại lấy bản cũ."""
+        slides = [slide for slide in (self.revised.get("slides") or []) if isinstance(slide, dict)]
+        by_target: Dict[int, Dict[str, Any]] = {}
+        if len(slides) == len(self.targets) and len(slides) != len(self.old_slides):
+            # AI chỉ trả các slide được sửa, theo thứ tự của danh sách.
+            by_target = {target: slides[pos] for pos, target in enumerate(self.targets) if pos < len(slides)}
+        lined_up: List[Dict[str, Any]] = []
+        for index, old in enumerate(self.old_slides):
+            if not isinstance(old, dict):
                 continue
-            candidate = selected_slide_map.get(idx)
-            if candidate is None and idx < len(revised_slides):
-                candidate = revised_slides[idx]
-            normalized_slides.append(
-                dict(candidate) if idx in plan_targets and isinstance(candidate, dict) else dict(old_slide)
-            )
-        revised["slides"] = normalized_slides
+            candidate = by_target.get(index)
+            if candidate is None and index < len(slides):
+                candidate = slides[index]
+            lined_up.append(dict(candidate) if index in self.targets and isinstance(candidate, dict) else dict(old))
+        self.revised["slides"] = lined_up
 
-    # "Giữ nguyên slide 2" on a deck-wide edit: those slides come back exactly as they were.
-    if intent.keep and old_slides and not explicit_add_count and not explicit_delete_targets:
-        kept_slides = revised.get("slides") or []
-        if len(kept_slides) == len(old_slides):
-            for idx in intent.keep:
-                if 0 <= idx < len(old_slides) and isinstance(old_slides[idx], dict):
-                    kept_slides[idx] = dict(old_slides[idx])
-
-    if explicit_title_overrides:
-        for idx, title in explicit_title_overrides.items():
-            slides = revised.get("slides") or []
-            if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
-                if idx < len(old_slides) and isinstance(old_slides[idx], dict):
-                    slides[idx] = dict(old_slides[idx])
-                slides[idx]["title"] = title
-
-    for idx, slide in enumerate(revised.get("slides") or []):
-        if not isinstance(slide, dict):
-            continue
-        if not wants_deck_restructure and idx < len(old_slides) and isinstance(old_slides[idx], dict):
-            old_slide = old_slides[idx]
-            if plan_targets and idx not in plan_targets:
-                revised["slides"][idx] = dict(old_slide)
-                continue
-            if not slide.get("image_url") and old_slide.get("image_url"):
-                slide["image_url"] = old_slide.get("image_url")
-            if old_slide.get("slide_id") and not slide.get("slide_id"):
-                slide["slide_id"] = old_slide.get("slide_id")
-            if idx in plan_targets and idx not in explicit_visual_targets:
-                # Text edits must not silently convert image/table/chart slides.
-                for key in ("table", "chart"):
-                    if isinstance(old_slide.get(key), dict):
-                        slide[key] = old_slide.get(key)
-                    else:
-                        slide.pop(key, None)
-                if old_slide.get("image_url"):
-                    slide["image_url"] = old_slide.get("image_url")
+    def _carry_over_from_old_slide(self, index: int, slide: Dict[str, Any], old: Dict[str, Any]) -> None:
+        """Slide ngoài phạm vi về bản cũ; slide được sửa chữ không bị đổi ngầm thành slide ảnh, bảng hay biểu đồ."""
+        if self.targets and index not in self.targets:
+            self.revised["slides"][index] = dict(old)
+            return
+        if not slide.get("image_url") and old.get("image_url"):
+            slide["image_url"] = old.get("image_url")
+        if old.get("slide_id") and not slide.get("slide_id"):
+            slide["slide_id"] = old.get("slide_id")
+        if index in self.targets and index not in self.visual_requests:
+            for key in ("table", "chart"):
+                if isinstance(old.get(key), dict):
+                    slide[key] = old.get(key)
                 else:
-                    slide.pop("image_url", None)
-                slide["layout"] = old_slide.get("layout") or slide.get("layout")
-                # A cover stays a cover: a rewrite must not turn its one-line subtitle into body bullets.
-                if idx == 0 and str(old_slide.get("layout") or "").lower() in {"intro", "title"}:
-                    kept = max(1, len([b for b in (old_slide.get("bullets") or []) if str(b).strip()]))
-                    slide["bullets"] = (slide.get("bullets") or [])[:kept]
-            if idx not in plan_targets:
-                if "table" not in slide and isinstance(old_slide.get("table"), dict):
-                    slide["table"] = old_slide.get("table")
-                if "chart" not in slide and isinstance(old_slide.get("chart"), dict):
-                    slide["chart"] = old_slide.get("chart")
+                    slide.pop(key, None)
+            if old.get("image_url"):
+                slide["image_url"] = old.get("image_url")
+            else:
+                slide.pop("image_url", None)
+            slide["layout"] = old.get("layout") or slide.get("layout")
+            # Bìa vẫn là bìa: viết lại không được biến dòng phụ một câu thành các ý của thân bài.
+            if index == 0 and str(old.get("layout") or "").lower() in {"intro", "title"}:
+                slide["bullets"] = (slide.get("bullets") or [])[: max(1, _bullet_count(old))]
+        if index not in self.targets:
+            if "table" not in slide and isinstance(old.get("table"), dict):
+                slide["table"] = old.get("table")
+            if "chart" not in slide and isinstance(old.get("chart"), dict):
+                slide["chart"] = old.get("chart")
 
-    expected_bullet_count = intent.bullet_count
-    count_contract_targets = sorted(set(plan_targets) | set(added_slide_indices))
-    if expected_bullet_count is not None and count_contract_targets and wants_text_revision:
-        revised_slides = revised.get("slides") or []
-        mismatch_targets = [
-            idx for idx in count_contract_targets
-            if 0 <= idx < len(revised_slides)
-            and isinstance(revised_slides[idx], dict)
-            and len([b for b in (revised_slides[idx].get("bullets") or []) if str(b).strip()])
-            != expected_bullet_count
+    # ---- 9. Đúng số ý ---------------------------------------------------------------------------------------
+
+    async def enforce_bullet_count(self) -> None:
+        """Lời nhắn xin đúng N ý: slide sai số ý được AI viết lại một lần, rồi cắt bớt hoặc bù ý cũ cho đủ."""
+        self.count_targets = sorted(set(self.targets) | set(self.added))
+        expected = self.intent.bullet_count
+        if expected is None or not self.count_targets or not self.wants_text:
+            return
+        slides = self.revised.get("slides") or []
+        mismatched = [
+            index for index in self.count_targets
+            if 0 <= index < len(slides) and isinstance(slides[index], dict) and _bullet_count(slides[index]) != expected
         ]
-        if mismatch_targets:
-            retry_prompt = (
-                f"{revision_prompt}\n\nMANDATORY OUTPUT CONTRACT: Each targeted slide must contain EXACTLY "
-                f"{expected_bullet_count} bullet points, neither fewer nor more. Return complete slide content."
-            )
-            try:
-                retry_result = await content_extractor.revise_selected_slides(
-                    revised,
-                    retry_prompt,
-                    mismatch_targets,
-                )
-                retry_slides = [
-                    slide for slide in (retry_result.get("slides") or [])
-                    if isinstance(slide, dict)
-                ] if isinstance(retry_result, dict) else []
-                for pos, idx in enumerate(mismatch_targets):
-                    candidate = None
-                    if len(retry_slides) == len(mismatch_targets):
-                        candidate = retry_slides[pos]
-                    elif idx < len(retry_slides):
-                        candidate = retry_slides[idx]
-                    if not isinstance(candidate, dict):
-                        continue
-                    candidate_bullets = [
-                        str(item).strip()
-                        for item in (candidate.get("bullets") or [])
-                        if str(item).strip()
-                    ]
-                    if len(candidate_bullets) >= expected_bullet_count:
-                        candidate["bullets"] = candidate_bullets[:expected_bullet_count]
-                        if idx < len(old_slides) and isinstance(old_slides[idx], dict):
-                            if not candidate.get("image_url") and old_slides[idx].get("image_url"):
-                                candidate["image_url"] = old_slides[idx].get("image_url")
-                            if old_slides[idx].get("slide_id") and not candidate.get("slide_id"):
-                                candidate["slide_id"] = old_slides[idx].get("slide_id")
-                        revised_slides[idx] = candidate
-            except Exception as count_retry_error:
-                print(f"[revise-spec] exact bullet-count retry failed: {count_retry_error!r}")
+        if mismatched:
+            await self._rewrite_to_bullet_count(mismatched, expected)
+        self._trim_or_fill_bullets(expected)
 
-        # Never let a verbose model response exceed an explicit exact count.
-        for idx in count_contract_targets:
-            if not (0 <= idx < len(revised_slides)) or not isinstance(revised_slides[idx], dict):
-                continue
-            bullets = [
-                str(item).strip()
-                for item in (revised_slides[idx].get("bullets") or [])
-                if str(item).strip()
-            ]
-            if len(bullets) > expected_bullet_count:
-                revised_slides[idx]["bullets"] = bullets[:expected_bullet_count]
-            elif len(bullets) < expected_bullet_count:
-                folded_prompt = _fold_revision_text(revision_prompt)
-                removes_content = bool(re.search(
-                    r"\b(?:xoa|bo|loai\s+bo|remove|delete|omit|exclude)\b",
-                    folded_prompt,
-                ))
-                if not removes_content and idx < len(old_slides) and isinstance(old_slides[idx], dict):
-                    revised_slides[idx]["bullets"] = complete_bullets_from_previous(
-                        bullets,
-                        old_slides[idx].get("bullets") or [],
-                        expected_bullet_count,
-                    )
-
-    if wants_image_revision:
-        image_instruction_targets = plan_targets or list(range(len(revised.get("slides") or [])))
-        for idx in image_instruction_targets:
-            slides = revised.get("slides") or []
-            if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
-                # Trích đoạn instruction riêng cho từng slide thay vì dùng toàn bộ revision_prompt.
-                # Tránh LLM thấy lệnh không liên quan (vd. sửa bảng slide khác) khi generate ảnh.
-                slide_instruction = _explicit_slide_instruction_from_prompt(revision_prompt, idx)
-                slides[idx]["_image_revision_instruction"] = slide_instruction or revision_prompt
-
-    if await should_stop():
-        raise TaskCancelledError()
-
-    from services.quality.text_review import improve_slide_titles_quality, improve_speaker_notes_quality
-    # (An in-place translation is already faithful: polishing its titles or notes would rewrite them.)
-    if not wants_deck_restructure and translated_in_place is None:
-        revised = await improve_slide_titles_quality(
-            content_extractor,
-            revised,
-            source_language=(getattr(content_extractor, "_slide_lang_hint", "auto") or "auto"),
-        )
-        revised = await improve_speaker_notes_quality(
-            content_extractor,
-            revised,
-            source_language=(getattr(content_extractor, "_slide_lang_hint", "auto") or "auto"),
-        )
-    if wants_text_revision and not wants_deck_restructure:
-        from services.quality.deck_coherence import improve_deck_coherence
-        from services.quality.technical import validate_technical_content
-        revised, technical_issues = validate_technical_content(revised)
-        # The coherence pass re-narrates a slide to fit the deck's story. That is a fair polish for
-        # a deck the AI wrote, but on a deck the user brought (an opened PPTX) it turned a chapter
-        # list into a different slide altogether, after the rewrite that was actually asked for.
-        # ... and a translation is faithful by definition: the coherence pass would drop the bullets it
-        # judges redundant, which is an edit nobody asked for.
-        if not user_authored and not intent.language:
-            revised = await improve_deck_coherence(
-                content_extractor,
-                revised,
-                task_id=task_id,
-                allowed_indices=plan_targets or None,
-                precomputed_issues=technical_issues,
-            )
-
-    # A translated deck gets its tables and charts translated too (they are carried over as they were).
-    translation_target = intent.language
-    if translation_target:
-        from services.visuals.translate import restore_dropped_bullets, translate_visual_text
-        await translate_visual_text(content_extractor, revised, translation_target)
-        # Whatever the passes above did, no slide leaves a translation with fewer points than it had.
-        if not explicit_add_count and not explicit_delete_targets:
-            await restore_dropped_bullets(content_extractor, revised, old_slides, translation_target)
-
-    # What this revision wrote gets the same independent review as a generated deck. Not a deck the user
-    # brought or a translation (neither is ours to correct), and not a deck built from a document: the
-    # document is not available here, and a figure from it must not be "corrected" from memory.
-    from_document = any(isinstance(s, dict) and s.get("source_pages") for s in old_slides)
-    if not user_authored and not translation_target and not from_document:
-        from services.quality.deck_review import review_deck
-
-        # What was written is known; comparing text would also pick up slides the clean-up passes
-        # merely tidied, which the user did not ask to touch.
-        if explicit_add_count or explicit_delete_targets:
-            written = list(added_slide_indices)
-        elif plan_targets:
-            written = list(plan_targets)
-        else:
-            written = list(range(len(revised.get("slides") or [])))
-        revised = await review_deck(content_extractor, revised, request=revision_prompt or "", only_indices=written)
-
-    # The title the user typed is final: the title-quality and coherence passes above may reword
-    # any title, and "Vận động đúng cách" is what they asked for, not a better one.
-    for idx, title in explicit_title_overrides.items():
-        slides = revised.get("slides") or []
-        if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
-            slides[idx]["title"] = title
-
-    revised = lock_presentation_mode(revised, existing_decision)
-
-    from services.deck.finalize import (
-        assign_stable_slide_ids,
-        deck_structure_signature,
-    )
-    # Revision must preserve the user's existing boundaries. Generation uses
-    # _ensure_deck_boundaries, but applying it here can rewrite or re-add a
-    # cover/closing slide after an explicit add/delete operation.
-    revised = assign_stable_slide_ids(revised)
-    locked_signature = deck_structure_signature(revised)
-    revised["_structure_locked"] = True
-    revised["_structure_signature"] = list(locked_signature)
-
-    if translated_in_place is not None:
-        # A translation changes no layout: each slide keeps the visual it had, and nobody
-        # re-plans (or re-composes into columns) a deck that was only translated.
-        visual_plan = {}
-        for idx, slide in enumerate(revised.get("slides") or []):
-            if not isinstance(slide, dict):
-                continue
-            if isinstance(slide.get("table"), dict):
-                visual_plan[idx] = "table"
-            elif isinstance(slide.get("chart"), dict):
-                visual_plan[idx] = "chart"
-            elif slide.get("image_url") or "image" in str(slide.get("layout") or "").lower():
-                visual_plan[idx] = "image"
-            else:
-                visual_plan[idx] = "none"
-    else:
-        visual_plan = await build_visual_plan(
-            content_extractor,
-            revised,
-            revision_prompt or "",
-            want_images=want_images,
-        )
-    explicit_visual_targets = {
-        idx: visual for idx, visual in intent.visuals.items() if idx < len(revised.get("slides") or [])
-    }
-    for idx in explicit_title_overrides:
-        if idx in explicit_visual_targets or idx >= len(old_slides):
-            continue
-        old_slide = old_slides[idx] if isinstance(old_slides[idx], dict) else {}
-        if isinstance(old_slide.get("table"), dict):
-            visual_plan[idx] = "table"
-        elif isinstance(old_slide.get("chart"), dict):
-            visual_plan[idx] = "chart"
-        elif old_slide.get("image_url") or "image" in str(old_slide.get("layout") or "").lower():
-            visual_plan[idx] = "image"
-        else:
-            visual_plan[idx] = "none"
-    # Adding or deleting slides leaves every other slide exactly as it was: new index -> saved slide.
-    untouched_slides: Dict[int, Dict[str, Any]] = {}
-    if wants_deck_restructure:
-        surviving_old_slides = [
-            slide for idx, slide in enumerate(old_slides)
-            if idx not in set(explicit_delete_targets) and isinstance(slide, dict)
-        ]
-        old_cursor = 0
-        for idx in range(len(revised.get("slides") or [])):
-            if idx in set(added_slide_indices):
-                continue
-            if old_cursor >= len(surviving_old_slides):
-                break
-            old_slide = surviving_old_slides[old_cursor]
-            old_cursor += 1
-            if (explicit_add_count or explicit_delete_targets) and idx not in explicit_visual_targets:
-                untouched_slides[idx] = old_slide
-            if isinstance(old_slide.get("table"), dict):
-                visual_plan[idx] = "table"
-            elif isinstance(old_slide.get("chart"), dict):
-                visual_plan[idx] = "chart"
-            elif old_slide.get("image_url") or "image" in str(old_slide.get("layout") or "").lower():
-                visual_plan[idx] = "image"
-            else:
-                visual_plan[idx] = "none"
-    forced_table_targets: set[int] = set()
-    for idx, visual in explicit_visual_targets.items():
-        visual_plan[idx] = visual
-        if visual == "table":
-            forced_table_targets.add(idx)
-
-    if wants_image_revision:
-        for idx in image_instruction_targets:
-            visual_plan[idx] = "image"
-            slides = revised.get("slides") or []
-            if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
-                slides[idx].pop("table", None)
-                slides[idx].pop("chart", None)
-                slides[idx]["layout"] = "text_image"
-
-    table_specs = await build_table_specs_for_slides(
-        content_extractor,
-        revised,
-        task_id=task_id,
-        should_stop=should_stop,
-        raw_content=revision_prompt or "",
-        visual_plan=visual_plan,
-    )
-    if forced_table_targets:
-        from services.visuals.tables import normalize_table_spec
-        for idx in forced_table_targets:
-            if not (0 <= idx < len(revised.get("slides") or [])):
-                continue
-            old_table = (
-                old_slides[idx].get("table")
-                if idx < len(old_slides) and isinstance(old_slides[idx], dict)
-                else None
-            )
-            # Build context depending on whether a table already exists on this slide.
-            # Previously we skipped slides with no prior table (old_table is None), which
-            # caused the bug: user asked to create a new table on a bullets-only slide but
-            # got the 2-column regex fallback instead of a proper LLM-generated table.
-            if isinstance(old_table, dict):
-                table_context = (
-                    "Revise the existing table according to the user request. Preserve every existing header and row "
-                    "unless the request explicitly changes or removes it. Return the complete final table, never only the delta.\n\n"
-                    f"Existing table JSON:\n{json.dumps(old_table, ensure_ascii=False)}\n\n"
-                    f"User request:\n{revision_prompt}"
-                )
-                repaired_raw = await content_extractor.extract_table_spec(
-                    {"slide": revised["slides"][idx], "context": table_context}
-                )
-            else:
-                # No existing table — create one from scratch based on the user prompt.
-                # Use create_table_spec (TABLE_CREATE_SYSTEM) so the LLM knows to BUILD,
-                # not EXTRACT — it will never return empty headers/rows for a user request
-                # that explicitly lists column names and row criteria.
-                table_context = (
-                    "Create a new comparison table for this slide according to the user request. "
-                    "Use the exact column headers and row criteria specified in the request. "
-                    "Fill each cell with concise, factual content relevant to the slide topic. "
-                    "Return the complete table JSON, never leave cells empty.\n\n"
-                    f"User request:\n{revision_prompt}"
-                )
-                repaired_raw = await content_extractor.create_table_spec(
-                    {"slide": revised["slides"][idx], "context": table_context}
-                )
-            repaired_spec = normalize_table_spec(repaired_raw)
-            if repaired_spec and all(
-                isinstance(row, list)
-                and len(row) == len(repaired_spec.get("headers") or [])
-                and all(str(cell or "").strip() for cell in row)
-                for row in (repaired_spec.get("rows") or [])
-            ):
-                headers = repaired_spec.get("headers") or []
-                for row in repaired_spec.get("rows") or []:
-                    criterion = str(row[0] or "tiêu chí này").strip() if row else "tiêu chí này"
-                    for col_idx, cell in enumerate(row):
-                        if str(cell or "").strip():
-                            continue
-                        header = str(headers[col_idx] or "Nội dung").strip() if col_idx < len(headers) else "Nội dung"
-                        row[col_idx] = (
-                            f"So sánh hai phương án theo tiêu chí {criterion}."
-                            if col_idx == len(row) - 1
-                            else f"Chưa có thông tin cho {header} theo tiêu chí {criterion}."
-                        )
-                table_specs[idx] = repaired_spec
-            else:
-                table_specs.pop(idx, None)
-    fallback_table = None
-    chart_specs = await build_chart_specs_for_slides(
-        content_extractor,
-        revised,
-        task_id=task_id,
-        should_stop=should_stop,
-        table_indices=set(table_specs.keys()),
-        raw_content=revision_prompt or "",
-        visual_plan=visual_plan,
-    )
-    explicit_chart_type_targets = dict(intent.chart_types)
-    _apply_explicit_chart_type_targets(
-        chart_specs,
-        explicit_chart_type_targets,
-    )
-
-    # "Add a table/chart to slide N": the slide keeps the text it had and gains the visual, instead
-    # of being rewritten into a slide about the visual.
-    for idx, keep in intent.keep_text.items():
-        slides_now = revised.get("slides") or []
-        if not keep or not (0 <= idx < len(old_slides)) or idx >= len(slides_now):
-            continue
-        if idx not in table_specs and idx not in (chart_specs or {}):
-            continue
-        old_slide = old_slides[idx] if isinstance(old_slides[idx], dict) else {}
-        if isinstance(old_slide.get("table"), dict) or isinstance(old_slide.get("chart"), dict):
-            continue  # it already had a visual: this request replaces it
-        kept_bullets = [b for b in (old_slide.get("bullets") or []) if str(b).strip()][:3]
-        if old_slide.get("title") and kept_bullets:
-            slides_now[idx]["title"] = old_slide["title"]
-            slides_now[idx]["bullets"] = kept_bullets
-
-    note_slides = revised.get("slides") or []
-    for idx, spec in table_specs.items():
-        if 0 <= idx < len(note_slides) and isinstance(note_slides[idx], dict):
-            note_slides[idx]["table"] = spec
-    for idx, spec in chart_specs.items():
-        if 0 <= idx < len(note_slides) and isinstance(note_slides[idx], dict):
-            note_slides[idx]["chart"] = spec
-    assert_deck_structure_locked(revised, locked_signature)
-
-    image_paths = None
-    if want_images and wants_image_revision:
+    async def _rewrite_to_bullet_count(self, mismatched: List[int], expected: int) -> None:
+        """AI viết lại các slide sai số ý với yêu cầu bắt buộc đúng N ý; bản nào đủ ý thì nhận."""
+        slides = self.revised.get("slides") or []
         try:
-            image_paths = await build_image_paths_for_slides(
-                content_extractor,
-                revised,
-                task_id,
-                chart_specs=chart_specs,
-                table_specs=table_specs,
-                image_limit=image_limit,
-                should_stop=should_stop,
-                plan=plan,
-                target_indices=plan_targets or None,
-                force_target_indices=sorted(
-                    idx
-                    for idx, visual in explicit_visual_targets.items()
-                    if str(visual or "").strip().lower() == "image"
-                ),
-                force_instructions={
-                    idx: _explicit_slide_instruction_from_prompt(revision_prompt, idx)
-                    for idx, visual in explicit_visual_targets.items()
-                    if str(visual or "").strip().lower() == "image"
-                },
-                visual_plan=visual_plan,
+            result = await self.extractor.revise_selected_slides(
+                self.revised,
+                f"{self.prompt}\n\nMANDATORY OUTPUT CONTRACT: Each targeted slide must contain EXACTLY "
+                f"{expected} bullet points, neither fewer nor more. Return complete slide content.",
+                mismatched,
             )
-            if image_paths:
-                changed_fields.append("image")
-        except Exception as image_error:
-            print(f"[revise-spec] image generation failed, continue without images: {image_error!r}")
-            image_paths = None
-
-        missing_image_targets = [
-            idx for idx in image_instruction_targets if idx not in (image_paths or {})
-        ]
-        if missing_image_targets:
-            slide_numbers = ", ".join(str(idx + 1) for idx in missing_image_targets)
-            print(
-                f"[revise-spec] WARNING: image generation failed for slide(s) {slide_numbers}; "
-                "keeping original image_url from previous spec."
-            )
-            # Khôi phục image_url cũ cho các slide không generate được ảnh.
-            # KHÔNG raise RuntimeError — giữ nguyên mọi thay đổi text/table/chart.
-            revised_slides = revised.get("slides") or []
-            for idx in missing_image_targets:
-                if not (0 <= idx < len(revised_slides)) or not isinstance(revised_slides[idx], dict):
-                    continue
-                old_url = (
-                    old_slides[idx].get("image_url")
-                    if idx < len(old_slides) and isinstance(old_slides[idx], dict)
-                    else None
+            returned = [slide for slide in (result.get("slides") or []) if isinstance(slide, dict)] \
+                if isinstance(result, dict) else []
+            for pos, index in enumerate(mismatched):
+                candidate = returned[pos] if len(returned) == len(mismatched) else (
+                    returned[index] if index < len(returned) else None
                 )
-                if old_url:
-                    revised_slides[idx]["image_url"] = old_url
-                    if image_paths is None:
-                        image_paths = {}
-                    image_paths[idx] = old_url
-            changed_fields.append("image_partial")
+                if not isinstance(candidate, dict):
+                    continue
+                bullets = [str(item).strip() for item in (candidate.get("bullets") or []) if str(item).strip()]
+                if len(bullets) < expected:
+                    continue
+                candidate["bullets"] = bullets[:expected]
+                old = self.old_slides[index] if index < len(self.old_slides) else None
+                if isinstance(old, dict):
+                    if not candidate.get("image_url") and old.get("image_url"):
+                        candidate["image_url"] = old.get("image_url")
+                    if old.get("slide_id") and not candidate.get("slide_id"):
+                        candidate["slide_id"] = old.get("slide_id")
+                slides[index] = candidate
+        except Exception as error:
+            print(f"[revise-spec] exact bullet-count retry failed: {error!r}")
 
-    assert_deck_structure_locked(revised, locked_signature)
-    from services.deck.finalize import paths_by_slide_id, specs_by_slide_id
-    spec_payload = build_slide_spec_payload(
-        task_id=task_id,
-        structured_content=revised,
-        chart_specs=specs_by_slide_id(revised, chart_specs),
-        table_specs=specs_by_slide_id(revised, table_specs),
-        image_paths=paths_by_slide_id(revised, image_paths),
-        slide_theme=slide_theme,
-    )
-    spec_payload = review_revised_spec_payload(
-        spec_payload,
-        previous_structured_content=previous_structured_content,
-        revision_prompt=revision_prompt,
-        plan_targets=count_contract_targets or plan_targets,
-        wants_deck_restructure=wants_deck_restructure,
-        forced_table_targets=forced_table_targets,
-        fallback_table=fallback_table,
-        chart_type_targets=explicit_chart_type_targets,
-        wants_image_revision=wants_image_revision,
-        image_instruction_targets=image_instruction_targets if wants_image_revision else [],
-        untouched_slides=untouched_slides,
-        expected_bullet_count=intent.bullet_count,
-    )
-    count_mismatches = [
-        issue for issue in (spec_payload.get("post_review", {}).get("issues") or [])
-        if isinstance(issue, dict) and issue.get("type") == "bullet_count_mismatch"
-    ]
-    if count_mismatches:
-        mismatch = count_mismatches[0]
-        raise RuntimeError(
-            "AI could not satisfy the requested exact bullet count "
-            f"for slide {mismatch.get('slide')}: expected {mismatch.get('expected')}, "
-            f"got {mismatch.get('actual')}."
+    def _trim_or_fill_bullets(self, expected: int) -> None:
+        """Không slide nào vượt số ý được xin; thiếu thì bù bằng ý cũ (trừ khi lời nhắn xin bỏ bớt nội dung)."""
+        slides = self.revised.get("slides") or []
+        for index in self.count_targets:
+            if not (0 <= index < len(slides)) or not isinstance(slides[index], dict):
+                continue
+            bullets = [str(item).strip() for item in (slides[index].get("bullets") or []) if str(item).strip()]
+            if len(bullets) > expected:
+                slides[index]["bullets"] = bullets[:expected]
+            elif len(bullets) < expected:
+                removes = re.search(r"\b(?:xoa|bo|loai\s+bo|remove|delete|omit|exclude)\b", _fold_revision_text(self.prompt))
+                old = self.old_slides[index] if index < len(self.old_slides) else None
+                if not removes and isinstance(old, dict):
+                    slides[index]["bullets"] = complete_bullets_from_previous(bullets, old.get("bullets") or [], expected)
+
+    # ---- 10. Slide cần làm lại ảnh --------------------------------------------------------------------------
+
+    def mark_image_targets(self) -> None:
+        """Ghi lời dặn riêng của từng slide cần làm lại ảnh (không dùng cả lời nhắn, tránh lẫn yêu cầu của slide khác)."""
+        if not self.wants_image:
+            return
+        self.image_targets = self.targets or list(range(len(self.revised.get("slides") or [])))
+        for index in self.image_targets:
+            slides = self.revised.get("slides") or []
+            if 0 <= index < len(slides) and isinstance(slides[index], dict):
+                instruction = explicit_slide_instruction_from_prompt(self.prompt, index)
+                slides[index]["_image_revision_instruction"] = instruction or self.prompt
+
+    # ---- 11. Trau chuốt -------------------------------------------------------------------------------------
+
+    async def polish(self) -> None:
+        """Trau chuốt tiêu đề, ghi chú và mạch bài của phần vừa sửa; bài được dịch thì dịch cả bảng và biểu đồ."""
+        language = getattr(self.extractor, "_slide_lang_hint", "auto") or "auto"
+        # Bản dịch tại chỗ đã sát nghĩa: trau chuốt tiêu đề, ghi chú sẽ viết lại nó.
+        if not self.wants_restructure and self.translated_in_place is None:
+            self.revised = await improve_slide_titles_quality(self.extractor, self.revised, source_language=language)
+            self.revised = await improve_speaker_notes_quality(self.extractor, self.revised, source_language=language)
+        if self.wants_text and not self.wants_restructure:
+            self.revised, technical_issues = validate_technical_content(self.revised)
+            # Lượt mạch bài kể lại slide cho hợp cả bài: hợp với bài AI viết, không hợp với bài người dùng mang tới
+            # (biến một danh sách chương thành slide khác) hay bản dịch (bỏ các ý nó cho là thừa).
+            if not self.user_authored and not self.intent.language:
+                self.revised = await improve_deck_coherence(
+                    self.extractor, self.revised, task_id=self.task_id,
+                    allowed_indices=self.targets or None, precomputed_issues=technical_issues,
+                )
+        if self.intent.language:
+            await translate_visual_text(self.extractor, self.revised, self.intent.language)
+            if not self._count_changes_allowed():
+                # Dù các lượt trên làm gì, không slide nào ra khỏi bản dịch với ít ý hơn bản gốc.
+                await restore_dropped_bullets(self.extractor, self.revised, self.old_slides, self.intent.language)
+
+    # ---- 12. Soát kiến thức ---------------------------------------------------------------------------------
+
+    async def review_facts(self) -> None:
+        """Phần vừa viết được soát kiến thức như bài mới tạo. Không soát bài người dùng mang tới, bản dịch,
+        hay bài làm từ tài liệu (tài liệu không có ở đây, số liệu từ nó không được "sửa" theo trí nhớ)."""
+        from_document = any(isinstance(slide, dict) and slide.get("source_pages") for slide in self.old_slides)
+        if self.user_authored or self.intent.language or from_document:
+            return
+        if self._count_changes_allowed():
+            written = list(self.added)
+        elif self.targets:
+            written = list(self.targets)
+        else:
+            written = list(range(len(self.revised.get("slides") or [])))
+        self.revised = await review_deck(self.extractor, self.revised, request=self.prompt or "", only_indices=written)
+
+    # ---- 13. Khoá cấu trúc ----------------------------------------------------------------------------------
+
+    def lock_structure(self) -> None:
+        """Tiêu đề người dùng gõ là cuối cùng; gắn id slide ổn định và khoá số slide, thứ tự cho các bước sau."""
+        for index, title in self.title_overrides.items():
+            slides = self.revised.get("slides") or []
+            if 0 <= index < len(slides) and isinstance(slides[index], dict):
+                slides[index]["title"] = title
+        self.revised = lock_presentation_mode(self.revised, self.existing_decision)
+        # Sửa bài giữ nguyên bìa và slide kết của người dùng: không chạy lại bước bảo đảm bìa, slide kết của lúc tạo bài.
+        self.revised = assign_stable_slide_ids(self.revised)
+        self.signature = deck_structure_signature(self.revised)
+        self.revised["_structure_locked"] = True
+        self.revised["_structure_signature"] = list(self.signature)
+
+    # ---- 14. Chọn hình --------------------------------------------------------------------------------------
+
+    async def plan_visuals(self) -> None:
+        """Chọn hình cho từng slide. Bản dịch và slide không được sửa giữ hình đang có; hình người dùng xin là cuối cùng."""
+        slides = self.revised.get("slides") or []
+        if self.translated_in_place is not None:
+            self.visual_plan = {index: _visual_kind(slide) for index, slide in enumerate(slides) if isinstance(slide, dict)}
+        else:
+            self.visual_plan = await build_visual_plan(
+                self.extractor, self.revised, self.prompt or "", want_images=self.want_images,
+            )
+        self.visual_requests = {index: kind for index, kind in self.intent.visuals.items() if index < len(slides)}
+        for index in self.title_overrides:
+            if index in self.visual_requests or index >= len(self.old_slides):
+                continue
+            old = self.old_slides[index] if isinstance(self.old_slides[index], dict) else {}
+            self.visual_plan[index] = _visual_kind(old)
+        if self.wants_restructure:
+            self._keep_visuals_of_surviving_slides()
+        for index, kind in self.visual_requests.items():
+            self.visual_plan[index] = kind
+            if kind == "table":
+                self.forced_tables.add(index)
+        if self.wants_image:
+            for index in self.image_targets:
+                self.visual_plan[index] = "image"
+                slides = self.revised.get("slides") or []
+                if 0 <= index < len(slides) and isinstance(slides[index], dict):
+                    slides[index].pop("table", None)
+                    slides[index].pop("chart", None)
+                    slides[index]["layout"] = "text_image"
+
+    def _keep_visuals_of_surviving_slides(self) -> None:
+        """Thêm hay xoá slide: mỗi slide cũ còn lại giữ nguyên hình của nó (vị trí mới -> slide cũ đã lưu)."""
+        surviving = [
+            slide for index, slide in enumerate(self.old_slides)
+            if index not in set(self.delete_targets) and isinstance(slide, dict)
+        ]
+        cursor = 0
+        for index in range(len(self.revised.get("slides") or [])):
+            if index in set(self.added):
+                continue
+            if cursor >= len(surviving):
+                break
+            old = surviving[cursor]
+            cursor += 1
+            if self._count_changes_allowed() and index not in self.visual_requests:
+                self.untouched[index] = old
+            self.visual_plan[index] = _visual_kind(old)
+
+    # ---- 15. Bảng -------------------------------------------------------------------------------------------
+
+    async def build_tables(self) -> None:
+        """Dựng bảng theo kế hoạch hình; slide người dùng xin bảng thì AI sửa bảng cũ hoặc tạo bảng mới theo lời nhắn."""
+        self.table_specs = await build_table_specs_for_slides(
+            self.extractor, self.revised, task_id=self.task_id, should_stop=self.should_stop,
+            raw_content=self.prompt or "", visual_plan=self.visual_plan,
         )
-    spec_payload["revision_plan"] = revision_plan
-    spec_payload["revision_scope"] = "deck" if wants_deck_restructure else ("slide" if plan_targets else str(revision_plan.get("scope") or "deck"))
-    spec_payload["target_slide_indices"] = plan_targets
-    spec_payload["changed_fields"] = sorted(set(changed_fields))
-    return spec_payload
+        for index in self.forced_tables:
+            if 0 <= index < len(self.revised.get("slides") or []):
+                await self._build_requested_table(index)
 
+    async def _build_requested_table(self, index: int) -> None:
+        """Bảng người dùng xin cho một slide: sửa bảng đang có (giữ cột, hàng cũ) hoặc tạo bảng mới từ lời nhắn."""
+        old = self.old_slides[index] if index < len(self.old_slides) and isinstance(self.old_slides[index], dict) else {}
+        old_table = old.get("table")
+        slide = self.revised["slides"][index]
+        if isinstance(old_table, dict):
+            context = (
+                "Revise the existing table according to the user request. Preserve every existing header and row "
+                "unless the request explicitly changes or removes it. Return the complete final table, never only the delta.\n\n"
+                f"Existing table JSON:\n{json.dumps(old_table, ensure_ascii=False)}\n\n"
+                f"User request:\n{self.prompt}"
+            )
+            raw = await self.extractor.extract_table_spec({"slide": slide, "context": context})
+        else:
+            context = (
+                "Create a new comparison table for this slide according to the user request. "
+                "Use the exact column headers and row criteria specified in the request. "
+                "Fill each cell with concise, factual content relevant to the slide topic. "
+                "Return the complete table JSON, never leave cells empty.\n\n"
+                f"User request:\n{self.prompt}"
+            )
+            raw = await self.extractor.create_table_spec({"slide": slide, "context": context})
+        spec = normalize_table_spec(raw)
+        complete = spec and all(
+            isinstance(row, list) and len(row) == len(spec.get("headers") or []) and all(str(cell or "").strip() for cell in row)
+            for row in (spec.get("rows") or [])
+        )
+        if complete:
+            self.table_specs[index] = spec
+        else:
+            self.table_specs.pop(index, None)
 
+    # ---- 16. Biểu đồ ----------------------------------------------------------------------------------------
+
+    async def build_charts(self) -> None:
+        """Dựng biểu đồ theo kế hoạch hình rồi gắn bảng, biểu đồ vào slide; slide xin thêm hình vẫn giữ chữ cũ."""
+        self.chart_specs = await build_chart_specs_for_slides(
+            self.extractor, self.revised, task_id=self.task_id, should_stop=self.should_stop,
+            table_indices=set(self.table_specs), raw_content=self.prompt or "", visual_plan=self.visual_plan,
+        )
+        self.chart_type_requests = dict(self.intent.chart_types)
+        apply_explicit_chart_type_targets(self.chart_specs, self.chart_type_requests)
+        self._keep_text_when_adding_a_visual()
+        slides = self.revised.get("slides") or []
+        for index, spec in self.table_specs.items():
+            if 0 <= index < len(slides) and isinstance(slides[index], dict):
+                slides[index]["table"] = spec
+        for index, spec in self.chart_specs.items():
+            if 0 <= index < len(slides) and isinstance(slides[index], dict):
+                slides[index]["chart"] = spec
+        assert_deck_structure_locked(self.revised, self.signature)
+
+    def _keep_text_when_adding_a_visual(self) -> None:
+        """"Thêm bảng/biểu đồ vào slide N": slide giữ chữ cũ và có thêm hình, không bị viết lại thành slide về hình."""
+        for index, keep in self.intent.keep_text.items():
+            slides = self.revised.get("slides") or []
+            if not keep or not (0 <= index < len(self.old_slides)) or index >= len(slides):
+                continue
+            if index not in self.table_specs and index not in (self.chart_specs or {}):
+                continue
+            old = self.old_slides[index] if isinstance(self.old_slides[index], dict) else {}
+            if isinstance(old.get("table"), dict) or isinstance(old.get("chart"), dict):
+                continue  # slide đã có hình: lời nhắn này thay hình đó
+            kept = [bullet for bullet in (old.get("bullets") or []) if str(bullet).strip()][:3]
+            if old.get("title") and kept:
+                slides[index]["title"] = old["title"]
+                slides[index]["bullets"] = kept
+
+    # ---- 17. Ảnh --------------------------------------------------------------------------------------------
+
+    async def make_images(self) -> None:
+        """Làm lại ảnh khi lời nhắn xin; slide không làm được ảnh mới giữ ảnh cũ, các thay đổi chữ vẫn giữ."""
+        self.image_paths = None
+        if not (self.want_images and self.wants_image):
+            return
+        image_requests = [index for index, kind in self.visual_requests.items() if str(kind or "").strip().lower() == "image"]
+        try:
+            self.image_paths = await build_image_paths_for_slides(
+                self.extractor, self.revised, self.task_id,
+                chart_specs=self.chart_specs, table_specs=self.table_specs,
+                image_limit=self.image_limit, should_stop=self.should_stop, plan=self.plan,
+                target_indices=self.targets or None,
+                force_target_indices=sorted(image_requests),
+                force_instructions={index: explicit_slide_instruction_from_prompt(self.prompt, index) for index in image_requests},
+                visual_plan=self.visual_plan,
+            )
+            if self.image_paths:
+                self.changed_fields.append("image")
+        except Exception as error:
+            print(f"[revise-spec] image generation failed, continue without images: {error!r}")
+            self.image_paths = None
+        self._keep_old_images_where_new_ones_failed()
+
+    def _keep_old_images_where_new_ones_failed(self) -> None:
+        """Slide không làm được ảnh mới giữ lại ảnh cũ (không báo lỗi cả lần sửa)."""
+        missing = [index for index in self.image_targets if index not in (self.image_paths or {})]
+        if not missing:
+            return
+        print(f"[revise-spec] WARNING: image generation failed for slide(s) {', '.join(str(i + 1) for i in missing)}; "
+              "keeping original image_url from previous spec.")
+        slides = self.revised.get("slides") or []
+        for index in missing:
+            if not (0 <= index < len(slides)) or not isinstance(slides[index], dict):
+                continue
+            old = self.old_slides[index] if index < len(self.old_slides) and isinstance(self.old_slides[index], dict) else {}
+            if old.get("image_url"):
+                slides[index]["image_url"] = old["image_url"]
+                self.image_paths = self.image_paths or {}
+                self.image_paths[index] = old["image_url"]
+        self.changed_fields.append("image_partial")
+
+    # ---- 18. Đóng gói ---------------------------------------------------------------------------------------
+
+    def package(self) -> Dict[str, Any]:
+        """Đóng gói thành slide spec, soát lần cuối (slide không được sửa phải y như cũ), ghi phạm vi đã sửa."""
+        assert_deck_structure_locked(self.revised, self.signature)
+        payload = build_slide_spec_payload(
+            task_id=self.task_id,
+            structured_content=self.revised,
+            chart_specs=specs_by_slide_id(self.revised, self.chart_specs),
+            table_specs=specs_by_slide_id(self.revised, self.table_specs),
+            image_paths=paths_by_slide_id(self.revised, self.image_paths),
+            slide_theme=self.slide_theme,
+        )
+        payload = review_revised_spec_payload(
+            payload,
+            previous_structured_content=self.previous,
+            revision_prompt=self.prompt,
+            plan_targets=self.count_targets or self.targets,
+            wants_deck_restructure=self.wants_restructure,
+            forced_table_targets=self.forced_tables,
+            fallback_table=None,
+            chart_type_targets=self.chart_type_requests,
+            wants_image_revision=self.wants_image,
+            image_instruction_targets=self.image_targets if self.wants_image else [],
+            untouched_slides=self.untouched,
+            expected_bullet_count=self.intent.bullet_count,
+        )
+        mismatches = [
+            issue for issue in (payload.get("post_review", {}).get("issues") or [])
+            if isinstance(issue, dict) and issue.get("type") == "bullet_count_mismatch"
+        ]
+        if mismatches:
+            raise RuntimeError(
+                "AI could not satisfy the requested exact bullet count "
+                f"for slide {mismatches[0].get('slide')}: expected {mismatches[0].get('expected')}, "
+                f"got {mismatches[0].get('actual')}."
+            )
+        payload["revision_plan"] = self.revision_plan
+        payload["revision_scope"] = "deck" if self.wants_restructure else (
+            "slide" if self.targets else str(self.revision_plan.get("scope") or "deck")
+        )
+        payload["target_slide_indices"] = self.targets
+        payload["changed_fields"] = sorted(set(self.changed_fields))
+        return payload
