@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../store';
 import { authService } from '../../services/authService';
+import { isAdmin } from '../../utils/roles';
 import { useI18n } from '../../i18n/I18nContext';
 import InterfaceSwitchers from '../common/InterfaceSwitchers';
 import './AppSidebar.css';
@@ -22,7 +23,7 @@ function readCollapsedState() {
 }
 
 export default function AppSidebar() {
-  const { user, logout } = useAuthStore();
+  const { user, token, logout } = useAuthStore();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { tr } = useI18n();
@@ -41,9 +42,7 @@ export default function AppSidebar() {
     setProfileOpen(false);
   }, [pathname]);
 
-  const isAdmin = user?.roles?.some((role) =>
-    ['ADMIN', 'ROLE_ADMIN'].includes(role?.name) || ['ADMIN', 'ROLE_ADMIN'].includes(role?.code),
-  ) || user?.email === 'admin@aislide.com';
+  const canManage = isAdmin(token);
 
   const groups = [
     {
@@ -65,7 +64,6 @@ export default function AppSidebar() {
       items: [
         { to: '/pricing', label: tr('Bảng giá'), icon: CreditCard },
         { to: '/settings', label: tr('Tài khoản'), icon: Settings },
-        ...(isAdmin ? [{ to: '/admin', label: tr('Quản trị Admin'), icon: Shield }] : []),
       ],
     },
   ];
@@ -135,7 +133,14 @@ export default function AppSidebar() {
 
       <div className="app-sidebar-bottom">
         <div className="app-sidebar-switchers" aria-label={tr('Tùy chọn giao diện')}>
-          <InterfaceSwitchers />
+          <InterfaceSwitchers>
+            {canManage && (
+              <Link to="/admin" className="app-sidebar-admin-btn" title={tr('Quản trị')} aria-label={tr('Quản trị')}>
+                <Shield size={16} />
+                <span>{tr('Quản trị')}</span>
+              </Link>
+            )}
+          </InterfaceSwitchers>
         </div>
         <div className={`app-sidebar-profile${profileOpen ? ' profile-open' : ''}`}>
           {profileOpen && (

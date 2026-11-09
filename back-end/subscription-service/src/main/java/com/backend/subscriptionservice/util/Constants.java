@@ -46,5 +46,6 @@ public class Constants {
         String SUCCESS = "SUCCESS";
         String CANCELLED = "CANCELLED";
         String FAILED = "FAILED";
+        String EXPIRED = "EXPIRED";
     }
 }

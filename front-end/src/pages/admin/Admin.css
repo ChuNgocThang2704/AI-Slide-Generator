@@ -1,5 +1,4 @@
-/* Admin: same page frame as the template library — heading with an icon, tabs, cards on the
-   app surface. Every colour comes from the theme tokens or the --adm-* set below, so the
+/* Admin pages: cards on the app surface, shown inside AdminLayout. Every colour comes from the theme tokens or the --adm-* set below, so the
    page reads the same on the light and the dark theme. */
 .admin-page {
   --adm-green: #34d399; --adm-green-bg: rgba(52, 211, 153, .12);
@@ -11,8 +10,7 @@
   --adm-red: #f87171; --adm-red-bg: rgba(248, 113, 113, .12);
   --adm-grey: #9ca3af; --adm-grey-bg: rgba(156, 163, 175, .14);
   --adm-soft: color-mix(in srgb, var(--app-text) 4%, var(--app-surface));
-  min-height: 100vh;
-  padding: 42px clamp(20px, 4vw, 56px) 72px;
+  padding: 28px clamp(20px, 4vw, 56px) 56px;
   color: var(--app-text);
 }
 html[data-theme='light'] .admin-page {
@@ -26,25 +24,6 @@ html[data-theme='light'] .admin-page {
   --adm-grey: #5f6b80; --adm-grey-bg: #f1f3f7;
 }
 .admin-inner { width: min(100%, 1240px); margin: 0 auto; }
-
-/* ── heading and tabs ── */
-.admin-header { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
-.admin-heading-icon { width: 42px; height: 42px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #675ff0; background: rgba(108, 99, 255, .11); border-radius: 8px; }
-.admin-title { margin: 0; color: var(--app-text); font-size: 1.55rem; font-weight: 750; }
-.admin-desc { margin: 5px 0 0; color: var(--app-text-secondary); font-size: .9rem; }
-
-.admin-tabs {
-  display: flex; gap: 4px; padding: 4px; margin-bottom: 22px; overflow-x: auto;
-  border: 1px solid var(--app-border); border-radius: 10px; background: var(--adm-soft);
-}
-.admin-tab {
-  flex: 1 0 auto; min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px;
-  color: var(--app-text-secondary); border: 0; border-radius: 7px; background: transparent;
-  font: inherit; font-size: .84rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .15s, background .15s;
-}
-.admin-tab:hover { color: var(--app-text); }
-.admin-tab.active { color: var(--adm-violet); background: var(--app-surface-raised); box-shadow: 0 1px 4px rgba(16, 24, 40, .14); }
-html[data-theme='light'] .admin-tab.active { background: #fff; }
 
 .admin-layout { position: relative; }
 .admin-content { position: relative; min-height: 320px; }
@@ -224,7 +203,6 @@ html[data-theme='light'] .role-switch button.active.admin { color: #fff; backgro
 @media (max-width: 640px) {
   .admin-page { padding: 28px 14px 60px; }
   .admin-title { font-size: 1.3rem; }
-  .admin-tab { flex: 0 0 auto; }
   .date-filter-bar, .date-inputs { width: 100%; }
   .date-input { flex: 1; min-width: 0; }
   .member-pane-header { align-items: stretch; flex-direction: column; }

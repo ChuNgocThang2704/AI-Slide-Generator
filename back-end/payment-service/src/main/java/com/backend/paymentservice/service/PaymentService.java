@@ -23,12 +23,8 @@ public class PaymentService {
         return strategy.createPaymentLink(request);
     }
 
-    public Map<String, Object> getPaymentLinkInformation(Long paymentCode) {
-        try {
-            return strategyFactory.getStrategy(Constants.PAYMENT_PROVIDER.STRIPE).getPaymentLinkInformation(paymentCode);
-        } catch (Exception e) {
-            return strategyFactory.getStrategy(Constants.PAYMENT_PROVIDER.PAYOS).getPaymentLinkInformation(paymentCode);
-        }
+    public Map<String, Object> getPaymentLinkInformation(Long paymentCode, String provider) {
+        return strategyFactory.getStrategy(provider).getPaymentLinkInformation(paymentCode);
     }
 
     public Map<String, Object> cancelPaymentLink(Long paymentCode, String reason) {

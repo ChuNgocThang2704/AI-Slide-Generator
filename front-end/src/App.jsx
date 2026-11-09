@@ -3,9 +3,12 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from
 import { useAuthStore, useUIStore } from './store';
 import { authService } from './services/authService';
 import { subscriptionService } from './services/subscriptionService';
+import { homePathFor } from './utils/roles';
 
 import Navbar from './components/layout/Navbar';
 import AppSidebar from './components/layout/AppSidebar';
+import AdminRoute from './components/layout/AdminRoute';
+import AdminLayout from './components/layout/AdminLayout';
 import ToastContainer from './components/common/Toast';
 import DialogHost from './components/common/DialogHost';
 import InterfaceSwitchers from './components/common/InterfaceSwitchers';
@@ -24,7 +27,10 @@ import PricingPage from './pages/PricingPage/PricingPage';
 import DocumentsPage from './pages/DocumentsPage/DocumentsPage';
 import TemplatesPage from './pages/TemplatesPage/TemplatesPage';
 import ScriptPage from './pages/ScriptPage/ScriptPage';
-import AdminPage from './pages/AdminPage/AdminPage';
+import AdminRevenuePage from './pages/admin/AdminRevenuePage';
+import AdminActivityPage from './pages/admin/AdminActivityPage';
+import AdminUsersPage from './pages/admin/AdminUsersPage';
+import AdminPackagesPage from './pages/admin/AdminPackagesPage';
 import SettingsPage from './pages/SettingsPage/SettingsPage';
 import PaymentResultPage from './pages/PaymentResultPage/PaymentResultPage';
 
@@ -37,8 +43,8 @@ function PrivateRoute({ children }) {
 }
 
 function PublicOnlyRoute({ children }) {
-  const { isAuthenticated } = useAuthStore();
-  return !isAuthenticated ? children : <Navigate to="/dashboard" replace />;
+  const { isAuthenticated, token } = useAuthStore();
+  return !isAuthenticated ? children : <Navigate to={homePathFor(token)} replace />;
 }
 
 function Layout({ children, hideNav, hideSwitchers = false, sidebar = false }) {
@@ -285,11 +291,13 @@ export default function App() {
             <Layout sidebar><SettingsPage /></Layout>
           </PrivateRoute>
         } />
-        <Route path="/admin" element={
-          <PrivateRoute>
-            <Layout sidebar><AdminPage /></Layout>
-          </PrivateRoute>
-        } />
+        <Route path="/admin" element={<AdminRoute><AdminLayout /></AdminRoute>}>
+          <Route index element={<Navigate to="/admin/revenue" replace />} />
+          <Route path="revenue" element={<AdminRevenuePage />} />
+          <Route path="activity" element={<AdminActivityPage />} />
+          <Route path="users" element={<AdminUsersPage />} />
+          <Route path="packages" element={<AdminPackagesPage />} />
+        </Route>
 
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
