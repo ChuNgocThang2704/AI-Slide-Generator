@@ -253,34 +253,6 @@
 .gen2-outline-count { font-size: .78rem; color: var(--app-text-muted); }
 .gen2-outline-buttons { display: flex; gap: 10px; }
 /* "Review the outline first": a row with a switch, tinted while it is on. */
-.gen2-review-toggle {
-  display: flex; align-items: center; gap: 12px; margin: -4px 0 14px; padding: 11px 14px;
-  border: 1px solid rgba(255,255,255,.08); border-radius: 12px; background: rgba(255,255,255,.03);
-  transition: border-color .18s, background .18s;
-}
-.gen2-review-toggle.is-on { border-color: rgba(108,99,255,.45); background: rgba(108,99,255,.09); }
-.gen2-review-icon { flex: none; color: var(--app-text-muted); transition: color .18s; }
-.gen2-review-toggle.is-on .gen2-review-icon { color: #8b84ff; }
-.gen2-review-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.gen2-review-text strong { font-size: .84rem; font-weight: 600; color: var(--app-text); }
-.gen2-review-text small { font-size: .74rem; color: var(--app-text-muted); }
-.gen2-switch {
-  position: relative; flex: none; width: 40px; height: 22px; padding: 0; border: 0; border-radius: 999px;
-  background: rgba(255,255,255,.18); cursor: pointer; transition: background .18s;
-}
-.gen2-switch::after {
-  content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s;
-}
-.gen2-switch.on { background: #6c63ff; }
-.gen2-switch.on::after { transform: translateX(18px); }
-.gen2-switch:focus-visible { outline: 2px solid #a89fff; outline-offset: 2px; }
-.gen2-switch:disabled { opacity: .5; cursor: not-allowed; }
-html[data-theme='light'] .gen2-review-toggle { border-color: #e2e6ee; background: #f8f9fc; }
-html[data-theme='light'] .gen2-review-toggle.is-on { border-color: rgba(91,80,230,.35); background: rgba(91,80,230,.06); }
-html[data-theme='light'] .gen2-review-toggle.is-on .gen2-review-icon { color: #5b50e6; }
-html[data-theme='light'] .gen2-switch:not(.on) { background: #c3cad6; }
-@media (prefers-reduced-motion: reduce) { .gen2-switch, .gen2-switch::after, .gen2-review-toggle { transition: none; } }
 
 .spin { animation:spin 0.85s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

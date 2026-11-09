@@ -86,8 +86,6 @@ export default function GeneratePage() {
     slideCount: 8,
   });
   const [deckMode, setDeckMode] = useState('auto');
-  // Review the outline before any slide is written (on by default); the deck is created only after approval.
-  const [reviewOutline, setReviewOutline] = useState(true);
   // The outline being reviewed: { taskId, slides: [{ key, source_index, title, purpose, role }] }.
   const [outlineDraft, setOutlineDraft] = useState(null);
   // Drag to reorder the outline: a row is draggable only while its grip is held, so the text fields
@@ -347,7 +345,8 @@ export default function GeneratePage() {
     navigate('/dashboard');
   };
 
-  // Step one when reviewing: the AI plans the outline only, then the review dialog opens.
+  // Step one: the AI plans the outline only, then the review dialog opens. Every deck goes through this review;
+  // the deck is created only once the user approves the outline.
   const handlePlanOutline = async () => {
     if (!promptQuality.valid) {
       addToast(promptQuality.message, 'error');
@@ -406,7 +405,6 @@ export default function GeneratePage() {
     }
   };
 
-  const handleSubmit = () => (reviewOutline ? handlePlanOutline() : handleCreate());
 
   // Editing the outline under review. The cover and the closing slide stay first and last.
   const updateOutlineSlide = (index, field, value) => setOutlineDraft((draft) => ({
@@ -661,7 +659,7 @@ export default function GeneratePage() {
                         <button type="button" className="gen2-error-btn primary" onClick={() => navigate('/pricing')}>{tr('Nâng cấp gói')}</button>
                       )}
                       {genError.action === 'retry' && (
-                        <button type="button" className="gen2-error-btn primary" onClick={handleSubmit} disabled={loading}>{tr('Thử lại')}</button>
+                        <button type="button" className="gen2-error-btn primary" onClick={handlePlanOutline} disabled={loading}>{tr('Thử lại')}</button>
                       )}
                       <button type="button" className="gen2-error-btn" onClick={() => setGenError(null)}>{tr('Đóng')}</button>
                     </div>
@@ -766,40 +764,19 @@ export default function GeneratePage() {
             )}
           </div>
 
-          <div className={`gen2-review-toggle${reviewOutline ? ' is-on' : ''}`}>
-            <ListChecks size={18} className="gen2-review-icon" aria-hidden="true" />
-            <span className="gen2-review-text" id="gen-review-label">
-              <strong>{tr('Xem và sửa dàn ý trước khi tạo slide')}</strong>
-              <small>{reviewOutline ? tr('Bạn duyệt dàn ý, rồi AI mới viết slide') : tr('AI viết thẳng toàn bộ bài')}</small>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={reviewOutline}
-              aria-labelledby="gen-review-label"
-              className={`gen2-switch${reviewOutline ? ' on' : ''}`}
-              onClick={() => setReviewOutline((value) => !value)}
-              disabled={loading}
-            />
-          </div>
-
           <button
             id="create-btn"
             className="btn btn-primary btn-lg gen2-submit"
-            onClick={handleSubmit}
+            onClick={handlePlanOutline}
             disabled={loading || uploading || !promptQuality.valid}
           >
             {loading && !showProgress ? (
               <>
                 <Loader2 size={18} className="spin" /> {tr('Đang chuẩn bị bài trình chiếu...')}
               </>
-            ) : reviewOutline ? (
-              <>
-                <ListChecks size={18} /> {tr('Lập dàn ý')} <ChevronRight size={18} />
-              </>
             ) : (
               <>
-                <Sparkles size={18} /> {tr('Tạo slide ngay')} <ChevronRight size={18} />
+                <ListChecks size={18} /> {tr('Lập dàn ý')} <ChevronRight size={18} />
               </>
             )}
           </button>

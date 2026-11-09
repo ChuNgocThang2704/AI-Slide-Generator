@@ -20,10 +20,7 @@ endif
 :Phân loại kiểu bài\n(bài giảng / thuyết trình / trung tính);
 :LLM lập dàn ý; mã chương trình chuẩn hoá cấu trúc\n(bìa, mục tiêu, thứ tự giảng → luyện tập → kiểm tra);
 :Giao diện hiện mờ dàn ý;
-if (Người dùng chọn duyệt dàn ý?) then (có)
-  :Chờ người dùng sửa và duyệt;
-else (không)
-endif
+:Người dùng xem, sửa và duyệt dàn ý;
 :Khoá dàn ý;
 :Truy hồi đoạn liên quan cho từng slide\n(BM25 0.45 + vector 0.55, gộp RRF);
 :LLM viết toàn bộ bài theo dàn ý (JSON có ràng buộc);
