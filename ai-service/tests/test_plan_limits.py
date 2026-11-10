@@ -1,8 +1,10 @@
+"""Kiểm tra giới hạn theo gói và đọc số slide từ lời nhắn; yêu cầu vượt giới hạn hay quá chung chung bị từ chối."""
+
 import unittest
 
-from fastapi import HTTPException
 
-from services.plan_limits import (
+from services.source.plan_limits import (
+    InvalidRequest,
     detect_requested_slide_count,
     enforce_plan_slide_limit,
     resolve_plan_image_limit,
@@ -55,7 +57,7 @@ class PlanLimitsTest(unittest.TestCase):
         self.assertEqual((target, resolved), (4, 4))
 
     def test_free_rejects_count_above_maximum(self):
-        with self.assertRaises(HTTPException):
+        with self.assertRaises(InvalidRequest):
             validate_plan_limits("free", None, "Tao 11 slide ve AI")
 
     def test_detects_requested_slide_count_for_paid_plan(self):
@@ -63,12 +65,12 @@ class PlanLimitsTest(unittest.TestCase):
         self.assertEqual((target, resolved), (12, 12))
 
     def test_rejects_character_limit_overflow(self):
-        with self.assertRaises(HTTPException) as raised:
+        with self.assertRaises(InvalidRequest) as raised:
             validate_plan_limits("free", None, "x" * 10001)
         self.assertEqual(raised.exception.status_code, 400)
 
     def test_file_content_limit_is_not_bypassed_by_short_instruction(self):
-        with self.assertRaises(HTTPException) as raised:
+        with self.assertRaises(InvalidRequest) as raised:
             validate_plan_limits(
                 "free",
                 None,
@@ -98,11 +100,11 @@ class PlanLimitsTest(unittest.TestCase):
         self.assertEqual(len(enforce_plan_slide_limit(long, "free")["slides"]), 10)
 
     def test_file_generation_requires_a_meaningful_instruction(self):
-        with self.assertRaises(HTTPException) as raised:
+        with self.assertRaises(InvalidRequest) as raised:
             validate_generation_instruction("", has_file=True)
         self.assertEqual(raised.exception.status_code, 400)
 
-        with self.assertRaises(HTTPException):
+        with self.assertRaises(InvalidRequest):
             validate_generation_instruction("Tao slide tu file", has_file=True)
 
     def test_file_generation_accepts_purpose_and_scope(self):

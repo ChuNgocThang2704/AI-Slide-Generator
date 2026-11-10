@@ -46,12 +46,22 @@ const mapUser = (userResponse) => {
     plan,
     credits: 0,
     roles: userResponse.roles || [],
+    // A Google sign-up has a random password it never saw, so it sets one without the current one.
+    hasPassword: userResponse.hasPassword !== false,
   };
 };
 
 export const authService = {
   async getMe() {
     const response = await apiClient.get('/users/my-info');
+    return mapUser(normalizeApiResponse(response.data));
+  },
+
+  // The picture is already squared and shrunk in the browser; the server checks its type and size again.
+  async uploadAvatar(blob) {
+    const form = new FormData();
+    form.append('file', blob, 'avatar.jpg');
+    const response = await apiClient.post('/users/me/avatar', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return mapUser(normalizeApiResponse(response.data));
   },
 

@@ -140,6 +140,8 @@ export default function DocumentsPage() {
   const filtered = documents.filter(doc => 
     doc.fileName?.toLowerCase().includes(search.toLowerCase())
   );
+  // A new account has nothing to count or search: it gets one place to upload its first document.
+  const libraryEmpty = !loading && documents.length === 0;
 
   return (
     <div className="docs-page page-enter">
@@ -152,7 +154,6 @@ export default function DocumentsPage() {
             <h1 className="docs-title">
               {tr('Thư viện')} <span className="gradient-text">{tr('Tài liệu')}</span>
             </h1>
-            <p className="docs-desc">{tr('Quản lý các tài liệu PDF/DOCX bạn đã tải lên để sinh slide')}</p>
           </div>
 
           <div className="upload-btn-wrap">
@@ -164,36 +165,42 @@ export default function DocumentsPage() {
               disabled={uploading}
               style={{ display: 'none' }}
             />
-            <label htmlFor="library-upload" className={`btn btn-primary ${uploading ? 'disabled' : ''}`}>
-              {uploading ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
-              {tr('Tải tài liệu lên')}
-            </label>
+            {!libraryEmpty && (
+              <label htmlFor="library-upload" className={`btn btn-primary ${uploading ? 'disabled' : ''}`}>
+                {uploading ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
+                {tr('Tải tài liệu lên')}
+              </label>
+            )}
           </div>
         </div>
 
-        {/* Stats card */}
-        <div className="docs-stats">
-          <div className="docs-stat-card">
-            <div className="dsc-icon"><HardDrive size={18} /></div>
-            <div>
-              <div className="dsc-value">{loading ? '-' : documents.length}</div>
-              <div className="dsc-label">{tr('Tài liệu đã tải lên')}</div>
+        {!libraryEmpty && (
+          <>
+            {/* Stats card */}
+            <div className="docs-stats">
+              <div className="docs-stat-card">
+                <div className="dsc-icon"><HardDrive size={18} /></div>
+                <div>
+                  <div className="dsc-value">{loading ? '-' : documents.length}</div>
+                  <div className="dsc-label">{tr('Tài liệu đã tải lên')}</div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* Search bar */}
-        <div className="docs-toolbar">
-          <div className="docs-search">
-            <Search size={15} className="search-icon" />
-            <input 
-              className="input search-input" 
-              placeholder={tr('Tìm kiếm tài liệu theo tên...')}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
+            {/* Search bar */}
+            <div className="docs-toolbar">
+              <div className="docs-search">
+                <Search size={15} className="search-icon" />
+                <input 
+                  className="input search-input" 
+                  placeholder={tr('Tìm kiếm tài liệu theo tên...')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Documents Grid / Table */}
         {loading ? (
@@ -201,14 +208,19 @@ export default function DocumentsPage() {
             <div className="spinner-large" />
             <h3>{tr('Đang tải tài liệu...')}</h3>
           </div>
-        ) : filtered.length === 0 ? (
+        ) : libraryEmpty ? (
           <div className="docs-empty">
-            <div className="empty-icon">📁</div>
-            <h3>{tr('Không tìm thấy tài liệu nào')}</h3>
-            <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.9rem', marginTop: 8 }}>
-              {tr(search ? 'Thử tìm kiếm với từ khóa khác' : 'Tải lên tài liệu PDF hoặc DOCX đầu tiên để bắt đầu tạo slide')}
-            </p>
+            <span className="docs-empty-icon"><FileText size={26} /></span>
+            <h3>{tr('Chưa có tài liệu nào')}</h3>
+            <p>{tr('Tải giáo trình hoặc tài liệu tham khảo lên một lần, rồi tạo slide từ đó bất cứ lúc nào.')}</p>
+            <label htmlFor="library-upload" className={`btn btn-primary ${uploading ? 'disabled' : ''}`}>
+              {uploading ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
+              {tr('Tải tài liệu lên')}
+            </label>
+            <small>{tr('PDF hoặc DOCX, tối đa 50 MB')}</small>
           </div>
+        ) : filtered.length === 0 ? (
+          <p className="docs-no-match">{tr('Không có tài liệu nào khớp “{{query}}”.', { query: search })}</p>
         ) : (
           <div className="docs-list-card">
             <div className="docs-table-header">

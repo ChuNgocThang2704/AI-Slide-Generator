@@ -46,6 +46,11 @@ public class UserEntity extends AbstractAuditingEntity<UUID> {
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
+    // False for an account made through Google, whose stored password is random and unknown to the
+    // owner; null on accounts from before this column, where a Google id means the same.
+    @Column(name = "password_set")
+    private Boolean passwordSet;
+
     @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private UserProfileEntity profile;
 

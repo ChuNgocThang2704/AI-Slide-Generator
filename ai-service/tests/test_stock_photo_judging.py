@@ -1,8 +1,10 @@
+"""Kiểm tra chọn ảnh kho: ảnh đạt đầu tiên theo thứ tự tìm kiếm thắng, các ảnh được chấm song song."""
+
 import asyncio
 import unittest
 from unittest import mock
 
-from services import stock_photos
+from services.visuals import stock_photos
 
 
 class StockPhotoJudgingTests(unittest.TestCase):

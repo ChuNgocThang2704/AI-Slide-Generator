@@ -1,7 +1,9 @@
+"""Kiểm tra soát số liệu của bảng và biểu đồ: bỏ bảng không khớp chủ đề slide, bỏ hình trùng."""
+
 import json
 import unittest
 
-from services.visual_data_review import _table_semantic_alignment, review_visual_data_specs
+from services.visuals.data_review import _table_semantic_alignment, review_visual_data_specs
 
 
 def test_table_alignment_rejects_neighbor_table_with_only_domain_overlap():

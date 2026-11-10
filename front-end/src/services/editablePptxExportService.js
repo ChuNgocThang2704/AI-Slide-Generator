@@ -5,7 +5,7 @@ import { createElementsFromSlide } from '../utils/slideElements';
 import { resolveShape } from '../utils/shapeLibrary';
 import { iconToPng } from '../utils/rasterize';
 import { artImageToPng, dotsToPng } from '../utils/exportGraphics';
-import { hasOwnOrnaments, themeOrnaments } from '../utils/themeOrnaments';
+import { hasOwnOrnaments, ornamentsClearOf, themeOrnaments } from '../utils/themeOrnaments';
 import { isBackdrop } from '../utils/templateArt';
 import { ICON_COMPONENTS } from '../components/slides/iconMap';
 import { buildGeneratedTheme, isGeneratedTheme, withGeneratedThemes } from '../utils/generatedTheme';
@@ -427,6 +427,8 @@ function addCardList(pptxSlide, element, theme, themeId) {
   const list = holder.querySelector('ul.slide-cards');
   const items = list ? Array.from(list.children).filter((node) => node.tagName === 'LI') : [];
   if (!items.length) return false;
+  // A closing's cards are numbered: a round badge in the accent and a 4px accent edge (ElementCanvas.css).
+  const numbered = list.classList.contains('slide-takeaways');
   const columns = Math.max(1, Number(style['--slide-card-cols']) || 2);
   const gap = 14;
   const fontSize = Math.max(5, Number(style.fontSize) || 16);
@@ -434,11 +436,15 @@ function addCardList(pptxSlide, element, theme, themeId) {
   const cardWidth = (Number(element.width) - gap * (columns - 1)) / columns;
   // Generous per-character width: PowerPoint may set the text in a wider fallback font, and a card
   // whose text runs past its bottom edge looks broken, while a little spare room does not.
-  const charsPerLine = Math.max(8, Math.floor((cardWidth - 32) / (fontSize * 0.56)));
+  const badge = numbered ? fontSize * 1.7 : 0;
+  const textInset = numbered ? 16 + fontSize * 2.45 : 16;
+  const charsPerLine = Math.max(8, Math.floor((cardWidth - textInset - 18) / (fontSize * 0.56)));
   const heightOf = (item) => {
     const text = (item.textContent || '').replace(/\s+/g, ' ').trim();
-    return (Math.ceil(text.length / charsPerLine) + 0.4) * fontSize * lineHeight + 26;
+    return Math.max((Math.ceil(text.length / charsPerLine) + 0.4) * fontSize * lineHeight + 26, badge + 28);
   };
+  const accent = cleanColor(style['--takeaway-accent'] || theme.accent || theme.primary, '4F46E5');
+  const onAccent = cleanColor(style['--takeaway-ink'], 'FFFFFF');
   const look = cardLook(themeId, theme);
   const rows = Math.ceil(items.length / columns);
   // The rows share the box's height when the text needs no more, as the grid fills it on the canvas.
@@ -448,16 +454,17 @@ function addCardList(pptxSlide, element, theme, themeId) {
     const row = items.slice(start, start + columns);
     const rowHeight = Math.max(...row.map(heightOf), Math.min(roomPerRow, Math.max(...row.map(heightOf)) * 1.15));
     row.forEach((item, column) => {
+      const left = Number(element.x) + column * (cardWidth + gap);
       pptxSlide.addText(textRuns(`<p>${item.innerHTML}</p>`), {
         shape: 'roundRect',
         rectRadius: 0.12,
         fill: { color: look.fill },
-        line: { color: look.border, width: 0.75 },
-        x: toInches(Number(element.x) + column * (cardWidth + gap)),
+        line: numbered ? { color: look.fill, width: 0 } : { color: look.border, width: 0.75 },
+        x: toInches(left),
         y: toInches(top),
         w: toInches(cardWidth),
         h: toInches(rowHeight),
-        margin: [16, 16, 13, 13],
+        margin: numbered ? [textInset, 18, 16, 16] : [16, 16, 13, 13],
         fontFace: cleanFont(style.fontFamily),
         fontSize,
         color: cleanColor(style.color, theme.textSub),
@@ -465,6 +472,20 @@ function addCardList(pptxSlide, element, theme, themeId) {
         lineSpacingMultiple: lineHeight,
         // No shrink-to-fit: every card keeps the list's one size, as on the canvas.
       });
+      if (numbered) {
+        // The accent edge and the badge go on top of the card, as on the canvas.
+        pptxSlide.addShape('rect', {
+          x: toInches(left), y: toInches(top + 3), w: toInches(4), h: toInches(rowHeight - 6),
+          fill: { color: accent }, line: { color: accent, width: 0 },
+        });
+        pptxSlide.addText(String(start + column + 1), {
+          shape: 'ellipse',
+          x: toInches(left + 14), y: toInches(top + 14), w: toInches(badge), h: toInches(badge),
+          fill: { color: accent }, line: { color: accent, width: 0 },
+          fontFace: cleanFont(style.fontFamily), fontSize, bold: true, color: onAccent,
+          align: 'center', valign: 'middle', margin: 0,
+        });
+      }
     });
     top += rowHeight + gap;
   }
@@ -768,7 +789,7 @@ export async function exportEditablePptx({ slides, theme = 'clean-white', fileNa
       });
     }
     // The theme's own decoration, drawn as real shapes unless it already lives on the slide as elements.
-    const themeItems = hasOwnOrnaments(sourceSlide) ? [] : themeOrnaments(theme);
+    const themeItems = hasOwnOrnaments(sourceSlide) ? [] : ornamentsClearOf(themeOrnaments(theme), elements);
     for (const ornament of themeItems) await addShapeElement(pptx, pptxSlide, ornament, activeTheme);
     const shownArt = sourceSlide.richText?._noOrnaments ? templateArt.filter(isBackdrop) : templateArt;
     for (const item of shownArt) {

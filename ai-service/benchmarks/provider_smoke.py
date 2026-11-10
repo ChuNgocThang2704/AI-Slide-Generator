@@ -1,4 +1,4 @@
-"""One-token Gemini connectivity check without printing credentials or content."""
+"""Kiểm tra kết nối tới Gemini bằng một lời gọi một token, không in khoá hay nội dung."""
 
 from __future__ import annotations
 

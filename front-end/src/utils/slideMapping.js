@@ -29,10 +29,10 @@ export function parseBullets(page) {
   return [];
 }
 
-// The closing composition shows two lines (a closing sentence and a contact line). A last slide
-// the AI filled with a real summary has more points than that: it is shown as a content slide,
-// otherwise every point after the second is dropped on screen and then on the next save.
-const CLOSING_LINES = 2;
+// The closing composition shows the summary's points as numbered cards (templateLayouts.js), so a
+// summary of up to four points keeps it. A longer last slide is shown as a content slide, where a
+// long list reads better than a grid of small cards.
+const CLOSING_LINES = 4;
 const fitsClosingComposition = (page) => (
   parseBullets(page).filter((bullet) => String(bullet || '').trim()).length <= CLOSING_LINES
 );
@@ -222,6 +222,7 @@ function serializeBullets(slide) {
     const attribution = [slide.author, slide.role].filter(Boolean).join(', ');
     return [slide.quote, attribution ? `— ${attribution}` : ''].filter(Boolean);
   }
+  if (slide.type === 'thankyou' && Array.isArray(slide.bullets) && slide.bullets.length) return slide.bullets;
   if (slide.type === 'title' || slide.type === 'thankyou') {
     return [slide.subtitle, slide.contact].filter(Boolean);
   }

@@ -1,6 +1,6 @@
 # AI Service API Specification
 
-Tai lieu nay mo ta API noi bo ma Java Document Service dung de sinh va sua slide dang JSON. FE khong goi AI Service truc tiep; FE dung contract trong `../fe_api_spec.md`.
+Tai lieu nay mo ta API noi bo ma Java Document Service dung de sinh va sua slide dang JSON. FE khong goi AI Service truc tiep; FE goi Document Service (`../back-end/document-service/document_api_spec.md`).
 
 Base URL vi du:
 
@@ -585,4 +585,4 @@ Moi `row`: `{ "scene": "Slide 3", "slide": 3, "script": "loi thoai", "note": "lu
 | `POST` | `/api/lecture-script/export` | Xuat kich ban ra Excel. |
 | `GET` | `/outputs/images/...` | Lay file anh da sinh. |
 
-Cac endpoint `/api/upload-text`, `/api/upload-file`, `/api/extract-content`, `/api/vllm-status` van ton tai cho cong cu noi bo va kiem thu, Java Document Service khong goi.
+`GET /` tra ve thong tin dich vu, dung de kiem tra tien trinh con song.

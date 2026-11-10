@@ -1,13 +1,14 @@
+"""Kiểm tra hợp đồng của một bài: id slide ổn định, khoá cấu trúc, đóng gói spec và soát bản sửa bài."""
+
 import unittest
 
-from routes.api import (
-    _build_slide_spec_payload,
-    _complete_bullets_from_previous,
-    _requested_exact_bullet_count,
-    _review_revised_spec_payload,
-    _structured_content_from_spec_payload,
+from services.deck.spec_payload import (
+    build_slide_spec_payload,
+    complete_bullets_from_previous,
+    structured_content_from_spec_payload,
 )
-from services.deck_contract import (
+from services.revision.revise_deck import review_revised_spec_payload
+from services.deck.finalize import (
     LEGACY_FINALIZATION_POLICY,
     LOCKED_FINALIZATION_POLICY,
     _lock_final_deck,
@@ -85,14 +86,14 @@ class DeckContractTests(unittest.TestCase):
         target_id = deck["slides"][1]["slide_id"]
         table = {"headers": ["Operator", "Meaning"], "rows": [["+", "Addition"]]}
 
-        payload = _build_slide_spec_payload(
+        payload = build_slide_spec_payload(
             task_id="task-1",
             structured_content=deck,
             chart_specs={},
             table_specs={target_id: table},
             image_paths={target_id: "outputs/operator.png"},
         )
-        restored = _structured_content_from_spec_payload(payload)
+        restored = structured_content_from_spec_payload(payload)
 
         self.assertEqual(payload["deck"]["slides"][1]["slide_id"], target_id)
         self.assertEqual(payload["deck"]["slides"][1]["table"], table)
@@ -101,7 +102,7 @@ class DeckContractTests(unittest.TestCase):
     def test_revise_review_preserves_all_slide_ids(self):
         deck = assign_stable_slide_ids(self._deck())
         original_ids = [slide["slide_id"] for slide in deck["slides"]]
-        payload = _build_slide_spec_payload(
+        payload = build_slide_spec_payload(
             task_id="task-2",
             structured_content=deck,
             chart_specs={},
@@ -111,7 +112,7 @@ class DeckContractTests(unittest.TestCase):
         payload["deck"]["slides"][0].pop("slide_id")
         payload["deck"]["slides"][2]["title"] = "Unexpected change"
 
-        reviewed = _review_revised_spec_payload(
+        reviewed = review_revised_spec_payload(
             payload,
             previous_structured_content=deck,
             revision_prompt="Only rename slide 2",
@@ -133,20 +134,48 @@ class DeckContractTests(unittest.TestCase):
             deck["slides"][2]["title"],
         )
 
-    def test_extracts_exact_bullet_count_without_treating_range_as_exact(self):
-        self.assertEqual(
-            _requested_exact_bullet_count("Sửa slide 2 thành đúng 4 ý, giữ nguyên ảnh."),
-            4,
+    def test_added_slide_leaves_existing_slides_and_their_table_alone(self):
+        table = {"headers": ["Model", "Customer"], "rows": [["IaaS", "OS and apps"], ["SaaS", "Data"]]}
+        old = assign_stable_slide_ids({
+            "title": "Cloud",
+            "slides": [
+                {"title": "Cloud", "layout": "intro", "bullets": ["Overview."]},
+                {"title": "Goals", "layout": "split_columns",
+                 "bullets": ["Models — Compare IaaS, PaaS and SaaS", "Security — Shared responsibility"]},
+                {"title": "Shared responsibility", "layout": "text_table", "bullets": ["Data stays yours."], "table": table},
+                {"title": "Summary", "layout": "thankyou", "bullets": ["Review."]},
+            ],
+        })
+        new_slide = {"title": "Comparison", "layout": "text_table", "bullets": ["Side by side."]}
+        revised = {"title": "Cloud", "slides": [*old["slides"][:2], new_slide, *old["slides"][2:]]}
+        payload = build_slide_spec_payload(
+            task_id="task-add", structured_content=revised, chart_specs={},
+            table_specs={2: {"headers": ["A", "B"], "rows": [["1", "2"]]}}, image_paths={},
         )
-        self.assertEqual(
-            _requested_exact_bullet_count("Rewrite it into exactly five bullet points."),
-            5,
+        # What the whole-deck passes did: a clipped bullet and a table de-duplicated away.
+        payload["deck"]["slides"][1]["bullets"][0] = "Models — Compare IaaS."
+        payload["deck"]["slides"][3]["table"] = None
+        payload["deck"]["slides"][3]["layout"] = "text_only"
+
+        reviewed = review_revised_spec_payload(
+            payload, previous_structured_content=old, revision_prompt="Add a comparison table slide",
+            plan_targets=[], wants_deck_restructure=True, forced_table_targets=set(), fallback_table=None,
+            chart_type_targets={}, wants_image_revision=False, image_instruction_targets=[],
+            untouched_slides={0: old["slides"][0], 1: old["slides"][1], 3: old["slides"][2], 4: old["slides"][3]},
         )
-        self.assertIsNone(_requested_exact_bullet_count("Viết khoảng 4-5 ý ngắn gọn."))
+
+        slides = reviewed["deck"]["slides"]
+        # (Saved text writes the column dash as a plain hyphen; the editor reads both.)
+        self.assertEqual(slides[1]["bullets"], ["Models - Compare IaaS, PaaS and SaaS", "Security - Shared responsibility"])
+        self.assertEqual(slides[1]["layout"], "split_columns")
+        self.assertEqual(slides[3]["table"], table)
+        self.assertEqual(slides[3]["layout"], "text_table")
+        self.assertEqual(slides[2]["title"], "Comparison")
+        self.assertEqual(slides[2]["table"]["headers"], ["A", "B"])
 
     def test_revise_review_enforces_exact_bullet_count_on_target_only(self):
         deck = assign_stable_slide_ids(self._deck())
-        payload = _build_slide_spec_payload(
+        payload = build_slide_spec_payload(
             task_id="task-count",
             structured_content=deck,
             chart_specs={},
@@ -157,7 +186,7 @@ class DeckContractTests(unittest.TestCase):
             "One.", "Two.", "Three.", "Four.", "Five.", "Six."
         ]
 
-        reviewed = _review_revised_spec_payload(
+        reviewed = review_revised_spec_payload(
             payload,
             previous_structured_content=deck,
             revision_prompt="Sửa slide 2 thành đúng 4 ý.",
@@ -168,13 +197,14 @@ class DeckContractTests(unittest.TestCase):
             chart_type_targets={},
             wants_image_revision=False,
             image_instruction_targets=[],
+            expected_bullet_count=4,  # as read from the request (services/revision/intent.py)
         )
 
         self.assertEqual(len(reviewed["deck"]["slides"][1]["bullets"]), 4)
         self.assertTrue(reviewed["post_review"]["ok"])
 
     def test_underproduced_rewrite_is_completed_from_distinct_previous_ideas(self):
-        completed = _complete_bullets_from_previous(
+        completed = complete_bullets_from_previous(
             [
                 "Tỷ lệ sử dụng internet cao.",
                 "Thanh toán số phát triển.",

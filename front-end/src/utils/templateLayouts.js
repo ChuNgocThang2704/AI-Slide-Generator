@@ -72,8 +72,11 @@ export const LAYOUT_VARIANTS = {
   ],
 };
 
-const VARIANT_KEYS = new Set(['--slide-cols', '--slide-card-cols', '--decor-accent']);
-const LIST_VARIANT_CLASSES = ['slide-cards', 'slide-plain'];
+// Width of the number badge on a closing slide's cards, in em of the body text (ElementCanvas.css).
+const TAKEAWAY_BADGE_EM = 1.7;
+
+const VARIANT_KEYS = new Set(['--slide-cols', '--slide-card-cols', '--decor-accent', '--takeaway-accent', '--takeaway-ink']);
+const LIST_VARIANT_CLASSES = ['slide-cards', 'slide-plain', 'slide-takeaways'];
 
 /* ───────────────────────────── Small helpers ─────────────────────────────── */
 
@@ -128,17 +131,22 @@ function packColumns(heights, gap, cols) {
   return Math.ceil(high);
 }
 
-// mode: 'list' (bulleted flow), 'plain' (no markers, e.g. centred), 'cards'.
+// mode: 'list' (bulleted flow), 'plain' (no markers, e.g. centred), 'cards', 'takeaways' (numbered cards).
 function measureBody(html, width, size, { lineHeight = 1.5, cols = 1, mode = 'list', cardCols = 2 } = {}) {
   const items = splitItems(html);
   if (!items.length) return Math.ceil(size * lineHeight + 16);
   const gap = size * (mode === 'plain' ? 0.82 : ITEM_GAP_EM);
-  if (mode === 'cards') {
+  if (mode === 'cards' || mode === 'takeaways') {
     const cardW = (width - 14 * (cardCols - 1)) / cardCols;
-    const heights = itemHeights(items, cardW - 34, size, 1.45, 0).map((h) => h + 28);
+    // A numbered card gives the number badge (TAKEAWAY_BADGE_EM wide) plus a gap on its left.
+    const inner = cardW - 34 - (mode === 'takeaways' ? size * (TAKEAWAY_BADGE_EM + 0.75) : 0);
+    const numbered = mode === 'takeaways';
+    // A numbered card has 16px padding above and below and is never shorter than its badge.
+    const heights = itemHeights(items, inner, size, 1.5, 0)
+      .map((h) => (numbered ? Math.max(h, size * TAKEAWAY_BADGE_EM) + 38 : h + 28));
     let total = 0;
     for (let row = 0; row < heights.length; row += cardCols) total += Math.max(...heights.slice(row, row + cardCols));
-    return Math.ceil(total + 14 * (Math.ceil(heights.length / cardCols) - 1) + 8);
+    return Math.ceil(total + 14 * (Math.ceil(heights.length / cardCols) - 1) + (numbered ? 16 : 8));
   }
   const indent = mode === 'plain' ? 0 : LIST_INDENT_EM;
   const colW = cols > 1 ? (width - 40 * (cols - 1)) / cols : width;
@@ -486,7 +494,12 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       const plan = planBody(bodyHtml, area.width, room, options);
       const style = {};
       if (options.cols > 1) style['--slide-cols'] = options.cols;
-      if (options.mode === 'cards') style['--slide-card-cols'] = options.cardCols;
+      if (options.mode === 'cards' || options.mode === 'takeaways') style['--slide-card-cols'] = options.cardCols;
+      if (options.mode === 'takeaways') {
+        // The numbers wear the accent the title's underline uses, with its matching text colour.
+        if (D.accent) style['--takeaway-accent'] = D.accent;
+        if (D.onAccent) style['--takeaway-ink'] = D.onAccent;
+      }
       place(primary, box(area.x, area.y, area.width, plan.h), bodyStyle(plan.fs, align, style));
       if (bodies.length > 1) stackExtras(area, plan.fs, align);
       if (code) putCode(area.y + plan.h + 12, area.x, area.width);
@@ -507,21 +520,27 @@ export function layoutTemplateElements(slide, source, theme, colors) {
         const n = Math.max(1, splitItems(bodyHtml).length);
         const avg = chars / n;
         const cardCols = n === 1 ? 1 : n <= 3 && avg <= 90 ? n : n === 4 ? 2 : avg > 110 ? 2 : 3;
-        if (primary && !hasNestedList(bodyHtml)) primary.content = restyleLists(primary.content, ['slide-cards']);
-        putBody(area, { min: 14, max: isClosing ? 22 : 21, lineHeight: 1.45, mode: 'cards', cardCols });
+        const numbered = isClosing && !hasNestedList(bodyHtml);
+        if (primary && !hasNestedList(bodyHtml)) primary.content = restyleLists(primary.content, numbered ? ['slide-cards', 'slide-takeaways'] : ['slide-cards']);
+        putBody(area, { min: isClosing ? 16 : 14, max: isClosing ? 24 : 21, lineHeight: 1.45, mode: numbered ? 'takeaways' : 'cards', cardCols });
       } else {
-        putBody(area, { min: 13, max: maxSize, cols: variant === 'columns' ? 2 : 1 });
+        putBody(area, { min: isClosing ? 16 : 13, max: maxSize, cols: variant === 'columns' ? 2 : 1 });
       }
     } else if (railLike) {
       const rail = 270;
       const tFit = fitT(titleText, rail, { max: 34, min: 22, maxLines: 5, weight: D.weight });
-      place(title, box(P, 96, rail, tFit.height), titleStyle(tFit.size, 'left'), { decor: decorFor('left') });
       const bx = P + rail + 44;
       const area = box(bx, 84, R - bx, 416);
-      if (variant === 'closing-split' && primary && !hasNestedList(bodyHtml)) primary.content = restyleLists(primary.content, ['slide-cards']);
-      putBody(area, variant === 'closing-split'
-        ? { min: 14, max: 22, lineHeight: 1.45, mode: 'cards', cardCols: 1 }
+      const split = variant === 'closing-split' && primary && !hasNestedList(bodyHtml);
+      if (split) primary.content = restyleLists(primary.content, ['slide-cards', 'slide-takeaways']);
+      const plan = putBody(area, split
+        ? { min: 16, max: 24, lineHeight: 1.45, mode: 'takeaways', cardCols: 1 }
         : { min: 13, max: 24 });
+      // On a closing the title faces the middle of the points beside it instead of the top corner.
+      const titleY = isClosing && primary
+        ? Math.round(Math.max(60, Math.min(500 - tFit.height, primary.y + plan.h / 2 - tFit.height / 2)))
+        : 96;
+      place(title, box(P, titleY, rail, tFit.height), titleStyle(tFit.size, 'left'), { decor: decorFor('left') });
     } else if (centered) {
       const tw = symWidth(720, 200);
       const tFit = fitT(titleText, tw, { max: D.titleSize + 4, weight: D.weight });
@@ -530,7 +549,7 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       const y = tBox.y + tBox.height + 30;
       const aw = symWidth(660, 500);
       if (primary) primary.content = restyleLists(primary.content, ['slide-plain']);
-      putBody(box(480 - aw / 2, y, aw, 500 - y), { min: 14, max: 25, mode: 'plain' }, 'center');
+      putBody(box(480 - aw / 2, y, aw, 500 - y), { min: isClosing ? 16 : 14, max: 25, mode: 'plain' }, 'center');
     }
   }
 

@@ -286,6 +286,24 @@
 }
 .canvas-element .canvas-text ul.slide-cards > li::before,
 .canvas-element .canvas-text ul.slide-cards > li::after { content:none !important; display:none !important; }
+/* A closing's points: the same cards, numbered in the theme's accent with a matching edge.
+   The badge is 1.7em wide (TAKEAWAY_BADGE_EM in templateLayouts.js). */
+.canvas-element .canvas-text ul.slide-takeaways { counter-reset:takeaway; }
+.canvas-element .canvas-text ul.slide-cards.slide-takeaways > li {
+  counter-increment:takeaway;
+  padding:16px 18px 16px calc(16px + 2.45em) !important;
+  /* No grey outline or shadow: a soft fill and the accent edge carry the card. */
+  border:0 !important;
+  border-left:4px solid var(--takeaway-accent, var(--slide-accent, currentColor)) !important;
+  border-radius:4px 12px 12px 4px;
+  box-shadow:none;
+}
+.canvas-element .canvas-text ul.slide-cards.slide-takeaways > li::before {
+  content:counter(takeaway) !important; display:grid !important; place-items:center;
+  position:absolute; left:14px; top:14px; width:1.7em; height:1.7em; border-radius:50%;
+  background:var(--takeaway-accent, var(--slide-accent, currentColor)); color:var(--takeaway-ink, #fff);
+  font-size:1em; font-weight:800; line-height:1;
+}
 .canvas-element .canvas-text ul.slide-plain { list-style:none !important; padding-left:0 !important; }
 .canvas-element .canvas-text ul.slide-plain > li { margin:0 0 .6em !important; padding-left:0 !important; list-style:none !important; }
 .canvas-element .canvas-text ul.slide-plain > li::before { content:none !important; display:none !important; }

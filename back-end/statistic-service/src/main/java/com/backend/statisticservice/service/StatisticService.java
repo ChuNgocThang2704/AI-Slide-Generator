@@ -151,7 +151,11 @@ public class StatisticService {
         double previousProjectOwners = ownerRangeMap.getOrDefault("previous_value", 0L);
         double avgSlidesCurrent = currentProjectOwners > 0 ? currentSlides / currentProjectOwners : 0.0;
         double avgSlidesPrev = previousProjectOwners > 0 ? prevSlides / previousProjectOwners : 0.0;
-        summary.put("average_slides_per_user", buildGrowthMap(avgSlidesPrev, avgSlidesCurrent));
+        // Một chữ số thập phân: làm tròn về số nguyên thì 2,4 so với 3,0 hiện thành "2 so với 3, giảm 20%".
+        Map<String, Object> average = buildGrowthMap(avgSlidesPrev, avgSlidesCurrent);
+        average.put("previous_value", Math.round(avgSlidesPrev * 10.0) / 10.0);
+        average.put("current_value", Math.round(avgSlidesCurrent * 10.0) / 10.0);
+        summary.put("average_slides_per_user", average);
         data.put("summary", summary);
 
         // 2. Lắp ráp danh sách xếp hạng người dùng từ dữ liệu thật
@@ -192,6 +196,59 @@ public class StatisticService {
         data.put("daily_slides_chart", buildDailySlidesChart(rawDailyCounts, startLocalDate, endLocalDate));
 
         return data;
+    }
+
+    /**
+     * Thống kê cá nhân: số bài, slide và kết quả các lượt sinh AI (document-service).
+     * Gói và hạn mức đã có ở trang Bảng giá nên không lặp lại ở đây.
+     */
+    public Map<String, Object> getMyDashboard(UUID userId, String startDate, String endDate) {
+        String startStr = toInstantString(startDate, LocalDate.now().minusDays(30), false);
+        String endStr = toInstantString(endDate, LocalDate.now(), true);
+
+        Map<String, Object> projectStats;
+        try {
+            ApiResponse<Map<String, Object>> res = documentClient.getUserProjectStats(userId, startStr, endStr);
+            projectStats = res != null && res.getData() != null ? res.getData() : new HashMap<>();
+        } catch (Exception e) {
+            log.error("[statistic-service] Lỗi gọi document-service: {}", e.getMessage());
+            throw new IllegalStateException("Không thể lấy dữ liệu bài giảng từ document-service", e);
+        }
+
+        Map<String, Long> range = getMapStringLong(projectStats, "range_count");
+        Map<String, Object> aiRuns = getMapValue(projectStats, "ai_runs");
+        long succeeded = getLongValue(aiRuns, "succeeded");
+        long failed = getLongValue(aiRuns, "failed");
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("projects_created", buildGrowthMap(range.getOrDefault("previous_value", 0L), range.getOrDefault("current_value", 0L)));
+        summary.put("total_projects", range.getOrDefault("total_value", 0L));
+        summary.put("total_slides", getLongValue(projectStats, "total_slides"));
+        data.put("summary", summary);
+
+        Map<String, Object> ai = new LinkedHashMap<>();
+        ai.put("succeeded", succeeded);
+        ai.put("failed", failed);
+        ai.put("success_rate", succeeded + failed > 0 ? Math.round(succeeded * 1000.0 / (succeeded + failed)) / 10.0 : null);
+        ai.put("average_seconds", getLongValue(aiRuns, "average_seconds"));
+        data.put("ai_runs", ai);
+
+        data.put("status_counts", getMapStringLong(projectStats, "status_counts"));
+        data.put("mode_counts", getMapStringLong(projectStats, "mode_counts"));
+        data.put("daily_projects_chart", renameDailyCount(buildDailySlidesChart(
+                getListObjects(projectStats, "daily_counts"),
+                parseLocalDate(startDate, LocalDate.now().minusDays(30)),
+                parseLocalDate(endDate, LocalDate.now()))));
+
+        return data;
+    }
+
+    private List<Map<String, Object>> renameDailyCount(List<Map<String, Object>> chart) {
+        for (Map<String, Object> item : chart) {
+            item.put("projects", item.remove("total_slides"));
+        }
+        return chart;
     }
 
     // --- TYPE-SAFE CONVERSION HELPER METHODS ---
@@ -360,13 +417,13 @@ public class StatisticService {
 
             long current = range.getOrDefault("current_value", 0L);
             long previous = range.getOrDefault("previous_value", 0L);
-            double growth = previous > 0 ? ((double) (current - previous) / previous) * 100.0 : 0.0;
 
             Map<String, Object> userMap = new HashMap<>();
             userMap.put("email", emailMap.getOrDefault(userId, "unknown@user.com"));
             userMap.put("package_tier", packageMap.getOrDefault(userId, "FREE"));
             userMap.put("slides_count", current);
-            userMap.put("growth", Math.round(growth * 10.0) / 10.0);
+            userMap.put("previous_count", previous);
+            userMap.put("growth", growthPercent(previous, current));
             list.add(userMap);
         }
         return list;
@@ -375,7 +432,7 @@ public class StatisticService {
     private List<Map<String, Object>> filterAndSortTopUsers(List<Map<String, Object>> users, String type, int limit) {
         List<Map<String, Object>> filtered = new ArrayList<>();
         for (Map<String, Object> u : users) {
-            double growth = ((Number) u.get("growth")).doubleValue();
+            double growth = rankGrowth(u);
             if ("increaser".equals(type) && growth <= 0) continue;
             if ("decreaser".equals(type) && growth >= 0) continue;
             filtered.add(u);
@@ -383,15 +440,9 @@ public class StatisticService {
 
         filtered.sort((a, b) -> {
             if ("decreaser".equals(type)) {
-                return Double.compare(
-                        ((Number) a.get("growth")).doubleValue(),
-                        ((Number) b.get("growth")).doubleValue()
-                );
+                return Double.compare(rankGrowth(a), rankGrowth(b));
             } else if ("increaser".equals(type)) {
-                return Double.compare(
-                        ((Number) b.get("growth")).doubleValue(),
-                        ((Number) a.get("growth")).doubleValue()
-                );
+                return Double.compare(rankGrowth(b), rankGrowth(a));
             } else {
                 return Long.compare(
                         ((Number) b.get("slides_count")).longValue(),
@@ -442,11 +493,27 @@ public class StatisticService {
 
     private Map<String, Object> buildGrowthMap(double prev, double curr) {
         Map<String, Object> item = new HashMap<>();
-        double growth = prev > 0 ? ((curr - prev) / prev) * 100.0 : 0.0;
         item.put("previous_value", Math.round(prev));
-        item.put("growth", Math.round(growth * 10.0) / 10.0);
+        item.put("growth", growthPercent(prev, curr));
         item.put("current_value", Math.round(curr));
         return item;
+    }
+
+    /**
+     * Phần trăm thay đổi so với kỳ trước, làm tròn 1 chữ số. Kỳ trước bằng 0 thì không có phần trăm
+     * nào đúng (từ 0 lên 5 không phải "0%" cũng không phải "vô cực"), nên trả null để giao diện ghi "Mới".
+     */
+    private static Double growthPercent(double prev, double curr) {
+        if (prev <= 0) return null;
+        return Math.round((curr - prev) / prev * 1000.0) / 10.0;
+    }
+
+    /** Thứ tự xếp hạng tăng/giảm: người mới hoạt động (kỳ trước 0) đứng đầu nhóm tăng. */
+    private static double rankGrowth(Map<String, Object> user) {
+        Object growth = user.get("growth");
+        if (growth instanceof Number number) return number.doubleValue();
+        long current = user.get("slides_count") instanceof Number n ? n.longValue() : 0L;
+        return current > 0 ? Double.POSITIVE_INFINITY : 0.0;
     }
 
     private Map<String, Long> createDefaultRangeMap() {

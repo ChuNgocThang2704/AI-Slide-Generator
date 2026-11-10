@@ -15,6 +15,7 @@ import {
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud
 } from 'lucide-react';
 import './DashboardPage.css';
+import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 
 const PLAN_INFO = {
   free: { label: 'Free', color: '#6c63ff', desc: '3 bài trình chiếu/ngày', price: 'Miễn phí' },
@@ -392,9 +393,6 @@ export default function DashboardPage() {
             <h1 className="dash-title">
               {tr('Xin chào,')} <span className="gradient-text">{user?.name}</span>
             </h1>
-            <p className="dash-subtitle">
-              {tr('Quản lý tất cả bài thuyết trình của bạn tại đây')}
-            </p>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             {OPEN_PPTX_ENABLED && (
@@ -506,6 +504,8 @@ export default function DashboardPage() {
               const statusKey = typeof pres.status === 'string' ? pres.status.toUpperCase() : pres.status;
               const isCompleted = statusKey === 1 || statusKey === 'DONE' || statusKey === 'COMPLETED';
               const isPreviewLoading = isCompleted && typeof previewSlide === 'undefined';
+              const isGenerating = progressPercent < 100
+                && (statusKey === 0 || statusKey === 'CREATE' || statusKey === 'PROCESSING');
               return (
                 <div
                   key={pres.id}
@@ -532,7 +532,7 @@ export default function DashboardPage() {
                       <>
                         <div className="pres-thumb-deco" style={{ background: '#6c63ff25' }} />
                         <div className="pres-thumb-badge" style={{ color: '#6c63ff', background: '#6c63ff18', borderColor: '#6c63ff44' }}>
-                          ✦ AI Slide
+                          {isGenerating ? <><span className="pres-thumb-live" />{tr(GENERATION_STEPS[generationStep(progressPercent, Boolean(taskProgress?.result?.images))])}</> : '✦ AI Slide'}
                         </div>
                         <div className="pres-thumb-title" style={{ color: 'white' }}>
                           {displayName}
@@ -567,10 +567,15 @@ export default function DashboardPage() {
                         );
                       })()}
                     </div>
-                    {progressPercent < 100 && (pres.status === 0 || ['CREATE', 'PROCESSING'].includes(String(pres.status).toUpperCase())) && (
-                      <div className="pres-progress" title={taskProgress?.aiStatus || tr('Đang tạo slide')}>
-                        <div className="pres-progress-track"><span style={{ width: `${progressPercent}%` }} /></div>
-                        <span>{progressPercent}%</span>
+                    {isGenerating && (
+                      <div className="pres-progress">
+                        <div className="pres-progress-row">
+                          <div className="pres-progress-track"><span style={{ width: `${progressPercent}%` }} /></div>
+                          <span>{progressPercent}%</span>
+                        </div>
+                        <span className="pres-progress-stage">
+                          {tr(generationMessage(progressPercent, taskProgress?.aiStatus, Boolean(taskProgress?.result?.images)))}
+                        </span>
                       </div>
                     )}
                     <div className="pres-date">

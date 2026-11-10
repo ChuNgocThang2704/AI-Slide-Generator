@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore, useUIStore } from '../../store';
 import { authService } from '../../services/authService';
+import { homePathFor } from '../../utils/roles';
 import { useI18n } from '../../i18n/I18nContext';
 import { Sparkles, Mail, Lock, User, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import './AuthPage.css';
@@ -33,7 +34,7 @@ export default function AuthPage({ mode = 'login' }) {
       const result = await authService.loginWithGoogle(authCode);
       login(result.user, result.token, result.refreshToken);
       addToast(tr('Đăng nhập Google thành công! 👋'), 'success');
-      navigate('/dashboard');
+      navigate(homePathFor(result.token));
     } catch (err) {
       addToast(err.message || tr('Đăng nhập Google thất bại'), 'error');
     } finally {
@@ -72,7 +73,7 @@ export default function AuthPage({ mode = 'login' }) {
         result = await authService.login(form.email, form.password);
         login(result.user, result.token, result.refreshToken);
         addToast(tr('Đăng nhập thành công! Chào mừng bạn 👋'), 'success');
-        navigate('/dashboard');
+        navigate(homePathFor(result.token));
       } else {
         await authService.register(form.name, form.email, form.password);
         setPendingEmail(form.email);

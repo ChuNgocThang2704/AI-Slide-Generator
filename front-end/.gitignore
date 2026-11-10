@@ -32,3 +32,4 @@ _tmp_*
 # Cache & Temp directories
 .npm-cache*
 _tmp_*
+.vercel

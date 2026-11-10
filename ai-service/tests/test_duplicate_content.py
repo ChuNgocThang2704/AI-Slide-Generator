@@ -1,4 +1,6 @@
-from services.duplicate_content import detect_duplicate_content
+"""Kiểm tra phát hiện slide trùng: trùng chính xác, trùng ý theo vector, ngưỡng theo mô hình nhúng, lỗi mô hình."""
+
+from services.quality.duplicate_content import detect_duplicate_content
 
 
 def _deck(*slides):
@@ -91,3 +93,23 @@ def test_semantically_close_concept_and_practice_are_not_treated_as_duplicates()
     assert detect_duplicate_content(
         deck, model_name="test", embedder=fake_embedder
     ) == []
+
+
+def test_each_embedding_model_has_its_own_same_content_threshold():
+    from services.source.retrieval import same_content_similarity
+
+    assert same_content_similarity("BAAI/bge-m3") == 0.88
+    assert same_content_similarity("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2") == 0.92
+
+    def fake_embedder(texts):
+        return [[1.0, 0.0] if index % 2 == 0 else [0.9, 0.436] for index, _ in enumerate(texts)]  # cosine 0.9
+
+    deck = {"slides": [
+        {"title": "Cover", "layout": "intro"},
+        {"title": "Rain", "bullets": ["Monsoon rain falls in summer"]},
+        {"title": "Wet season", "bullets": ["Summer brings the monsoon rains"]},
+        {"title": "Thanks", "layout": "thankyou"},
+    ]}
+    found = detect_duplicate_content(deck, model_name="BAAI/bge-m3", embedder=fake_embedder)
+    assert [issue["index"] for issue in found] == [2]
+    assert detect_duplicate_content(deck, model_name="minilm", embedder=fake_embedder) == []

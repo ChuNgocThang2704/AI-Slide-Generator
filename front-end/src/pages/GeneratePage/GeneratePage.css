@@ -12,7 +12,6 @@
 .gen2-header { width:min(calc(100% - 48px), 1480px); margin:0 auto 30px; text-align:center; }
 .gen2-title { font-family:'Be Vietnam Pro',sans-serif; font-size:2rem; font-weight:800; display:flex; align-items:center; justify-content:center; gap:12px; }
 .gen2-title-icon { color:#a89fff; }
-.gen2-desc  { color:rgba(255,255,255,0.5); margin-top:10px; font-size:0.95rem; }
 
 .gen2-workspace {
   width: min(calc(100% - 48px), 1480px);
@@ -131,6 +130,13 @@
 .gen2-count-btn.active { border-color:#6c63ff; background:rgba(108,99,255,0.15); color:white; }
 .gen2-count-btn:disabled { opacity:.4; cursor:not-allowed; }
 
+.gen2-mode-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.gen2-mode-btn { gap:4px; padding:12px 8px; text-align:center; }
+.gen2-mode-btn svg { color:#a89fff; }
+.gen2-mode-btn b { font-size:0.95rem; }
+.gen2-mode-btn span { font-size:0.72rem; line-height:1.3; }
+@media (max-width: 480px) { .gen2-mode-btn span { display:none; } }
+
 .gen2-lang-group { display:flex; flex-direction:column; gap:8px; }
 .gen2-lang-btn {
   padding:9px 14px; border-radius:10px;
@@ -164,112 +170,128 @@
 .analyzing-steps { display:flex; flex-direction:column; gap:8px; }
 .analyzing-step { display:flex; align-items:center; gap:8px; font-size:0.82rem; color:rgba(255,255,255,0.5); }
 
-/* ── Outline phase ── */
-.gen2-outline-layout {
-  display:grid;
-  grid-template-columns:260px 1fr;
-  gap:24px;
-  max-width:1100px;
-  margin:0 auto;
-  padding:0 24px;
-  align-items:start;
-}
-
-.gen2-outline-sidebar {
-  position:sticky; top:80px;
-  display:flex; flex-direction:column; gap:14px;
-}
-
-.gen2-sidebar-card {
-  background:rgba(255,255,255,0.04);
-  border:1px solid rgba(255,255,255,0.08);
-  border-radius:16px; padding:20px;
-  display:flex; flex-direction:column; gap:10px;
-}
-.gen2-sidebar-title { font-size:0.85rem; font-weight:700; color:rgba(255,255,255,0.7); margin-bottom:4px; }
-.gen2-sidebar-row { display:flex; justify-content:space-between; font-size:0.82rem; }
-.gen2-sidebar-row span { color:rgba(255,255,255,0.4); }
-.gen2-sidebar-row strong { color:white; }
-.gen2-sidebar-note { font-size:0.75rem; color:rgba(255,255,255,0.3); line-height:1.5; margin-top:4px; border-top:1px solid rgba(255,255,255,0.06); padding-top:10px; }
-
-.gen2-gen-btn { width:100%; justify-content:center; }
-.gen2-gen-progress { display:flex; flex-direction:column; gap:8px; text-align:center; }
-.gen2-gen-progress p { font-size:0.8rem; color:rgba(255,255,255,0.4); }
-
-.gen2-outline-main { display:flex; flex-direction:column; gap:16px; }
-.gen2-outline-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
-.gen2-outline-title { font-family:'Be Vietnam Pro',sans-serif; font-size:1.35rem; font-weight:700; }
-
-.gen2-outline-list { display:flex; flex-direction:column; gap:10px; }
-
-/* Outline items */
+/* ── Outline review: the user checks and edits the outline before any slide is written ── */
 .outline-item {
-  display:flex; align-items:flex-start;
-  justify-content:space-between; gap:14px;
-  background:rgba(255,255,255,0.04);
-  border:1px solid rgba(255,255,255,0.07);
-  border-radius:14px; padding:14px 16px;
-  transition:all 0.2s;
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 10px;
+  background: var(--app-surface-raised);
 }
-.outline-item:hover { border-color:rgba(108,99,255,0.25); background:rgba(108,99,255,0.04); }
-.outline-item.editing { border-color:#6c63ff; background:rgba(108,99,255,0.07); }
-
-.outline-item-left { display:flex; gap:12px; align-items:flex-start; flex:1; min-width:0; }
-
-.outline-idx { display:flex; flex-direction:column; align-items:center; gap:3px; flex-shrink:0; }
-.outline-type-icon { font-size:1.2rem; line-height:1; }
-.outline-num { font-size:0.7rem; font-weight:700; color:rgba(255,255,255,0.3); font-family:'Be Vietnam Pro',sans-serif; }
-
-.outline-item-content { flex:1; min-width:0; }
-.outline-item-title { font-size:0.9rem; font-weight:700; color:white; margin-bottom:4px; }
-.outline-item-desc  { font-size:0.8rem; color:rgba(255,255,255,0.45); line-height:1.55; }
-
-.outline-edit-form { display:flex; flex-direction:column; gap:8px; }
-.outline-edit-input { font-weight:700; }
-.outline-edit-textarea { font-size:0.82rem; min-height:56px; resize:none; }
-
-.outline-item-actions {
-  display:flex; align-items:center;
-  gap:6px; flex-shrink:0;
+.outline-item.fixed { opacity: .92; }
+.outline-num {
+  flex: 0 0 26px; height: 26px; margin-top: 4px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: .72rem; font-weight: 700; color: #6c63ff; background: rgba(108, 99, 255, .12);
 }
-
-.outline-type-badge {
-  font-size:0.7rem; font-weight:600;
-  padding:2px 8px; border-radius:999px;
-  background:rgba(108,99,255,0.15);
-  border:1px solid rgba(108,99,255,0.25);
-  color:#a89fff; white-space:nowrap;
+.outline-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.outline-title-row { display: flex; align-items: center; gap: 8px; }
+.outline-title-input, .outline-purpose-input {
+  width: 100%; min-width: 0; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--app-text); font-family: inherit;
 }
-
+.outline-title-input { padding: 5px 7px; font-size: .88rem; font-weight: 650; }
+.outline-purpose-input { padding: 5px 7px; font-size: .78rem; line-height: 1.45; color: var(--app-text-secondary); resize: vertical; min-height: 34px; }
+.outline-title-input:hover, .outline-purpose-input:hover { border-color: var(--app-border); }
+.outline-title-input:focus, .outline-purpose-input:focus { outline: none; border-color: #6c63ff; background: var(--app-surface); }
+.outline-role {
+  flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  font-size: .68rem; font-weight: 650; color: #6c63ff;
+  background: rgba(108, 99, 255, .1); border: 1px solid rgba(108, 99, 255, .25);
+}
+.outline-actions { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; }
 .outline-action-btn {
-  width:28px; height:28px; border-radius:8px;
-  display:flex; align-items:center; justify-content:center;
-  border:none; cursor:pointer; transition:all 0.15s; background:none;
+  width: 26px; height: 24px; border: 0; border-radius: 6px; background: transparent;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--app-text-muted); cursor: pointer;
 }
-.outline-action-btn.edit { color:rgba(255,255,255,0.4); }
-.outline-action-btn.edit:hover { background:rgba(108,99,255,0.15); color:#a89fff; }
-.outline-action-btn.save { color:#2ecc71; background:rgba(46,204,113,0.1); }
-.outline-action-btn.save:hover { background:rgba(46,204,113,0.2); }
-.outline-action-btn.del  { color:rgba(255,255,255,0.25); }
-.outline-action-btn.del:hover  { background:rgba(239,68,68,0.12); color:#f87171; }
-
+.outline-action-btn:hover:not(:disabled) { background: rgba(108, 99, 255, .12); color: #6c63ff; }
+.outline-action-btn.del:hover:not(:disabled) { background: rgba(239, 68, 68, .12); color: #ef4444; }
+.outline-action-btn:disabled { opacity: .3; cursor: default; }
+/* Drag to reorder: a grip on each movable row, the row fades while dragged, a line shows where it lands. */
+.outline-item { position: relative; }
+.outline-grip {
+  flex: none; align-self: center; display: grid; place-items: center; width: 20px; height: 32px;
+  border-radius: 6px; color: var(--app-text-muted); cursor: grab; touch-action: none;
+}
+.outline-grip:hover { background: rgba(108, 99, 255, .12); color: #6c63ff; }
+.outline-grip:active { cursor: grabbing; }
+.outline-grip.is-fixed { cursor: default; }
+.outline-item.is-dragging { opacity: .45; }
+.outline-item.drop-above::before, .outline-item.drop-below::after {
+  content: ''; position: absolute; left: 8px; right: 8px; height: 3px; border-radius: 2px; background: #6c63ff;
+  box-shadow: 0 0 0 3px rgba(108, 99, 255, .18); pointer-events: none;
+}
+.outline-item.drop-above::before { top: -7px; }
+.outline-item.drop-below::after { bottom: -7px; }
 .gen2-add-slide {
-  display:flex; align-items:center; justify-content:center; gap:8px;
-  padding:12px; border-radius:12px;
-  border:1.5px dashed rgba(255,255,255,0.15);
-  background:none; color:rgba(255,255,255,0.4);
-  cursor:pointer; font-size:0.85rem; font-weight:600;
-  font-family:'Inter',sans-serif;
-  transition:all 0.2s;
+  display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px;
+  border: 1.5px dashed var(--app-border); border-radius: 10px; background: none;
+  color: var(--app-text-muted); font-size: .82rem; font-weight: 600; cursor: pointer;
 }
-.gen2-add-slide:hover { border-color:rgba(108,99,255,0.4); color:#a89fff; background:rgba(108,99,255,0.06); }
+.gen2-add-slide:hover:not(:disabled) { border-color: #6c63ff; color: #6c63ff; }
+.gen2-add-slide:disabled { opacity: .45; cursor: default; }
+/* ── Outline review page: the slide list on the left, the AI request box and the approve button on the right ── */
+.olr-page { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 8px 4px 32px; }
+.olr-head { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
+.olr-back {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--app-border); background: var(--app-surface); color: var(--app-text-secondary);
+  font: inherit; font-size: .84rem; font-weight: 600; cursor: pointer;
+}
+.olr-back:hover:not(:disabled) { color: #6c63ff; border-color: #6c63ff; }
+.olr-title { flex: 1; min-width: 0; }
+.olr-title h1 {
+  margin: 0; display: flex; align-items: center; gap: 8px;
+  font-family: 'Be Vietnam Pro', sans-serif; font-size: 1.35rem; color: var(--app-text);
+}
+.olr-title p { margin: 4px 0 0; font-size: .86rem; color: var(--app-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.olr-count {
+  padding: 4px 12px; border-radius: 999px; font-size: .8rem; font-weight: 700;
+  color: #6c63ff; background: rgba(108, 99, 255, .1); border: 1px solid rgba(108, 99, 255, .25);
+}
+.olr-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.olr-list { display: flex; flex-direction: column; gap: 8px; transition: opacity .2s; }
+.olr-list.is-busy { opacity: .5; pointer-events: none; }
+.olr-hint { margin: 0 0 4px; font-size: .8rem; color: var(--app-text-muted); }
+.olr-side { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; }
+.olr-card {
+  padding: 16px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-surface);
+}
+.olr-card h2 {
+  margin: 0 0 10px; display: flex; align-items: center; gap: 8px;
+  font-size: .95rem; font-weight: 700; color: var(--app-text);
+}
+.olr-request {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 8px; resize: vertical;
+  border: 1px solid var(--app-border); background: var(--app-surface-raised); color: var(--app-text);
+  font: inherit; font-size: .85rem; line-height: 1.5;
+}
+.olr-request:focus { outline: none; border-color: #6c63ff; }
+.olr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.olr-chips button {
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--app-border); background: none;
+  color: var(--app-text-secondary); font: inherit; font-size: .74rem; cursor: pointer;
+}
+.olr-chips button:hover:not(:disabled) { border-color: #6c63ff; color: #6c63ff; }
+.olr-revise, .olr-approve { width: 100%; justify-content: center; gap: 8px; }
+.olr-last { margin: 10px 0 0; font-size: .76rem; color: var(--app-text-muted); line-height: 1.45; }
+.olr-left { margin: 6px 0 0; font-size: .76rem; color: var(--app-text-muted); }
+.olr-source p {
+  margin: 0; font-size: .82rem; line-height: 1.5; color: var(--app-text-secondary);
+  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
+}
+.olr-file { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: .76rem; color: var(--app-text-muted); }
+@media (max-width: 900px) {
+  .olr-body { grid-template-columns: 1fr; }
+  .olr-side { position: static; }
+  .olr-head { flex-wrap: wrap; gap: 10px; }
+  .olr-title { order: 3; flex-basis: 100%; }
+  .olr-count { margin-left: auto; }
+}
 
 .spin { animation:spin 0.85s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width:840px) {
-  .gen2-outline-layout { grid-template-columns:1fr; }
-  .gen2-outline-sidebar { position:static; }
   .gen2-count-grid { grid-template-columns: repeat(3,1fr); }
 }
 
@@ -462,12 +484,6 @@
   font-size: 1.15rem;
 }
 
-.gen2-library-header p {
-  margin: 5px 0 0;
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 0.8rem;
-}
-
 .gen2-library-close {
   width: 32px;
   height: 32px;
@@ -602,7 +618,8 @@
 }
 
 .gen2-progress-modal {
-  background: rgba(255, 255, 255, 0.05);
+  /* Solid: the overlay's blur is not drawn everywhere, and the page must not show through the dialog. */
+  background: #16152a;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 24px;
   width: 480px;
@@ -645,11 +662,17 @@
 }
 
 .gen2-progress-circle {
+  --ring-track: rgba(108, 99, 255, 0.18);
+  --ring-fill: #7c73ff;
+  --ring-core: #16152a;
   width: 120px;
   height: 120px;
   border-radius: 50%;
-  background: radial-gradient(rgba(108, 99, 255, 0.05), rgba(108, 99, 255, 0.15));
-  border: 3px solid rgba(108, 99, 255, 0.2);
+  /* A ring filled up to the percent: a conic sweep behind a disc cut out of its middle. */
+  background:
+    radial-gradient(closest-side, var(--ring-core) 84%, transparent 85%),
+    conic-gradient(var(--ring-fill) calc(var(--pct, 0) * 1%), var(--ring-track) 0);
+  border: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -712,7 +735,26 @@
   justify-content: center;
   gap: 10px;
   flex-wrap: wrap;
+  /* Stays in view at the bottom of the dialog while a long preview scrolls under it. */
+  position: sticky;
+  bottom: -40px;
+  width: calc(100% + 64px);
+  margin: 0 -32px -40px;
+  padding: 16px 32px 24px;
+  background: #16152a;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
+
+.gen2-progress-track {
+  display: inline-flex !important; align-items: center; gap: 8px;
+  border: 1px solid rgba(124, 115, 255, 0.45) !important;
+  background: rgba(124, 115, 255, 0.14) !important;
+  color: #c9c4ff !important;
+  font-weight: 600 !important;
+  padding: 10px 20px !important;
+  border-radius: 12px !important;
+}
+.gen2-progress-track:hover { background: rgba(124, 115, 255, 0.24) !important; }
 
 .gen2-progress-cancel {
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
@@ -823,4 +865,46 @@
   .gen2-form-card { gap: 20px; padding: 20px 16px; }
   .gen2-context-panel { padding: 18px 14px; }
   .gen2-tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Steps and preview of the deck being generated (components/generation/GenerationProgress). */
+.gen2-progress-modal:has(.gen-preview) {
+  width: 760px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.gen2-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  margin: -12px 0 24px;
+}
+
+/* Light theme: the dialog is white, so its text, ring and track need dark-on-light colours. */
+html[data-theme='light'] .gen2-progress-overlay { background: rgba(30, 34, 52, 0.35); }
+html[data-theme='light'] .gen2-progress-modal { box-shadow: 0 24px 60px rgba(30, 34, 52, 0.18); }
+html[data-theme='light'] .gen2-progress-modal h3 { color: #1f2340; }
+html[data-theme='light'] .gen2-progress-sparkle { color: #5b50e6; filter: none; }
+html[data-theme='light'] .gen2-progress-circle {
+  --ring-track: #e7e5fb; --ring-fill: #5b50e6; --ring-core: #ffffff;
+  box-shadow: 0 8px 24px rgba(91, 80, 230, 0.14);
+}
+html[data-theme='light'] .gen2-progress-circle::before { border-color: rgba(91, 80, 230, 0.25); }
+html[data-theme='light'] .gen2-progress-percent {
+  color: #4338ca; background: none; -webkit-text-fill-color: currentColor;
+}
+html[data-theme='light'] .gen2-progress-bar-bg { background: #eceef4; border-color: #e2e5ee; }
+html[data-theme='light'] .gen2-progress-status { color: #4b5368; }
+html[data-theme='light'] .gen2-progress-cancel {
+  border-color: #d9dde7 !important; background: #fff !important; color: #4b5368 !important;
+}
+html[data-theme='light'] .gen2-progress-actions { background: #fff; border-top-color: #eceef4; }
+html[data-theme='light'] .gen2-progress-track {
+  border-color: rgba(91, 80, 230, 0.35) !important; background: rgba(91, 80, 230, 0.08) !important; color: #4338ca !important;
+}
+html[data-theme='light'] .gen2-progress-track:hover { background: rgba(91, 80, 230, 0.14) !important; }
+html[data-theme='light'] .gen2-progress-cancel:hover {
+  background: #fef2f2 !important; border-color: #fecaca !important; color: #dc2626 !important;
 }

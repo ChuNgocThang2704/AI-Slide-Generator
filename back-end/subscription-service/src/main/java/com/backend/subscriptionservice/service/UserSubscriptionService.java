@@ -54,6 +54,9 @@ public class UserSubscriptionService {
 
     @Transactional
     public UserSubscriptionResponse getOrCreateActiveSubscription(UUID userId) {
+        // Serialize first-time creation per user: without this, two simultaneous first requests both find
+        // nothing and each insert a FREE subscription.
+        subscriptionRepository.lockUser(userId.toString());
         return subscriptionRepository.findActiveOrCanceledNotExpired(userId, LocalDateTime.now())
                 .map(this::mapToSubscriptionResponse)
                 .orElseGet(() -> {
@@ -348,6 +351,9 @@ public class UserSubscriptionService {
         saveHistoryLog(userId, Constants.SUBSCRIPTION_ACTION.EXTEND, null, "User reactivated subscription");
     }
 
+    // Transactional so the per-user lock taken in getOrCreateActiveSubscription (a self-call, which
+    // bypasses the proxy) lives until the new subscription is committed.
+    @Transactional
     public List<QuotaResponse> getQuotas(UUID userId) {
         UserSubscriptionResponse activeSub = getOrCreateActiveSubscription(userId);
         SubscriptionPackage pack = packageRepository.findById(activeSub.getPackageId())
@@ -442,6 +448,7 @@ public class UserSubscriptionService {
                 .build();
     }
 
+    @Transactional
     public InternalUserStatusResponse getUserStatus(UUID userId) {
         UserSubscriptionResponse activeSub = getOrCreateActiveSubscription(userId);
         return InternalUserStatusResponse.builder()

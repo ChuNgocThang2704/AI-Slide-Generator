@@ -12,7 +12,6 @@
 }
 
 .dash-title { font-family:'Be Vietnam Pro',sans-serif; font-size: 2rem; font-weight: 800; overflow-wrap: anywhere; }
-.dash-subtitle { color: rgba(255,255,255,0.5); margin-top: 6px; }
 
 /* Stats */
 .dash-stats {
@@ -348,7 +347,12 @@
   color: rgba(255,255,255,0.5);
 }
 
-.pres-progress { display:flex; align-items:center; gap:8px; margin-top:9px; color:#8faeff; font-size:11px; font-weight:700; }
+.pres-progress { display:flex; flex-direction:column; gap:5px; margin-top:9px; }
+.pres-progress-row { display:flex; align-items:center; gap:8px; color:#8faeff; font-size:11px; font-weight:700; }
+.pres-progress-stage { overflow:hidden; color:#8b93a7; font-size:11px; font-weight:500; white-space:nowrap; text-overflow:ellipsis; }
+.pres-thumb-live { display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:currentColor; animation:pres-live 1.2s ease-in-out infinite; }
+@keyframes pres-live { 50% { opacity:.3; } }
+@media (prefers-reduced-motion: reduce) { .pres-thumb-live { animation:none; } }
 .pres-progress-track { flex:1; height:4px; overflow:hidden; border-radius:2px; background:rgba(59,130,246,.16); }
 .pres-progress-track span { display:block; height:100%; border-radius:inherit; background:#4b82ff; transition:width .35s ease; }
 

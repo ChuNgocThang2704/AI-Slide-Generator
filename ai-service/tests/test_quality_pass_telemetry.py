@@ -1,6 +1,8 @@
+"""Kiểm tra đo các lượt soát ghi được trường bị đổi mà không ghi nội dung, và lý do bỏ qua lượt."""
+
 import asyncio
 
-from services.quality_pass_telemetry import quality_pass_summary, run_measured_deck_pass
+from services.quality.pass_telemetry import run_measured_deck_pass
 
 
 class Owner:
@@ -24,22 +26,6 @@ def test_measured_pass_records_changed_slide_fields_without_content():
     assert event["changed_fields"] == ["bullets"]
     assert event["llm_calls"] == 1
     assert "Old" not in str(event) and "New" not in str(event)
-
-
-def test_summary_counts_no_effect_passes():
-    owner = Owner()
-    owner._llm_call_ledger = []
-    deck = {"slides": [{"title": "A", "bullets": ["Stable"]}]}
-
-    async def unchanged(current):
-        return current
-
-    asyncio.run(run_measured_deck_pass(owner, "noop", deck, unchanged))
-    summary = quality_pass_summary(owner)
-
-    assert summary["passes"] == 1
-    assert summary["no_effect_passes"] == 1
-    assert summary["changed_slide_events"] == 0
 
 
 def test_safe_skip_does_not_execute_operation_and_records_reason():

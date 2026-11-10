@@ -1,12 +1,14 @@
+"""Kiểm tra chọn ảnh: bỏ ảnh trùng trong bài, mức nhạy cảm theo ngữ nghĩa, phong cách theo bối cảnh và vùng miền."""
+
 from services.images.pipeline import (
     _allows_generated_factual_fallback,
     _remove_duplicate_deck_images,
     _requires_factual_visual_source,
 )
 from PIL import Image
-from services.images.semantics import _classify_risk
+from services.images.semantics import _classify_risk, _extract_semantic, _normalize_llm_semantic, _slide_type
 from services.images.prompts import _simplify_prompt_for_retry
-from services.slide_quality import _heuristic_visual, _is_dense_for_image
+from services.visuals.visual_plan import _heuristic_visual, _is_dense_for_image
 
 
 def _slide(title: str, *bullets: str) -> dict:
@@ -37,33 +39,36 @@ def test_duplicate_deck_images_are_removed(tmp_path):
     assert not duplicate.exists()
 
 
-def test_operational_medical_content_is_not_forced_to_scientific_diagram():
-    slide = _slide(
-        "Hồ sơ bệnh án điện tử",
-        "Bệnh viện số hóa quy trình chẩn đoán và thanh toán.",
+def test_risk_comes_from_the_semantics_not_the_words_on_the_slide():
+    # "Giải phẫu" on a hospital-records slide or "thanh toán" on a payment slide used to trip keyword lists.
+    assert _classify_risk({"sensitivity": "none", "content_type": "process"}) is None
+    assert _classify_risk({"sensitivity": "medical_diagram", "content_type": "normal"}) == "medical_diagram"
+    assert _classify_risk({"sensitivity": "person_protected", "content_type": "historical"}) == "person_protected"
+
+
+def test_a_historical_slide_without_a_named_sensitivity_keeps_the_historical_style():
+    assert _classify_risk({"sensitivity": "none", "content_type": "historical"}) == "historical"
+    assert _classify_risk({"sensitivity": "made_up", "content_type": "normal"}) is None
+
+
+def test_semantics_carry_region_setting_and_mood():
+    semantic = _normalize_llm_semantic(
+        {
+            "confidence": 0.9,
+            "content_type": "historical",
+            "sensitivity": "Historical",
+            "region": "Vietnam",
+            "period_setting": "1950s northern Vietnam village, peasant clothing",
+            "mood": "solemn",
+        },
+        _extract_semantic({"title": "Kháng chiến chống Pháp"}),
     )
-    assert _classify_risk(slide, {}, "process") is None
-
-
-def test_generic_infrastructure_investment_is_not_finance_sensitive():
-    slide = _slide(
-        "Đầu tư hạ tầng y tế",
-        "Các địa phương ưu tiên mạng và thiết bị bệnh viện.",
-    )
-    assert _classify_risk(slide, {}, "normal") is None
-
-
-def test_electronic_payment_is_not_religious():
-    slide = _slide(
-        "Thanh toán điện tử",
-        "Người dùng thanh toán dịch vụ trực tuyến.",
-    )
-    assert _classify_risk(slide, {}, "normal") is None
-
-
-def test_anatomy_still_requires_scientific_visual_handling():
-    slide = _slide("Giải phẫu tim", "Mô tả cấu trúc mạch máu và các buồng tim.")
-    assert _classify_risk(slide, {}, "normal") == "medical_diagram"
+    assert semantic["sensitivity"] == "historical"
+    assert semantic["region"] == "Vietnam"
+    assert "village" in semantic["period_setting"]
+    assert semantic["mood"] == "solemn"
+    assert _slide_type(semantic) == "default"
+    assert _slide_type({"content_type": "outro"}) == "conclusion"
 
 
 def test_generic_scene_prefers_generation():

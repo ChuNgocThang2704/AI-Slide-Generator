@@ -1,6 +1,8 @@
+"""Kiểm tra kế hoạch nội dung cho tài liệu dài: chia số slide theo độ quan trọng, giữ tham chiếu nguồn."""
+
 import pytest
 
-from services.content_plan import ContentPlan, ContentSection, allocate_slide_budget, content_plan_from_sections
+from services.source.content_plan import ContentPlan, ContentSection, allocate_slide_budget, content_plan_from_sections
 from services.content.chunking import _planning_score
 
 

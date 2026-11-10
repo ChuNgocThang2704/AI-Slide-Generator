@@ -115,7 +115,6 @@ export default function TemplatesPage() {
             <span className="templates-heading-icon"><PanelsTopLeft size={20} /></span>
             <div>
               <h1>{tr('Thư viện template')}</h1>
-              <p>{tr('Chọn mẫu có sẵn hoặc quản lý template PowerPoint của bạn.')}</p>
             </div>
           </div>
           <label className={`btn btn-primary templates-upload${uploading ? ' is-disabled' : ''}`}>

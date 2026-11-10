@@ -1,0 +1,34 @@
+@startuml seq-thong-ke-admin
+title UC07 – Thống kê người dùng & hoạt động (quản trị viên)
+autonumber
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 170
+skinparam ParticipantPadding 4
+
+actor "Quản trị viên" as A
+participant "Trang quản trị\n(AdminRevenuePage /\nAdminActivityPage)" as FE
+participant "API Gateway" as GW
+participant "statistic-service" as ST
+participant "document-service" as DS
+participant "user-service" as US
+participant "subscription-service" as SS
+
+A -> FE : Chọn khoảng thời gian
+FE -> GW : GET /api/statistic/dashboard/users?startDate&endDate
+GW -> ST : chuyển tiếp
+ST -> ST : SecurityConfig: yêu cầu ROLE_ADMIN
+alt Không phải admin
+  ST --> FE : 403
+else Admin
+  ST -> ST : tính kỳ hiện tại và kỳ trước cùng độ dài
+  ST -> DS : GET /internal/projects/dashboard-stats
+  DS --> ST : số bài 2 kỳ, số người tạo bài,\ntheo tháng, theo ngày, top người dùng
+  ST -> US : POST /internal/users/dashboard-stats (id top users)
+  US --> ST : số đăng ký mới, email chưa xác thực,\nemail của top users
+  ST -> SS : POST /internal/subscriptions/dashboard-stats
+  SS --> ST : gói sắp hết hạn, gói của top users
+  ST -> ST : tính tăng trưởng (%), slide TB/người,\nxếp hạng tăng/giảm, cảnh báo
+  ST --> FE : summary, top_active_users, user_warnings,\nyearly_slides_chart, daily_slides_chart
+  FE --> A : Thẻ KPI, biểu đồ, bảng xếp hạng
+end
+@enduml

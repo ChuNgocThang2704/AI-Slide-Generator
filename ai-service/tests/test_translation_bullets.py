@@ -1,8 +1,10 @@
+"""Kiểm tra dịch bài: mỗi ý được dịch đúng chỗ, sai số lượng thì giữ nguyên slide."""
+
 import asyncio
 import json
 import unittest
 
-from services.visual_translate import restore_dropped_bullets, translate_deck_text
+from services.visuals.translate import restore_dropped_bullets, translate_deck_text
 
 
 class _Extractor:

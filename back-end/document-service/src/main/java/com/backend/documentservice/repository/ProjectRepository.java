@@ -36,6 +36,7 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
     long countDistinctOwnersBetween(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
     long countByOwnerIdAndCreatedAtBefore(UUID ownerId, Instant date);
+    long countByOwnerIdAndStatusAndCreatedAtAfter(UUID ownerId, Integer status, Instant createdAfter);
     @Query("SELECT COUNT(p) FROM Project p WHERE p.ownerId = :ownerId AND p.createdAt >= :startDate AND p.createdAt < :endDate")
     long countByOwnerIdAndCreatedAtBetween(@Param("ownerId") UUID ownerId, @Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
@@ -47,4 +48,16 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
 
     @Query(value = "SELECT CAST(created_at AS DATE) as d, COUNT(id) FROM projects WHERE is_active = true AND created_at >= :startDate AND created_at < :endDate GROUP BY d ORDER BY d ASC", nativeQuery = true)
     List<Object[]> countProjectsByDay(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
+
+    long countByOwnerId(UUID ownerId);
+
+    @Query("SELECT p.status, COUNT(p) FROM Project p WHERE p.ownerId = :ownerId GROUP BY p.status")
+    List<Object[]> countByStatusForOwner(@Param("ownerId") UUID ownerId);
+
+    @Query("SELECT p.presentationMode, COUNT(p) FROM Project p WHERE p.ownerId = :ownerId GROUP BY p.presentationMode")
+    List<Object[]> countByModeForOwner(@Param("ownerId") UUID ownerId);
+
+    @Query(value = "SELECT CAST(created_at AS DATE) as d, COUNT(id) FROM projects WHERE is_active = true AND owner_id = :ownerId AND created_at >= :startDate AND created_at < :endDate GROUP BY d ORDER BY d ASC", nativeQuery = true)
+    // owner_id is varchar(36): a native query would bind a UUID as raw bytes, so the id goes in as text.
+    List<Object[]> countProjectsByDayForOwner(@Param("ownerId") String ownerId, @Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 }

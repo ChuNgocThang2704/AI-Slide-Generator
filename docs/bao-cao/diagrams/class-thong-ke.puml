@@ -1,0 +1,52 @@
+@startuml class-thong-ke
+!pragma layout smetana
+title Biểu đồ lớp – Xem thống kê (statistic-service)
+skinparam classAttributeIconSize 0
+hide empty members
+
+class StatisticController {
+  + getRevenueDashboard(startDate, endDate)
+  + getUsersDashboard(startDate, endDate)
+  + export(report, startDate, endDate) : xlsx
+  + getMyDashboard(startDate, endDate)
+}
+class StatisticExportService {
+  + export(report, startDate, endDate) : byte[]
+  - writeRevenue(workbook, data)
+  - writeUsers(workbook, data)
+  - growthText(growth, current) : String
+}
+class StatisticService {
+  + getRevenueDashboard(start, end) : Map
+  + getUsersDashboard(start, end) : Map
+  + getMyDashboard(userId, start, end) : Map
+  - buildGrowthMap(prev, curr) : Map
+  - growthPercent(prev, curr) : Double
+  - buildDailySlidesChart(rows, from, to) : List
+  - buildTopUsersList(...) : List
+  - filterAndSortTopUsers(users, type, limit) : List
+  - toInstantString(date, default, endExclusive) : String
+}
+interface DocumentClient <<Feign>> {
+  + getProjectDashboardStats(start, end, year, limit)
+  + getUserProjectStats(userId, start, end)
+}
+interface UserClient <<Feign>> {
+  + getUserDashboardStats(start, end, userIds)
+}
+interface SubscriptionClient <<Feign>> {
+  + getSubscriptionDashboardStats(start, end, userIds)
+}
+class SecurityConfig {
+  /dashboard/me : authenticated
+  /dashboard/** : ROLE_ADMIN
+}
+
+StatisticController --> StatisticService
+StatisticController --> StatisticExportService
+StatisticExportService --> StatisticService
+StatisticService --> DocumentClient
+StatisticService --> UserClient
+StatisticService --> SubscriptionClient
+SecurityConfig ..> StatisticController : bảo vệ
+@enduml

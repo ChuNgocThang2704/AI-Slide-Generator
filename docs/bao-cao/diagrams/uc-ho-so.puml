@@ -1,0 +1,21 @@
+@startuml uc-ho-so
+left to right direction
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #F4F3FF
+  BorderColor #6C63FF
+}
+actor "Người dùng" as User
+rectangle "Chức năng hồ sơ người dùng" {
+  usecase "Xem hồ sơ" as UC09
+  usecase "Cập nhật thông tin" as UC10
+  usecase "Cập nhật ảnh đại diện" as UC11
+  usecase "Đổi mật khẩu" as UC12
+  usecase "Xem thống kê sử dụng" as UC13
+}
+User --> UC09
+User --> UC10
+User --> UC11
+User --> UC12
+User --> UC13
+@enduml

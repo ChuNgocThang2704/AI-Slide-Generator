@@ -1,8 +1,10 @@
+"""Kiểm tra lượt soát mạch lạc cả bài: số vòng sửa có giới hạn, sửa nội dung sai vai trò, đáp án bị hẹn "sau"."""
+
 import copy
 import json
 import unittest
 
-from services.deck_coherence import improve_deck_coherence, improve_locked_outline_deck
+from services.quality.deck_coherence import improve_deck_coherence, improve_locked_outline_deck
 
 
 class FakeExtractor:
@@ -19,6 +21,9 @@ class FakeExtractor:
         self.messages.append(messages)
         if self.error:
             raise self.error
+        if messages[0]["content"].startswith("You check one slide from"):
+            self.calls -= 1  # the per-slide deferral check is answered here, outside the scripted sequence
+            return json.dumps({"works_a_case": False, "leaves_result_out": False})
         return json.dumps(self.responses.pop(0), ensure_ascii=False)
 
 
@@ -64,13 +69,13 @@ class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
             {"slides": [{"index": 1, "title": "Evidence", "bullets": ["First repair."], "notes": "Explain."}]},
             {"score": 7.0, "issues": [{"index": 1, "type": "incomplete_coverage", "severity": "medium", "instruction": "Complete the evidence chain."}]},
             {"slides": [{"index": 1, "title": "Evidence", "bullets": ["Complete evidence chain."], "notes": "Explain the result."}]},
-            {"score": 9.0, "issues": []},
         ])
 
         result = await improve_locked_outline_deck(extractor, deck)
 
         self.assertEqual(result["slides"][1]["bullets"], ["Complete evidence chain."])
-        self.assertEqual(extractor.calls, 5)
+        # judge, repair, re-judge, second repair; no report-only judge after the second repair
+        self.assertEqual(extractor.calls, 4)
 
     async def test_locked_rubric_repairs_role_content_instead_of_trusting_label(self):
         deck = {
@@ -105,6 +110,7 @@ class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
                     "instruction": "Replace the statement with two answerable knowledge-check questions.",
                 }],
             },
+            {"tasks": []},
             {"slides": [{
                 "index": 2,
                 "title": "Check your understanding",
@@ -116,6 +122,7 @@ class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
                 "pedagogical_role": "knowledge_check",
             }]},
             {"score": 9.0, "issues": []},
+            {"tasks": [{"task": "What problem does a reusable function solve?", "answered_in_notes": True}]},
         ])
 
         result = await improve_locked_outline_deck(extractor, deck)
@@ -124,7 +131,8 @@ class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(item.endswith("?") for item in result["slides"][2]["bullets"]))
         self.assertEqual(result["slides"][2]["layout"], "text_only")
         self.assertEqual(len(result["slides"]), 4)
-        self.assertEqual(extractor.calls, 3)
+        # judge, answer check, repair, re-judge, answer check of the repaired slide
+        self.assertEqual(extractor.calls, 5)
         self.assertIn("Judge the actual title and bullets", extractor.messages[0][0]["content"])
         evaluator_payload = json.loads(extractor.messages[0][1]["content"])
         self.assertEqual(evaluator_payload["locked_outline"][0]["index"], 0)
@@ -132,6 +140,38 @@ class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
             evaluator_payload["locked_requirement_spec"][0]["assigned_slide_indices"],
             [2],
         )
+
+    async def test_deferred_answers_are_repaired_even_when_the_deck_scores_high(self):
+        deck = {
+            "title": "Ohm",
+            "presentation_mode": "lecture",
+            "slides": [
+                {"title": "Ohm", "layout": "intro", "bullets": ["Lesson."], "pedagogical_role": "concept"},
+                {"title": "Law", "layout": "text_only", "bullets": ["I = U / R"], "pedagogical_role": "concept"},
+                {"title": "Check", "layout": "text_only", "bullets": ["U = 6 V, R = 12 ohm: find I?"],
+                 "notes": "Answers at the end of the lesson.", "pedagogical_role": "knowledge_check"},
+                {"title": "Summary", "layout": "thankyou", "bullets": ["I = U / R."], "pedagogical_role": "summary"},
+            ],
+        }
+        extractor = FakeExtractor([
+            {"score": 9.0, "issues": []},
+            {"tasks": [{"task": "find I", "answered_in_notes": False}]},
+            {"slides": [{"index": 2, "title": "Changed title", "bullets": ["Changed bullet?"],
+                         "notes": "I = 6 / 12 = 0.5 A."}]},
+            {"score": 9.0, "issues": []},
+            {"tasks": [{"task": "find I", "answered_in_notes": True}]},
+        ])
+
+        result = await improve_locked_outline_deck(extractor, deck)
+
+        check = result["slides"][2]
+        self.assertEqual(check["notes"], "I = 6 / 12 = 0.5 A.")
+        # only the notes were opened for repair
+        self.assertEqual(check["title"], "Check")
+        self.assertEqual(check["bullets"], ["U = 6 V, R = 12 ohm: find I?"])
+        self.assertEqual(extractor.calls, 5)
+        answer_check_payload = json.loads(extractor.messages[1][1]["content"])
+        self.assertEqual(answer_check_payload["notes"], "Answers at the end of the lesson.")
 
     async def test_judge_receives_late_source_results(self):
         deck = sample_deck()

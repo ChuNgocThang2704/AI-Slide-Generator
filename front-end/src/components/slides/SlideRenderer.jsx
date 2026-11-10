@@ -6,6 +6,8 @@ import { resolveAssetUrl } from '../../utils/assetUrl';
 import AssetImage from './AssetImage';
 import { inferImageFit } from '../../utils/imageFit';
 import { withGeneratedThemes, isGeneratedTheme, buildGeneratedTheme } from '../../utils/generatedTheme';
+import { isOutlineDecor, ornamentsClearOf, themeOrnaments } from '../../utils/themeOrnaments';
+import { ShapeGlyph } from './ElementGlyphs';
 
 // ─────────────────────────────────────────────
 // Template Themes (colors, fonts, accent styles)
@@ -142,9 +144,27 @@ const THEMES = withGeneratedThemes(BASE_THEMES, (built) => built.theme);
 // ─────────────────────────────────────────────
 // Decorative background shapes per template
 // ─────────────────────────────────────────────
-function GeneratedDecorations({ code }) {
+function GeneratedDecorations({ code, elements }) {
   const built = buildGeneratedTheme(code);
   if (built.theme.decorKind === 'none') return null;
+  if (isOutlineDecor(built.theme.decorKind)) {
+    // Drawn from the very shapes the PPTX export and "adopt" use, so all three look the same.
+    return (
+      <div className="slide-bg-deco" aria-hidden="true">
+        {(elements ? ornamentsClearOf(themeOrnaments(code), elements) : themeOrnaments(code)).map((piece) => (
+          <div
+            key={`${piece.shape}-${piece.x}-${piece.y}-${piece.width}`}
+            style={{
+              position: 'absolute', left: piece.x, top: piece.y, width: piece.width, height: piece.height,
+              transform: piece.rotation ? `rotate(${piece.rotation}deg)` : undefined,
+            }}
+          >
+            <ShapeGlyph element={piece} />
+          </div>
+        ))}
+      </div>
+    );
+  }
   const [ar, ag, ab] = built.accentRgb;
   const [pr, pg, pb] = built.primaryRgb;
   const accent = (alpha) => `rgba(${ar}, ${ag}, ${ab}, ${alpha})`;
@@ -165,8 +185,8 @@ function GeneratedDecorations({ code }) {
     case 'waves':
       shapes = (
         <svg style={{ ...abs, left: 0, bottom: 0, width: '100%', height: 150 }} viewBox="0 0 960 150" preserveAspectRatio="none">
-          <path d="M0 70 C 160 20, 300 130, 480 80 S 800 20, 960 70 L960 150 L0 150 Z" fill={primary(dark ? 0.16 : 0.1)} />
-          <path d="M0 105 C 200 60, 340 140, 520 105 S 820 70, 960 110 L960 150 L0 150 Z" fill={accent(dark ? 0.14 : 0.09)} />
+          <path d="M0 70 C 160 20, 300 130, 480 80 S 800 20, 960 70 L960 150 L0 150 Z" fill={primary(dark ? 0.19 : 0.15)} />
+          <path d="M0 105 C 200 60, 340 140, 520 105 S 820 70, 960 110 L960 150 L0 150 Z" fill={accent(dark ? 0.17 : 0.13)} />
         </svg>
       );
       break;
@@ -190,7 +210,7 @@ function GeneratedDecorations({ code }) {
     case 'stripe':
       shapes = (
         <>
-          <div style={{ ...abs, top: -40, right: 70, width: 90, height: 640, transform: 'rotate(18deg)', background: accent(dark ? 0.1 : 0.08) }} />
+          <div style={{ ...abs, top: -40, right: 70, width: 90, height: 640, transform: 'rotate(18deg)', background: accent(dark ? 0.15 : 0.13) }} />
           <div style={{ ...abs, top: -40, right: 40, width: 4, height: 640, transform: 'rotate(18deg)', background: accent(0.5) }} />
         </>
       );
@@ -198,16 +218,17 @@ function GeneratedDecorations({ code }) {
     default:
       shapes = (
         <>
-          <div style={{ ...abs, bottom: -170, left: -130, width: 420, height: 420, borderRadius: '50%', background: `radial-gradient(circle, ${accent(dark ? 0.22 : 0.16)} 0%, transparent 70%)` }} />
-          <div style={{ ...abs, top: -140, right: -100, width: 340, height: 340, borderRadius: '50%', background: `radial-gradient(circle, ${primary(dark ? 0.24 : 0.14)} 0%, transparent 70%)` }} />
+          <div style={{ ...abs, bottom: -170, left: -130, width: 420, height: 420, borderRadius: '50%', background: `radial-gradient(circle, ${accent(dark ? 0.32 : 0.24)} 0%, transparent 70%)` }} />
+          <div style={{ ...abs, top: -140, right: -100, width: 340, height: 340, borderRadius: '50%', background: `radial-gradient(circle, ${primary(dark ? 0.34 : 0.22)} 0%, transparent 70%)` }} />
         </>
       );
   }
   return <div className="slide-bg-deco" aria-hidden="true">{shapes}</div>;
 }
 
-export function BgDecorations({ theme }) {
-  if (isGeneratedTheme(theme)) return <GeneratedDecorations code={theme} />;
+// `elements`: the slide's boxes, when known, so no line of the decoration runs across them.
+export function BgDecorations({ theme, elements }) {
+  if (isGeneratedTheme(theme)) return <GeneratedDecorations code={theme} elements={elements} />;
   const t = THEMES[theme] || THEMES['clean-white'];
 
   if (t.id === 'royal-purple') {

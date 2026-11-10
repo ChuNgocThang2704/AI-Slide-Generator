@@ -1,8 +1,10 @@
+"""Kiểm tra ý đồ thiết kế chỉ áp lên bài đã khoá cấu trúc và có id slide ổn định."""
+
 import copy
 
 import pytest
 
-from services.design_profile import build_design_plan
+from services.deck.design_plan import build_design_plan
 
 
 def _locked_deck():
