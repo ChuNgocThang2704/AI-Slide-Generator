@@ -7,6 +7,7 @@ hide empty members
 class DocumentController {
   + planOutline(req) : taskId
   + getOutline(taskId) : JsonNode
+  + reviseOutline(taskId, req) : JsonNode
   + createProject(req) : ProjectResponse
   + getProjectProgress(id) : ProjectProgressResponse
   + reviseProjectSlides(id, req) : ProjectResponse
@@ -17,6 +18,7 @@ class DocumentController {
 class ProjectService {
   + planOutline(req, role) : String
   + getOutlineStatus(taskId, userId) : JsonNode
+  + reviseOutline(taskId, userId, req, role) : JsonNode
   + createProject(req, role)
   + generateSlidesAsync(id, role, fastMode)
   + requestSlideRevision(id, userId, req, role)
@@ -30,6 +32,7 @@ class ProjectService {
 }
 class AiService {
   + planOutline(prompt, docUrl, fileName, role, mode) : String
+  + reviseOutline(taskId, outline, instruction, role) : JsonNode
   + generateSlides(prompt, docUrl, fileName, role, fast, mode, outlineTaskId, outline, onTaskId) : JsonNode
   + reviseSlides(...)
   + checkAiTaskStatus(taskId)

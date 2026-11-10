@@ -62,6 +62,29 @@ loop đến khi lập xong dàn ý
   deactivate DC
   G --> C : return
 end
+opt AI sửa dàn ý
+  C -> G : call revise outline
+  G -> DC : call
+  activate DC
+  DC -> DC : reviseOutline()
+  DC -> PS : call
+  activate PS
+  PS -> PS : reviseOutline()
+  PS -> AS : call
+  activate AS
+  AS -> AS : reviseOutline()
+  AS -> AI : call revise outline
+  activate AI
+  AI --> AS : return json
+  deactivate AI
+  AS --> PS : return
+  deactivate AS
+  PS --> DC : return
+  deactivate PS
+  DC --> G : return
+  deactivate DC
+  G --> C : return
+end
 C -> G : call create project
 G -> DC : call
 activate DC

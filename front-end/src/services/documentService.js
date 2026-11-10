@@ -67,6 +67,13 @@ export const projectService = {
     return normalizeApiResponse(response.data);
   },
 
+  // AI sửa dàn ý đang duyệt theo yêu cầu của người dùng. `slides` là dàn ý đang hiển thị (gồm cả chỗ đã sửa tay):
+  // [{source_index, title, purpose}]. Trả về { outline: [...], deckTitle }; lỗi thì dàn ý đang có giữ nguyên.
+  async reviseOutline(taskId, slides, instruction) {
+    const response = await apiClient.post(`/document/outline/${taskId}/revise`, { instruction, outline: slides });
+    return normalizeApiResponse(response.data);
+  },
+
   // Creates a project straight from an already-parsed file (see templateService.importSlides),
   // with no AI generation step — its slides are filled right after via syncSlidePages.
   async createImported(name, templateId) {

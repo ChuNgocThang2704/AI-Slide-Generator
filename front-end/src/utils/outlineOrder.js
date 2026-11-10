@@ -11,3 +11,18 @@ export function moveOutlineSlideTo(slides, from, to) {
   next.splice(gap > from ? gap - 1 : gap, 0, moved);
   return next;
 }
+
+let outlineKeySeed = 0;
+// A key for a row of the outline under review, stable while the user edits and reorders it.
+export const nextOutlineKey = () => `outline-${Date.now()}-${outlineKeySeed++}`;
+
+// The outline the AI returns ([{source_index, title, purpose, role}]) as rows the review page edits.
+export function toOutlineSlides(outline) {
+  return (Array.isArray(outline) ? outline : []).map((slide) => ({
+    key: nextOutlineKey(),
+    source_index: slide?.source_index,
+    title: slide?.title || '',
+    purpose: slide?.purpose || '',
+    role: slide?.role || '',
+  }));
+}

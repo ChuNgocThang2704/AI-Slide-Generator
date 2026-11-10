@@ -21,3 +21,16 @@ test('dropping a slide beside itself changes nothing', () => {
   assert.equal(moveOutlineSlideTo(deck, 2, 2), deck);
   assert.equal(moveOutlineSlideTo(deck, 2, 3), deck);
 });
+
+test('the AI outline becomes editable rows, each with its own key', async () => {
+  const { toOutlineSlides } = await import('../src/utils/outlineOrder.js');
+  const rows = toOutlineSlides([
+    { source_index: 0, title: 'Bìa', purpose: 'Giới thiệu', role: 'concept' },
+    { source_index: 1, title: 'Tổng kết' },
+  ]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((row) => row.source_index), [0, 1]);
+  assert.equal(rows[1].purpose, '');
+  assert.notEqual(rows[0].key, rows[1].key);
+  assert.deepEqual(toOutlineSlides(null), []);
+});

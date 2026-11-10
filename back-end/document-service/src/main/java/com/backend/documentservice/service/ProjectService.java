@@ -1,5 +1,6 @@
 package com.backend.documentservice.service;
 
+import com.backend.documentservice.dto.request.OutlineReviseRequest;
 import com.backend.documentservice.dto.request.ProjectCreateRequest;
 import com.backend.documentservice.dto.request.ProjectImportRequest;
 import com.backend.documentservice.dto.request.ProjectReviseRequest;
@@ -375,6 +376,32 @@ public class ProjectService {
         } else if ("error".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status)) {
             response.put("errorMessage", result.path("error").asText("Không lập được dàn ý."));
         }
+        return response;
+    }
+
+    /**
+     * The AI changes the outline under review at the user's request. Only the user who planned the outline may change
+     * it; nothing is charged, since the deck is charged only when it is created.
+     */
+    public JsonNode reviseOutline(String taskId, UUID ownerId, OutlineReviseRequest request, String userRole) {
+        if (!ownerId.equals(outlineOwners.get(taskId))) {
+            throw new AppException(ErrorCode.ACCESS_DENIED);
+        }
+        String instruction = request.getInstruction() == null ? "" : request.getInstruction().trim();
+        if (instruction.length() < 3) {
+            throw new AppException(ErrorCode.AI_API_ERROR, "Hãy nhập yêu cầu sửa dàn ý.");
+        }
+        if (instruction.length() > 1000) {
+            instruction = instruction.substring(0, 1000);
+        }
+        String outlineJson = request.getOutline() == null || request.getOutline().isNull()
+                ? "" : request.getOutline().toString();
+        JsonNode revised = aiService.reviseOutline(taskId, outlineJson, instruction,
+                resolveUserRole(ownerId, userRole));
+        ObjectNode response = objectMapper.createObjectNode();
+        response.set("outline", revised.path("outline"));
+        response.put("deckTitle", revised.path("deck_title").asText(""));
+        response.put("revisionsLeft", revised.path("revisions_left").asInt(0));
         return response;
     }
 

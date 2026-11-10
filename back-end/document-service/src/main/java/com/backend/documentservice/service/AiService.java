@@ -115,6 +115,55 @@ public class AiService {
         return taskId;
     }
 
+    /**
+     * Asks the AI to change the outline under review. {@code outlineJson} is the outline as shown, with the user's own
+     * edits. Returns {outline, deck_title}; the AI also replaces its stored outline, so writing the deck uses it.
+     * On failure the user keeps the outline they had, so the message says so.
+     */
+    public JsonNode reviseOutline(String outlineTaskId, String outlineJson, String instruction, String userRole) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("outline_task_id", outlineTaskId);
+        body.add("instruction", instruction);
+        body.add("outline", outlineJson == null ? "" : outlineJson);
+        body.add("plan", resolveAiPlan(userRole));
+        try {
+            String response = restTemplate.postForObject(
+                    buildAiUrl("/api/revise-outline"), new HttpEntity<>(body, headers), String.class);
+            return objectMapper.readTree(response);
+        } catch (HttpStatusCodeException e) {
+            int status = e.getStatusCode().value();
+            log.warn("[document-service] Outline revision failed ({}): {}", status, e.getResponseBodyAsString());
+            String message = switch (status) {
+                case 400 -> "Hãy nhập yêu cầu sửa dàn ý.";
+                case 410 -> "Dàn ý đã hết hạn. Hãy quay lại và lập dàn ý mới.";
+                case 429 -> "Dàn ý này đã nhờ AI sửa đủ số lần cho phép. Bạn vẫn sửa tay được, hoặc tạo slide theo "
+                        + "dàn ý hiện tại.";
+                case 409 -> "Gói của bạn tạo tối đa " + maxSlidesOf(e.getResponseBodyAsString()) + " slide, nên AI "
+                        + "không thực hiện được yêu cầu này. Dàn ý vẫn giữ nguyên; hãy bỏ bớt slide hoặc yêu cầu "
+                        + "rút gọn trước.";
+                default -> "AI chưa sửa được dàn ý theo yêu cầu này. Dàn ý vẫn giữ nguyên; bạn có thể diễn đạt lại "
+                        + "yêu cầu hoặc sửa tay.";
+            };
+            throw new AppException(ErrorCode.AI_API_ERROR, message);
+        } catch (Exception e) {
+            log.warn("[document-service] Outline revision failed: {}", e.getMessage());
+            throw new AppException(ErrorCode.AI_API_ERROR,
+                    "AI đang không phản hồi. Dàn ý vẫn giữ nguyên, bạn thử lại sau ít phút.");
+        }
+    }
+
+    /** The plan's slide limit from the AI's 409 reply ({"detail": {"max_slides": n}}), or "số" if it is missing. */
+    private String maxSlidesOf(String body) {
+        try {
+            int max = objectMapper.readTree(body).path("detail").path("max_slides").asInt(0);
+            return max > 0 ? String.valueOf(max) : "số";
+        } catch (Exception ignored) {
+            return "số";
+        }
+    }
+
     /** Sends one generation request (prompt, source file, plan, mode, extra fields) and returns the AI's reply. */
     private JsonNode submitGeneration(String prompt, String documentUrl, String fileName, String userRole,
                                       boolean fastMode, String presentationMode, Map<String, String> extraFields)

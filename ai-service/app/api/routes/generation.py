@@ -8,13 +8,14 @@ import uuid
 from pathlib import Path
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 
-from api.deps import FileProcessorDep, QueueDep
+from api.deps import ExtractorFactoryDep, FileProcessorDep, QueueDep
 from core.config import UPLOAD_DIR
 from schemas.common import TaskAccepted
-from schemas.generation import AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest
+from schemas.generation import AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest, OutlineRevision
 from services.deck.outline_review import approved_outline_for
+from services.deck.outline_revision import OutlineTooLong, RevisionLimitReached, revise_outline_task
 from services.deck.spec_payload import (
     apply_current_spec,
     build_slide_spec_payload,
@@ -180,3 +181,34 @@ async def adopt_slide_spec(
         "status": "completed",
         "slide_count": len(spec_payload.get("deck", {}).get("slides") or []),
     }
+
+
+@router.post("/revise-outline", response_model=OutlineRevision)
+async def revise_outline(
+    queue: QueueDep,
+    new_extractor: ExtractorFactoryDep,
+    outline_task_id: str = Form(...),
+    instruction: str = Form(...),
+    outline: str = Form(""),
+    plan: str = Form("pro"),
+):
+    """AI sửa dàn ý đang duyệt theo yêu cầu của người dùng; `outline` là dàn ý đang hiển thị (gồm cả chỗ đã sửa tay).
+
+    Dàn ý mới thay dàn ý đã lưu của task lập dàn ý, nên bước viết bài sau đó dùng đúng dàn ý này.
+    """
+    text = (instruction or "").strip()[:1000]
+    if len(text) < 3:
+        raise HTTPException(status_code=400, detail="instruction is required")
+    try:
+        return await revise_outline_task(
+            queue, new_extractor("revise-outline"), outline_task_id.strip(), outline, text,
+            max_slides=plan_slide_maximum(plan),
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=410, detail=str(error))
+    except RevisionLimitReached:
+        raise HTTPException(status_code=429, detail="revision limit reached")
+    except OutlineTooLong as error:
+        raise HTTPException(status_code=409, detail={"max_slides": error.max_slides})
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))

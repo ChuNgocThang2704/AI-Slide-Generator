@@ -1,5 +1,5 @@
 """Request và response của việc tạo bài (/api/generate-slide-spec) và nhận bài có sẵn (/api/adopt-slide-spec)."""
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import Form
 from pydantic import BaseModel
@@ -72,3 +72,11 @@ class AdoptResult(BaseModel):
     task_id: str
     status: str
     slide_count: int
+
+
+class OutlineRevision(BaseModel):
+    """Dàn ý sau khi AI sửa theo yêu cầu của người dùng, ở dạng rút gọn để hiển thị và duyệt tiếp."""
+
+    outline: List[Dict[str, Any]]
+    deck_title: str = ""
+    revisions_left: int = 0

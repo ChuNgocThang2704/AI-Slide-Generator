@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import { projectService, documentService } from '../../services/documentService';
 import { templateService } from '../../services/templateService';
@@ -11,27 +11,15 @@ import { useI18n } from '../../i18n/I18nContext';
 import TemplatePreview from '../../components/slides/TemplatePreview';
 import { GenerationPreview, GenerationSteps } from '../../components/generation/GenerationProgress';
 import { generationMessage } from '../../utils/generationStages';
-import { moveOutlineSlideTo } from '../../utils/outlineOrder';
+import { toOutlineSlides } from '../../utils/outlineOrder';
+import OutlineReview from './OutlineReview';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
   LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
   Clock3, Presentation, ArrowUpRight, Check, Lightbulb, GraduationCap, Shapes,
-  ArrowUp, ArrowDown, Trash2, Plus, ListChecks, GripVertical,
+  ListChecks,
 } from 'lucide-react';
 import './GeneratePage.css';
-
-// What each slide of a planned outline is for, as shown to the user while reviewing it.
-const OUTLINE_ROLE_LABELS = {
-  learning_objectives: 'Mục tiêu',
-  worked_example: 'Ví dụ có lời giải',
-  demonstration: 'Minh họa',
-  practice: 'Bài tập',
-  knowledge_check: 'Kiểm tra',
-  summary: 'Tổng kết',
-};
-
-let outlineKeySeed = 0;
-const nextOutlineKey = () => `outline-${Date.now()}-${outlineKeySeed++}`;
 
 // What kind of deck to build. "auto" (the default) follows what the user wrote in the prompt and
 // becomes a neutral informative deck when it cannot tell; picking a kind here overrides the prompt.
@@ -86,11 +74,11 @@ export default function GeneratePage() {
     slideCount: 8,
   });
   const [deckMode, setDeckMode] = useState('auto');
-  // The outline being reviewed: { taskId, slides: [{ key, source_index, title, purpose, role }] }.
+  // The outline being reviewed, on its own page (OutlineReview): { taskId, deckTitle, slides: [{ key, source_index,
+  // title, purpose, role }] }. The page shows in the URL (?buoc=dan-y), so the browser's Back returns to the form.
   const [outlineDraft, setOutlineDraft] = useState(null);
-  // Drag to reorder the outline: a row is draggable only while its grip is held, so the text fields
-  // inside it still select text normally. `gap` is where the dragged slide would land (a line above that row).
-  const [outlineDrag, setOutlineDrag] = useState({ armed: null, from: null, gap: null });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const reviewingOutline = searchParams.get('buoc') === 'dan-y';
   // What the progress dialog is waiting for: the outline ('outline') or the whole deck ('deck').
   const [progressKind, setProgressKind] = useState('deck');
   React.useEffect(() => {
@@ -377,14 +365,8 @@ export default function GeneratePage() {
             setPollingIntervalId(null);
             setShowProgress(false);
             setLoading(false);
-            const slides = (res.outline || []).map((slide) => ({
-              key: nextOutlineKey(),
-              source_index: slide.source_index,
-              title: slide.title || '',
-              purpose: slide.purpose || '',
-              role: slide.role || '',
-            }));
-            setOutlineDraft({ taskId, slides });
+            setOutlineDraft({ taskId, deckTitle: res.deckTitle || '', slides: toOutlineSlides(res.outline) });
+            setSearchParams({ buoc: 'dan-y' });
           } else if (res.status === 'error' || res.status === 'failed' || res.status === 'cancelled') {
             clearInterval(intervalId);
             setPollingIntervalId(null);
@@ -406,52 +388,14 @@ export default function GeneratePage() {
   };
 
 
-  // Editing the outline under review. The cover and the closing slide stay first and last.
-  const updateOutlineSlide = (index, field, value) => setOutlineDraft((draft) => ({
-    ...draft,
-    slides: draft.slides.map((slide, i) => (i === index ? { ...slide, [field]: value } : slide)),
-  }));
-  const moveOutlineSlide = (index, step) => setOutlineDraft((draft) => {
-    const target = index + step;
-    if (index <= 0 || index >= draft.slides.length - 1 || target <= 0 || target >= draft.slides.length - 1) return draft;
-    const slides = [...draft.slides];
-    [slides[index], slides[target]] = [slides[target], slides[index]];
-    return { ...draft, slides };
-  });
-  const dropOutlineSlide = () => {
-    const { from, gap } = outlineDrag;
-    if (from != null && gap != null) {
-      setOutlineDraft((draft) => ({ ...draft, slides: moveOutlineSlideTo(draft.slides, from, gap) }));
-    }
-    setOutlineDrag({ armed: null, from: null, gap: null });
+  // Leaving the outline page by its own button drops the outline. The browser's Back only hides the page (the URL
+  // loses ?buoc=dan-y), so Forward shows the same outline again; a new plan replaces it.
+  const leaveOutline = () => {
+    setOutlineDraft(null);
+    if (reviewingOutline) setSearchParams({}, { replace: true });
   };
-  const outlineDragOver = (event, index) => {
-    if (outlineDrag.from == null) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    const rect = event.currentTarget.getBoundingClientRect();
-    const below = event.clientY > rect.top + rect.height / 2;
-    const last = outlineDraft.slides.length - 1;
-    const gap = Math.max(1, Math.min(last, below ? index + 1 : index));
-    if (gap !== outlineDrag.gap) setOutlineDrag((drag) => ({ ...drag, gap }));
-  };
-  const removeOutlineSlide = (index) => setOutlineDraft((draft) => ({
-    ...draft,
-    slides: draft.slides.filter((_, i) => i !== index || i === 0 || i === draft.slides.length - 1),
-  }));
-  const addOutlineSlide = () => setOutlineDraft((draft) => {
-    const slides = [...draft.slides];
-    slides.splice(slides.length - 1, 0, { key: nextOutlineKey(), source_index: null, title: '', purpose: '', role: '' });
-    return { ...draft, slides };
-  });
-  const outlineReady = Boolean(outlineDraft?.slides?.length >= 2)
-    && outlineDraft.slides.every((slide) => slide.title.trim());
 
   const handleApproveOutline = () => {
-    if (!outlineReady) {
-      addToast(tr('Slide nào cũng cần có tiêu đề'), 'error');
-      return;
-    }
     const reviewed = {
       taskId: outlineDraft.taskId,
       slides: outlineDraft.slides.map(({ source_index, title, purpose }) => ({
@@ -460,7 +404,7 @@ export default function GeneratePage() {
         purpose: purpose.trim(),
       })),
     };
-    setOutlineDraft(null);
+    leaveOutline();
     handleCreate(reviewed);
   };
 
@@ -572,6 +516,16 @@ export default function GeneratePage() {
   return (
     <div className="gen2-page page-enter">
       <div className="gen2-bg" />
+      {outlineDraft && reviewingOutline ? (
+        <OutlineReview
+          draft={outlineDraft}
+          setDraft={setOutlineDraft}
+          prompt={form.prompt.trim()}
+          fileName={uploadedFileData?.fileName || ''}
+          onBack={leaveOutline}
+          onApprove={handleApproveOutline}
+        />
+      ) : (<>
       <div className="gen2-header">
         <h1 className="gen2-title">
           <Sparkles size={26} className="gen2-title-icon" /> {tr('Tạo slide với AI')}
@@ -874,6 +828,8 @@ export default function GeneratePage() {
         </aside>
       </div>
 
+      </>)}
+
       {/* Progress Loading Glassmorphism Modal */}
       {showProgress && (
         <div className="gen2-progress-overlay">
@@ -924,108 +880,6 @@ export default function GeneratePage() {
               >
                 {tr('Hủy tác vụ')}
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {outlineDraft && (
-        <div className="gen2-outline-overlay" role="presentation">
-          <div className="gen2-outline-dialog" role="dialog" aria-modal="true" aria-labelledby="outline-title">
-            <div className="gen2-outline-head">
-              <h2 id="outline-title">{tr('Dàn ý bài trình chiếu')}</h2>
-              <p>{tr('Kéo ⋮⋮ để đổi thứ tự. AI viết từng slide theo dàn ý này.')}</p>
-            </div>
-            <div className="gen2-outline-list">
-              {outlineDraft.slides.map((slide, index) => {
-                const fixed = index === 0 || index === outlineDraft.slides.length - 1;
-                const roleLabel = index === 0 ? 'Bìa' : OUTLINE_ROLE_LABELS[slide.role];
-                const dragging = outlineDrag.from === index;
-                const showGap = outlineDrag.from != null
-                  && outlineDrag.gap !== outlineDrag.from && outlineDrag.gap !== outlineDrag.from + 1;
-                const lineAbove = showGap && outlineDrag.gap === index;
-                const lineBelow = showGap && outlineDrag.gap === index + 1 && index === outlineDraft.slides.length - 2;
-                return (
-                  <div
-                    key={slide.key}
-                    className={`outline-item${fixed ? ' fixed' : ''}${dragging ? ' is-dragging' : ''}${lineAbove ? ' drop-above' : ''}${lineBelow ? ' drop-below' : ''}`}
-                    draggable={!fixed && outlineDrag.armed === index}
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = 'move';
-                      event.dataTransfer.setData('text/plain', String(index));
-                      setOutlineDrag({ armed: index, from: index, gap: null });
-                    }}
-                    onDragOver={(event) => outlineDragOver(event, index)}
-                    onDrop={(event) => { event.preventDefault(); dropOutlineSlide(); }}
-                    onDragEnd={() => setOutlineDrag({ armed: null, from: null, gap: null })}
-                  >
-                    {fixed ? (
-                      <span className="outline-grip is-fixed" aria-hidden="true" />
-                    ) : (
-                      <span
-                        className="outline-grip"
-                        title={tr('Kéo để đổi vị trí')}
-                        aria-hidden="true"
-                        onPointerDown={() => setOutlineDrag((drag) => ({ ...drag, armed: index }))}
-                        onPointerUp={() => setOutlineDrag((drag) => (drag.from == null ? { ...drag, armed: null } : drag))}
-                      >
-                        <GripVertical size={16} />
-                      </span>
-                    )}
-                    <span className="outline-num">{index + 1}</span>
-                    <div className="outline-fields">
-                      <div className="outline-title-row">
-                        <input
-                          className="outline-title-input"
-                          value={slide.title}
-                          onChange={(event) => updateOutlineSlide(index, 'title', event.target.value)}
-                          placeholder={tr('Tiêu đề slide')}
-                          maxLength={200}
-                          aria-label={`${tr('Tiêu đề slide')} ${index + 1}`}
-                        />
-                        {roleLabel && <span className="outline-role">{tr(roleLabel)}</span>}
-                      </div>
-                      <textarea
-                        className="outline-purpose-input"
-                        value={slide.purpose}
-                        onChange={(event) => updateOutlineSlide(index, 'purpose', event.target.value)}
-                        placeholder={tr('Slide này trình bày gì')}
-                        maxLength={600}
-                        rows={2}
-                        aria-label={`${tr('Nội dung chính của slide')} ${index + 1}`}
-                      />
-                    </div>
-                    <div className="outline-actions">
-                      <button type="button" className="outline-action-btn" onClick={() => moveOutlineSlide(index, -1)}
-                        disabled={fixed || index <= 1} title={tr('Đưa lên')} aria-label={tr('Đưa lên')}>
-                        <ArrowUp size={14} />
-                      </button>
-                      <button type="button" className="outline-action-btn" onClick={() => moveOutlineSlide(index, 1)}
-                        disabled={fixed || index >= outlineDraft.slides.length - 2} title={tr('Đưa xuống')} aria-label={tr('Đưa xuống')}>
-                        <ArrowDown size={14} />
-                      </button>
-                      <button type="button" className="outline-action-btn del" onClick={() => removeOutlineSlide(index)}
-                        disabled={fixed} title={tr('Xóa slide')} aria-label={tr('Xóa slide')}>
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-              <button type="button" className="gen2-add-slide" onClick={addOutlineSlide} disabled={outlineDraft.slides.length >= 40}>
-                <Plus size={15} /> {tr('Thêm slide')}
-              </button>
-            </div>
-            <div className="gen2-outline-foot">
-              <span className="gen2-outline-count">{outlineDraft.slides.length} {tr('slide')}</span>
-              <div className="gen2-outline-buttons">
-                <button type="button" className="btn btn-secondary" onClick={() => setOutlineDraft(null)}>
-                  {tr('Quay lại')}
-                </button>
-                <button type="button" className="btn btn-primary" onClick={handleApproveOutline} disabled={!outlineReady}>
-                  <Sparkles size={16} /> {tr('Tạo slide theo dàn ý')}
-                </button>
-              </div>
             </div>
           </div>
         </div>

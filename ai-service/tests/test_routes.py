@@ -170,3 +170,48 @@ def test_the_api_docs_describe_what_each_endpoint_returns():
         method = "get" if "status" in path else "post"
         schema = paths[path][method]["responses"]["200"]["content"]["application/json"]["schema"]
         assert schema.get("$ref"), path
+
+
+def test_revising_an_outline_passes_the_request_and_the_plan_limit(monkeypatch):
+    calls = []
+
+    async def fake_revise(queue, extractor, task_id, outline, instruction, *, max_slides):
+        calls.append((task_id, outline, instruction, max_slides))
+        return {"outline": [{"source_index": 0, "title": "Bìa"}], "deck_title": "Bài"}
+
+    monkeypatch.setattr(generation, "revise_outline_task", fake_revise)
+    with client_with(FakeQueue()) as client:
+        ok = client.post("/api/revise-outline", data={
+            "outline_task_id": "t1", "instruction": "Thêm một slide bài tập", "outline": "[]", "plan": "free"})
+        empty = client.post("/api/revise-outline", data={"outline_task_id": "t1", "instruction": " "})
+    assert ok.status_code == 200 and ok.json()["deck_title"] == "Bài"
+    assert calls[0][0] == "t1" and calls[0][2] == "Thêm một slide bài tập" and calls[0][3] > 0
+    assert empty.status_code == 400
+
+
+def test_revising_an_expired_outline_is_a_410(monkeypatch):
+    async def expired(*args, **kwargs):
+        raise LookupError("expired")
+
+    monkeypatch.setattr(generation, "revise_outline_task", expired)
+    with client_with(FakeQueue()) as client:
+        response = client.post("/api/revise-outline", data={"outline_task_id": "gone", "instruction": "Thêm bài tập"})
+    assert response.status_code == 410
+
+
+def test_revising_too_often_or_past_the_slide_limit_has_its_own_status(monkeypatch):
+    from services.deck.outline_revision import OutlineTooLong, RevisionLimitReached
+
+    async def limited(*args, **kwargs):
+        raise RevisionLimitReached()
+
+    async def too_long(*args, **kwargs):
+        raise OutlineTooLong(10)
+
+    with client_with(FakeQueue()) as client:
+        monkeypatch.setattr(generation, "revise_outline_task", limited)
+        limit = client.post("/api/revise-outline", data={"outline_task_id": "t1", "instruction": "Thêm bài tập"})
+        monkeypatch.setattr(generation, "revise_outline_task", too_long)
+        long = client.post("/api/revise-outline", data={"outline_task_id": "t1", "instruction": "Thêm bài tập"})
+    assert limit.status_code == 429
+    assert long.status_code == 409 and long.json()["detail"]["max_slides"] == 10

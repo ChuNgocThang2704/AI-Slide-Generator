@@ -1,5 +1,6 @@
 package com.backend.documentservice.controller;
 
+import com.backend.documentservice.dto.request.OutlineReviseRequest;
 import com.backend.documentservice.dto.request.ProjectCreateRequest;
 import com.backend.documentservice.dto.request.ProjectImportRequest;
 import com.backend.documentservice.dto.request.ProjectReviseRequest;
@@ -101,6 +102,14 @@ public class DocumentController {
     public ApiResponse<JsonNode> getOutline(@PathVariable String taskId) {
         return ApiResponse.<JsonNode>builder()
                 .data(projectService.getOutlineStatus(taskId, currentUserId()))
+                .build();
+    }
+
+    /** The AI changes the outline under review at the user's request; returns {outline, deckTitle}. */
+    @PostMapping("/outline/{taskId}/revise")
+    public ApiResponse<JsonNode> reviseOutline(@PathVariable String taskId, @RequestBody OutlineReviseRequest request) {
+        return ApiResponse.<JsonNode>builder()
+                .data(projectService.reviseOutline(taskId, currentUserId(), request, currentUserRole()))
                 .build();
     }
 

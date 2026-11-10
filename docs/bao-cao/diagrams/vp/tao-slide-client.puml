@@ -2,7 +2,7 @@
 !include _style.iuml
 actor "Người dùng" as U
 boundary "GeneratePage.jsx" as P
-boundary "OutlineReviewUI" as D
+boundary "OutlineReview.jsx" as D
 boundary "EditorPage.jsx" as E
 control "projectService.js" as S
 participant "Server" as SV
@@ -30,8 +30,20 @@ end
 P -> D : call
 activate D
 D --> U : display
+opt AI sửa dàn ý
+  U -> D : nhập yêu cầu sửa dàn ý
+  D -> D : revise()
+  D -> S : call
+  S -> S : reviseOutline()
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  S --> D : return
+  D --> U : display
+end
 U -> D : sửa dàn ý, tạo slide theo dàn ý
-D -> D : updateOutlineSlide()
+D -> D : update()
 D -> P : call
 P -> P : handleApproveOutline()
 P -> P : handleCreate()
