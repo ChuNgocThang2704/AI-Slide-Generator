@@ -1,4 +1,4 @@
-"""Run one versioned benchmark case against a running AI API (images disabled)."""
+"""Chạy một đề trong bộ đề (có phiên bản) trên AI API đang chạy, tắt tạo ảnh, và lưu bài kết quả để chấm."""
 
 from __future__ import annotations
 

@@ -1,0 +1,77 @@
+@startuml class-ho-so
+!pragma layout smetana
+title Biểu đồ lớp – Hồ sơ người dùng (user-service)
+skinparam classAttributeIconSize 0
+hide empty members
+
+class UserController {
+  + uploadAvatar(file) : UserResponse
+  + getAvatar(userId, fileName) : byte[]
+  + getMyInfo() : UserResponse
+  + getUser(userId) : UserResponse
+  + updateUser(userId, req) : UserResponse
+}
+class UserService {
+  + getMyInfo()
+  + updateUser(userId, req)
+  - isAdmin() : boolean
+  - hasPassword(user) : boolean
+  - toUserResponse(user)
+}
+class AvatarService {
+  + upload(userId, file) : UserResponse
+  + read(userId, fileName) : byte[]
+  ~ imageExtension(bytes) : String
+  - deletePrevious(userId, url)
+}
+interface S3Client <<AWS SDK>>
+class UpdateUserRequest <<DTO>> {
+  fullName : String
+  phoneNumber : String
+  dateOfBirth : LocalDate
+  avatarUrl : String
+  password : String
+  currentPassword : String
+  roles : List<String>
+}
+class UserResponse <<DTO>> {
+  id : UUID
+  email : String
+  emailVerified : boolean
+  hasPassword : boolean
+  profile : UserProfileResponse
+  roles : Set<RoleResponse>
+}
+class UserEntity <<Entity>> {
+  id : UUID
+  username : String
+  email : String
+  password : String
+  googleId : String
+  status : Integer
+  emailVerified : boolean
+  passwordSet : Boolean
+  lastLoginAt : Instant
+}
+class UserProfileEntity <<Entity>> {
+  userId : UUID
+  fullName : String
+  avatarUrl : String
+  dateOfBirth : LocalDate
+  phoneNumber : String
+}
+class RoleEntity <<Entity>> {
+  name : String
+  description : String
+}
+
+UserController --> UserService
+UserController --> AvatarService
+AvatarService --> S3Client
+AvatarService --> UserService
+UserController ..> UpdateUserRequest
+UserController ..> UserResponse
+UserService --> UserEntity
+UserEntity "1" *-- "0..1" UserProfileEntity
+UserEntity "*" -- "*" RoleEntity : user_roles
+@enduml

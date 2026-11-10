@@ -37,7 +37,6 @@ front-end/      React/Vite application
 ai-service/     FastAPI, worker và AI pipeline
 docker/         Khởi tạo database
 docker-compose.yml
-fe_api_spec.md  Contract FE -> Java BE (nguồn chuẩn)
 ai-service/api_specification.md  Contract Java BE -> AI Service
 ```
 
@@ -55,7 +54,7 @@ Gateway: `http://localhost:8080`.
 
 ### 2. AI Service
 
-Tạo `ai-service/.env` và `ai-service/backend/.env` theo môi trường. Các biến quan trọng:
+Tạo `ai-service/.env` và `ai-service/app/.env` theo môi trường. Các biến quan trọng:
 
 ```env
 REDIS_URL=redis://redis:6379/0
@@ -120,8 +119,6 @@ Quota nghiệp vụ và quyền plan do Java Subscription Service xác định t
 
 ## Tài liệu tích hợp
 
-- [README_FE_API.md](README_FE_API.md): checklist nhanh cho FE.
-- [fe_api_spec.md](fe_api_spec.md): contract FE -> Java BE.
 - [ai-service/api_specification.md](ai-service/api_specification.md): contract Java BE -> AI Service.
 - [back-end/document-service/document_api_spec.md](back-end/document-service/document_api_spec.md): chi tiết Document Service.
 - [ai-service/README.md](ai-service/README.md): vận hành AI/vLLM/FLUX.

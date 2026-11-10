@@ -1,4 +1,6 @@
-from services.cover_quality import normalize_cover
+"""Kiểm tra trang bìa: định nghĩa dài thành dòng phụ nêu phạm vi, bìa ngắn giữ nguyên, không bịa dòng phụ."""
+
+from services.deck.cover_quality import normalize_cover
 
 
 def test_verbose_definition_cover_becomes_scope_preview_without_losing_detail():

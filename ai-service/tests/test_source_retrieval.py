@@ -1,9 +1,11 @@
+"""Kiểm tra tìm đoạn tài liệu: chia phần cho DOCX/TXT, trích đều cả tài liệu, dùng chung một mô hình nhúng, BM25."""
+
 import asyncio
 import unittest
 from unittest.mock import patch
 
-from services.content_extractor import ContentExtractor
-from services.source_retrieval import HybridSourceRetriever, RetrievalResult
+from services.content.extractor import ContentExtractor
+from services.source.retrieval import HybridSourceRetriever, RetrievalResult
 
 
 def _source(*pages):
@@ -73,8 +75,7 @@ class SourceRetrievalTests(unittest.TestCase):
             (16, "Fruitful functions return results; void functions do not. " * 80),
         )
         extractor = ContentExtractor()
-        extractor.vllm_available = True
-        extractor.gemini_available = False
+        extractor.gemini_available = True  # a model to ask; the call itself is replaced below
         seen_prompt = {}
 
         async def fake_completion(messages, **kwargs):
@@ -104,3 +105,51 @@ class SourceRetrievalTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_a_document_without_pages_gets_sections_the_retriever_can_rank():
+    from services.deck.lecture_mode import has_source_pages, with_section_markers, without_section_markers
+    from services.source.retrieval import _chunk_pages
+
+    paragraphs = [f"Đoạn {n}: " + ("mạng máy tính " * 60) for n in range(12)] + ["Bảo mật: mã hoá và phân quyền truy cập."]
+    text = "\n\n".join(paragraphs)
+    assert not has_source_pages(text) and _chunk_pages(text) == []  # before: nothing for the retriever to rank
+    marked = with_section_markers(text, words_per_section=400)
+    assert has_source_pages(marked)
+    assert len(_chunk_pages(marked)) >= 4
+    # sections end at paragraph boundaries and nothing is lost when the markers are taken out again
+    assert without_section_markers(marked).split() == text.split()
+
+
+def test_a_whole_document_excerpt_keeps_every_part_and_fits_the_budget():
+    from services.deck.lecture_mode import excerpt_across_document, with_section_markers
+
+    parts = [f"Phần {n}. " + ("Câu nội dung của phần này. " * 120) for n in range(1, 21)] + ["Kết luận: chiến tranh để lại hậu quả nặng nề."]
+    source = with_section_markers("\n\n".join(parts), words_per_section=400)
+    excerpt = excerpt_across_document(source, max_chars=12000)
+    assert len(excerpt) <= 12000
+    assert all(f"Phần {n}." in excerpt for n in range(1, 21))
+    assert "hậu quả nặng nề" in excerpt  # the end of the document is not cut off
+
+
+def test_decks_starting_together_share_one_loaded_embedding_model(monkeypatch):
+    import threading
+    import time
+    import fastembed
+    from services.source import retrieval
+
+    loads = []
+
+    class SlowModel:
+        def __init__(self, model_name, cache_dir=None):
+            loads.append(model_name)
+            time.sleep(0.05)
+
+    monkeypatch.setattr(fastembed, "TextEmbedding", SlowModel)
+    monkeypatch.setattr(retrieval, "_LOADED_MODELS", {})
+    threads = [threading.Thread(target=retrieval._load_fastembed_model, args=("some/model",)) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert loads == ["some/model"]

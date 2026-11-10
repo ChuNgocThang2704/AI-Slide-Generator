@@ -32,6 +32,17 @@ public class S3Service {
     @Value("${aws.region}")
     private String region;
 
+    @Value("${aws.s3.endpoint:}")
+    private String endpoint;
+
+    /** Address an object URL starts with: the AWS bucket domain, or {endpoint}/{bucket}/ on a self-hosted store. */
+    private String objectUrlPrefix() {
+        if (!endpoint.isBlank()) {
+            return endpoint.replaceAll("/+$", "") + "/" + bucketName + "/";
+        }
+        return String.format("https://%s.s3.%s.amazonaws.com/", bucketName, region);
+    }
+
     public String uploadFile(MultipartFile file, String folderPath) throws IOException {
         String originalFilename = file.getOriginalFilename();
         String extension = "";
@@ -49,7 +60,7 @@ public class S3Service {
 
         s3Client.putObject(putObjectRequest, RequestBody.fromBytes(file.getBytes()));
 
-        return String.format("https://%s.s3.%s.amazonaws.com/%s", bucketName, region, key);
+        return objectUrlPrefix() + key;
     }
 
     public void putBytes(String key, byte[] data, String contentType) {
@@ -73,7 +84,7 @@ public class S3Service {
 
     /** Bytes of an object addressed by this bucket's public-style url; null if unknown. */
     public byte[] getBytesFromUrl(String fileUrl) {
-        String bucketDomain = String.format("https://%s.s3.%s.amazonaws.com/", bucketName, region);
+        String bucketDomain = objectUrlPrefix();
         if (fileUrl == null || !fileUrl.startsWith(bucketDomain)) return null;
         return getBytes(fileUrl.substring(bucketDomain.length()));
     }
@@ -90,7 +101,7 @@ public class S3Service {
         if (fileUrl == null || fileUrl.isEmpty()) return;
 
         try {
-            String bucketDomain = String.format("https://%s.s3.%s.amazonaws.com/", bucketName, region);
+            String bucketDomain = objectUrlPrefix();
             if (fileUrl.startsWith(bucketDomain)) {
                 String key = fileUrl.substring(bucketDomain.length());
                 DeleteObjectRequest deleteObjectRequest = DeleteObjectRequest.builder()
@@ -109,7 +120,7 @@ public class S3Service {
         if (fileUrl == null || fileUrl.isEmpty()) return null;
 
         try {
-            String bucketDomain = String.format("https://%s.s3.%s.amazonaws.com/", bucketName, region);
+            String bucketDomain = objectUrlPrefix();
             if (fileUrl.startsWith(bucketDomain)) {
                 String key = fileUrl.substring(bucketDomain.length());
 

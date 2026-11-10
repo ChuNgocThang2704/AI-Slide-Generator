@@ -1,9 +1,11 @@
+"""Kiểm tra đọc ý định sửa bài: trường hợp lệ, dữ liệu rác, vị trí slide mới, dịch chữ trong bảng và biểu đồ."""
+
 import asyncio
 import json
 import unittest
 
-from services.revision_intent import added_indices, parse_intent
-from services.visual_translate import translate_visual_text
+from services.revision.intent import added_indices, parse_intent
+from services.visuals.translate import translate_visual_text
 
 
 class RevisionIntentTests(unittest.TestCase):
@@ -60,7 +62,7 @@ class VisualTranslateTests(unittest.TestCase):
 
 class SplitColumnLimitTests(unittest.TestCase):
     def test_extra_and_adjacent_two_column_slides_go_back_to_plain_bullets(self):
-        from services.slide_quality import limit_split_columns
+        from services.visuals.visual_plan import limit_split_columns
         col = lambda: {"layout": "split_columns", "bullets": ["Nên - a: x", "Nên - b: y", "Tránh - c: z"]}
         slides = [{"layout": "intro", "bullets": ["s"]}, col(), col(), col(), {"layout": "text_only", "bullets": ["p"]}, col(), {"layout": "thankyou", "bullets": ["k"]}]
         changed = limit_split_columns(slides)

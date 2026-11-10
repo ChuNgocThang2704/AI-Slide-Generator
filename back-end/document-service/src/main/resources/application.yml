@@ -64,3 +64,6 @@ aws:
   region: ${AWS_REGION:ap-southeast-1}
   s3:
     bucket: ${AWS_S3_BUCKET}
+    # Empty for AWS S3; set to a self-hosted S3-compatible store (and its public address for signed links).
+    endpoint: ${AWS_S3_ENDPOINT:}
+    public-endpoint: ${AWS_S3_PUBLIC_ENDPOINT:}

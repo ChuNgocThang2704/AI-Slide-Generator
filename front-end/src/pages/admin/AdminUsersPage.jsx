@@ -189,10 +189,6 @@ export default function AdminUsersPage() {
   return (
     <AdminPageFrame loading={loading}>
       <div className="pane-header member-pane-header">
-        <div>
-          <h3>{tr('Quản lý thành viên hệ thống')}</h3>
-          <p>{tr('Xem chi tiết, thêm mới, cập nhật và thu hồi tài khoản người dùng.')}</p>
-        </div>
         <button type="button" className="admin-primary-btn" onClick={openCreateUser}>
           <Plus size={15} /> {tr('Thêm người dùng')}
         </button>

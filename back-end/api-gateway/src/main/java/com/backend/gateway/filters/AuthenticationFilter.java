@@ -46,7 +46,9 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
             "/api/payment/webhook/",
             // Pictures of an uploaded template are loaded by <img> tags, which cannot send a token.
             // The ids in the path are unguessable UUIDs.
-            "/api/template/public/assets/"
+            "/api/template/public/assets/",
+            // Same for avatars; the file names are random UUIDs.
+            "/api/users/public/avatars/"
     };
 
     @Override
@@ -55,6 +57,12 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         String path = request.getURI().getPath();
 
         log.info("Gateway solve request: {}", path);
+
+        // Service-to-service endpoints take a user id from the caller and trust it; the services
+        // reach each other directly, so nothing from outside may get to them through here.
+        if (path.contains("/internal/")) {
+            return reject(exchange.getResponse(), HttpStatus.NOT_FOUND, "Not found");
+        }
 
         if (isPublicEndpoint(path)) {
             return chain.filter(exchange);
@@ -108,8 +116,12 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
     }
 
     private Mono<Void> unauthenticated(ServerHttpResponse response, String message) {
+        return reject(response, HttpStatus.UNAUTHORIZED, message);
+    }
+
+    private Mono<Void> reject(ServerHttpResponse response, HttpStatus status, String message) {
         ApiResponse<?> apiResponse = ApiResponse.builder()
-                .code(401)
+                .code(status.value())
                 .message(message)
                 .build();
 
@@ -117,10 +129,10 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
         try {
             body = objectMapper.writeValueAsString(apiResponse);
         } catch (JsonProcessingException e) {
-            body = "{\"code\":401, \"message\":\"Unauthenticated\"}";
+            body = "{\"code\":" + status.value() + ", \"message\":\"" + message + "\"}";
         }
 
-        response.setStatusCode(HttpStatus.UNAUTHORIZED);
+        response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
 
         DataBuffer buffer = response.bufferFactory().wrap(body.getBytes());

@@ -1,14 +1,21 @@
+"""Kiểm tra viết kịch bản giảng: lời nói không còn ký hiệu định dạng, cảnh mở đầu, thời lượng theo tốc độ nói, xuất Excel."""
+
 import asyncio
 import io
 import json
 import unittest
 
-from services.lecture_script import (
+from services.lecture_script.writer import (
     _drop_template_pictures, describe_figures, is_smooth_picture, read_pptx, shrink_image,
     translate_scripts,
     NOTE_PRESENTER, SCENE_INTRO, SCENE_OUTRO, assemble_rows, estimated_minutes, has_cover, tidy_script, write_script,
 )
-from services.lecture_script_xlsx import build_workbook, build_workbook_of, sheet_name
+from services.lecture_script.xlsx_export import build_workbook_of, sheet_name
+
+
+def build_workbook(script):
+    """One script as a one-sheet workbook."""
+    return build_workbook_of([script])
 
 LONG = "Mời các em quan sát nội dung này và ghi nhớ ý chính của phần học hôm nay nhé."
 
@@ -143,7 +150,7 @@ class _Vision:
 
     `answers` maps a slide title to the reply for its picture (an Exception makes the whole call fail)."""
 
-    model_name = "gateway-model"
+    model_name = "Qwen3.5-9B"
 
     def __init__(self, answers):
         self.answers = answers
@@ -219,7 +226,7 @@ class FigureTests(unittest.TestCase):
         self.assertIn("mối đe dọa khai thác lỗ hổng", slides[1]["figure"])
         self.assertNotIn("figure", slides[2])                           # TRANG TRÍ: nothing to say about it
         self.assertTrue(all("images" not in slide for slide in slides))
-        self.assertEqual(vision.sent[0]["kwargs"]["model_override"], "gateway-model")   # never the self-hosted primary host
+        self.assertNotIn("model_override", vision.sent[0]["kwargs"])   # the normal order: self-hosted, then Gemini
         self.assertTrue(vision.sent[0]["images"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 
     def test_a_diagram_with_no_word_in_it_is_a_drawing_not_something_to_teach_from(self):

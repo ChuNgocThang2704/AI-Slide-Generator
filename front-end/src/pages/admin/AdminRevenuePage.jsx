@@ -42,11 +42,7 @@ export default function AdminRevenuePage() {
     <AdminPageFrame loading={loading}>
       {/* Header & Date Filter */}
       <div className="pane-header-with-filter">
-        <div>
-          <h3>{tr('Báo cáo Doanh Thu & Giao Dịch')}</h3>
-          <p>{tr('Theo dõi doanh thu VNĐ/USD, số gói cước đang hoạt động và trạng thái giao dịch.')}</p>
-        </div>
-        <DateFilterBar range={range} onRefresh={() => load(range.startDate, range.endDate)} />
+        <DateFilterBar range={range} onRefresh={() => load(range.startDate, range.endDate)} exportReport="revenue" />
       </div>
 
       {revenueData && (
@@ -69,7 +65,7 @@ export default function AdminRevenuePage() {
                 <span className="kpi-label">{tr('Doanh thu VNĐ (PayOS)')}</span>
                 <div className="kpi-value-row">
                   <span className="kpi-value">{formatCurrency(revenueData.summary?.total_revenue_vnd?.current_value, 'VND')}</span>
-                  <GrowthBadge growth={revenueData.summary?.total_revenue_vnd?.growth ?? 0} />
+                  <GrowthBadge growth={revenueData.summary?.total_revenue_vnd?.growth} current={revenueData.summary?.total_revenue_vnd?.current_value} />
                 </div>
                 <span className="kpi-subtext">{tr('Kỳ trước:')} {formatCurrency(revenueData.summary?.total_revenue_vnd?.previous_value, 'VND')}</span>
               </div>
@@ -83,7 +79,7 @@ export default function AdminRevenuePage() {
                 <span className="kpi-label">Doanh thu USD (Stripe)</span>
                 <div className="kpi-value-row">
                   <span className="kpi-value">{formatCurrency(revenueData.summary?.total_revenue_usd?.current_value, 'USD')}</span>
-                  <GrowthBadge growth={revenueData.summary?.total_revenue_usd?.growth ?? 0} />
+                  <GrowthBadge growth={revenueData.summary?.total_revenue_usd?.growth} current={revenueData.summary?.total_revenue_usd?.current_value} />
                 </div>
                 <span className="kpi-subtext">{tr('Kỳ trước:')} {formatCurrency(revenueData.summary?.total_revenue_usd?.previous_value, 'USD')}</span>
               </div>
@@ -97,7 +93,7 @@ export default function AdminRevenuePage() {
                 <span className="kpi-label">{tr('Gói cước đang hoạt động')}</span>
                 <div className="kpi-value-row">
                   <span className="kpi-value">{revenueData.summary?.active_subscriptions?.current_value ?? 0}</span>
-                  <GrowthBadge growth={revenueData.summary?.active_subscriptions?.growth ?? 0} />
+                  <GrowthBadge growth={revenueData.summary?.active_subscriptions?.growth} current={revenueData.summary?.active_subscriptions?.current_value} />
                 </div>
                 <span className="kpi-subtext">{tr('Kỳ trước:')} {revenueData.summary?.active_subscriptions?.previous_value ?? 0} {tr('gói')}</span>
               </div>
@@ -109,6 +105,9 @@ export default function AdminRevenuePage() {
             <div className="panel-card glass-panel">
               <h4 className="panel-title">{tr('Phân bổ Gói dịch vụ')}</h4>
               <div className="distribution-list">
+                {!(revenueData.package_distribution || []).length && (
+                  <p className="panel-empty">{tr('Chưa có gói nào được đăng ký trong khoảng đã chọn')}</p>
+                )}
                 {(revenueData.package_distribution || []).map((pkg, idx) => {
                   const name = pkg.package_name || pkg.package_code || tr('Gói khác');
                   const count = pkg.count ?? pkg.total ?? 0;
@@ -131,6 +130,9 @@ export default function AdminRevenuePage() {
 
             <div className="panel-card glass-panel">
               <h4 className="panel-title">{tr('Trạng thái Giao dịch')}</h4>
+              {!(revenueData.transaction_status_distribution || []).length && (
+                <p className="panel-empty">{tr('Chưa có giao dịch nào trong khoảng đã chọn')}</p>
+              )}
               <div className="tx-status-grid">
                 {(revenueData.transaction_status_distribution || []).map((tx, idx) => {
                   const name = tx.package_name || tx.status || tr('Khác');

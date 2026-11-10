@@ -1,11 +1,13 @@
+"""Kiểm tra lập kế hoạch sửa bài: slide đang mở là ngữ cảnh chứ không bắt buộc là slide bị sửa."""
+
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from services.content.slide_pipeline import SlidePipelineMixin
+from services.content.slide_edits import SlideEditsMixin
 from services.images.pipeline import _score_slide_for_image_async, _titles_share_visual_topic
 
 
-class RevisionPlannerExtractor(SlidePipelineMixin):
+class RevisionPlannerExtractor(SlideEditsMixin):
     def __init__(self, response=None, error=None):
         self.response = response
         self.error = error

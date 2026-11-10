@@ -1,9 +1,9 @@
-"""Mathematical, logical and code notation survives the clean-up of AI-written slide text."""
+"""Kiểm tra ký hiệu toán học, logic và mã chương trình không bị mất khi làm sạch chữ AI viết trên slide."""
 import pytest
 
 from services.content.slide_normalizer import SlideNormalizerMixin
-from services.slide_text_quality import _sanitize_inline_markup
-from services.text_utils import plain_slide_text
+from services.quality.text_review import _sanitize_inline_markup
+from services.quality.slide_text import plain_slide_text
 
 CLEANERS = [SlideNormalizerMixin()._sanitize_inline_markup, _sanitize_inline_markup, plain_slide_text]
 

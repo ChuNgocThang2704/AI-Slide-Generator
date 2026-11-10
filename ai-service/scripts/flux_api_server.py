@@ -59,7 +59,7 @@ def _load_env_file(path: Path) -> None:
 
 _load_env_file(Path(__file__).resolve().parent / ".env")
 _load_env_file(Path(__file__).resolve().parent.parent / ".env")
-_load_env_file(Path(__file__).resolve().parent.parent / "backend" / ".env")
+_load_env_file(Path(__file__).resolve().parent.parent / "app" / ".env")
 
 STATIC_DIR = Path(__file__).resolve().parent / "flux_static"
 

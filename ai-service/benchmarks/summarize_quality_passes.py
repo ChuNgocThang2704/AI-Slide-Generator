@@ -1,4 +1,4 @@
-"""Aggregate content-free `[quality_pass]` JSON events from an application log."""
+"""Tổng hợp các sự kiện JSON `[quality_pass]` (không chứa nội dung) trong nhật ký ứng dụng thành bảng số liệu."""
 
 from __future__ import annotations
 

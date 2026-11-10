@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://frail-dissuade-step.ngrok-free.dev/api/:path*" },
+    { "source": "/outputs/:path*", "destination": "https://frail-dissuade-step.ngrok-free.dev/outputs/:path*" },
+    { "source": "/ai-slide-generator-docs/:path*", "destination": "https://frail-dissuade-step.ngrok-free.dev/ai-slide-generator-docs/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

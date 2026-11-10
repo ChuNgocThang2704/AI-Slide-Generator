@@ -19,6 +19,7 @@ public class UserResponse {
     private String email;
     private Integer status;
     private boolean emailVerified;
+    private boolean hasPassword;
     private Instant lastLoginAt;
     private UserProfileResponse profile;
     private Set<RoleResponse> roles;

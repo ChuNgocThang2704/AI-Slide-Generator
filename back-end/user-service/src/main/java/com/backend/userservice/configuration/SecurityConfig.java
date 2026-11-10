@@ -33,7 +33,9 @@ public class SecurityConfig {
     };
 
     private static final String[] PUBLIC_GET_ENDPOINTS = {
-        "/auth/google/login"
+        "/auth/google/login",
+        // Avatars are shown by <img> tags, which cannot send a token; the file names are random UUIDs.
+        "/users/public/avatars/**"
     };
 
     @Bean

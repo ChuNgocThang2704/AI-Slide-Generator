@@ -1,12 +1,14 @@
+"""Kiểm tra khi chỉ có Gemini (không có máy tự host), bài làm từ tài liệu vẫn đi đúng luồng lập dàn ý rồi viết."""
+
 import asyncio
 
+import services.content.extractor as extractor_module
 from services.content.extractor import ContentExtractor
 
 
 def test_gemini_only_document_uses_full_generation_pipeline(monkeypatch):
     extractor = ContentExtractor.__new__(ContentExtractor)
     extractor.model_name = "Qwen3-VL-8B"
-    extractor.vllm_available = False
     extractor.gemini_available = True
     extractor._slide_lang_hint = "auto"
     extractor._lecture_mode = False
@@ -20,23 +22,15 @@ def test_gemini_only_document_uses_full_generation_pipeline(monkeypatch):
 
     calls = []
 
-    async def run_pipeline(merged_summary, target_slides):
-        calls.append((merged_summary, target_slides))
+    async def outline_first(owner, **kwargs):
+        calls.append(kwargs)
         return {
             "title": "Bao cao nghien cuu",
-            "slides": [
-                {
-                    "title": "Ket qua chinh",
-                    "bullets": ["Do chinh xac dat 95,76% tren tap kiem thu."],
-                }
-            ],
+            "slides": [{"title": "Ket qua chinh", "bullets": ["Do chinh xac dat 95,76% tren tap kiem thu."]}],
+            "_outline_locked": True,
         }
 
-    async def keep_slide_count(structured, **_kwargs):
-        return structured
-
-    monkeypatch.setattr(extractor, "_expand_group_generate_refine_pipeline", run_pipeline)
-    monkeypatch.setattr(extractor, "_ensure_auto_min_slide_count", keep_slide_count)
+    monkeypatch.setattr(extractor_module, "generate_outline_first_deck", outline_first)
     monkeypatch.setattr(
         extractor,
         "_resolve_deck_title",
@@ -52,5 +46,5 @@ def test_gemini_only_document_uses_full_generation_pipeline(monkeypatch):
     )
 
     assert len(calls) == 1
-    assert calls[0][1] == 8
+    assert calls[0]["target_slides"] == 8
     assert result["slides"][0]["title"] == "Ket qua chinh"

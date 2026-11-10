@@ -1,10 +1,12 @@
+"""Kiểm tra các ý chỉ là số liệu đã vẽ thành biểu đồ được bỏ khỏi slide, còn ý có giải thích thì giữ lại."""
+
 import unittest
 
-from services.slide_charts import (
+from services.visuals.charts import (
     _inline_series_candidates, _pair_chart_from_lines, labelled_value_series, _retyped, drop_charted_series_bullets, named_chart_type, normalize_chart_spec,
     suggest_chart_type,
 )
-from services.slide_quality import _CHART_REQUEST
+from services.visuals.visual_plan import _CHART_REQUEST
 
 
 class ChartedSeriesBulletTests(unittest.TestCase):
@@ -105,7 +107,7 @@ if __name__ == "__main__":
 
 class RangeSeriesTests(unittest.TestCase):
     def test_values_over_a_quarter_or_year_range_become_a_chart(self):
-        from services.slide_charts import _range_series_candidates
+        from services.visuals.charts import _range_series_candidates
         board = _range_series_candidates(
             "Revenue in 2025 was 1.2, 1.8, 2.5 and 3.1 million USD in Q1 to Q4; churn fell from 8% to 4.5%.")
         self.assertEqual(board[0]["spec"]["labels"], ["Q1", "Q2", "Q3", "Q4"])
@@ -117,7 +119,7 @@ class RangeSeriesTests(unittest.TestCase):
         self.assertEqual(quarters[0]["spec"]["labels"], ["Quý 1", "Quý 2", "Quý 3"])
 
     def test_a_list_that_does_not_fit_the_range_is_not_charted(self):
-        from services.slide_charts import _range_series_candidates
+        from services.visuals.charts import _range_series_candidates
         self.assertEqual(_range_series_candidates("Revenue was 1.2, 1.8 and 2.5 in Q1 to Q4"), [])
         self.assertEqual(_range_series_candidates("Chương 1 đến chương 4 gồm 3, 5, 7 và 9 bài"), [])
         self.assertEqual(_range_series_candidates("Bài giảng 10 slide, 2 ví dụ, 3 bài tập năm 2024"), [])

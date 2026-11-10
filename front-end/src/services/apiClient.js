@@ -13,6 +13,8 @@ const apiClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
+    // Behind a free ngrok domain, a request without this header gets ngrok's warning page instead.
+    'ngrok-skip-browser-warning': '1',
   },
 });
 
@@ -29,6 +31,9 @@ apiClient.interceptors.request.use((config) => {
 
 const MESSAGE_TRANSLATIONS = {
   'Email or password incorrect': 'Email hoặc mật khẩu không đúng',
+  'Current password incorrect': 'Mật khẩu hiện tại không đúng',
+  'Avatar must be a JPG, PNG or WebP image up to 2MB': 'Ảnh đại diện phải là JPG, PNG hoặc WebP, tối đa 2MB',
+  'Could not save the avatar': 'Không lưu được ảnh đại diện, vui lòng thử lại',
   'User existed': 'Email này đã được đăng ký',
   'User already exists': 'Email này đã được đăng ký',
   'User not existed': 'Không tìm thấy người dùng',

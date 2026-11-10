@@ -1,4 +1,6 @@
-from services.llm_telemetry import monotonic_start, record_llm_call
+"""Kiểm tra nhật ký lời gọi AI chỉ có thông tin mô tả, không có nội dung, và có giới hạn kích thước."""
+
+from services.llm.telemetry import monotonic_start, record_llm_call
 
 
 class _Owner:
@@ -41,4 +43,3 @@ def test_ledger_is_bounded():
         )
 
     assert len(owner._llm_call_ledger) == 500
-

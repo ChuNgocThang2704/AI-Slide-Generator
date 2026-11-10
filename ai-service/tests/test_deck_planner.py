@@ -1,9 +1,11 @@
+"""Kiểm tra quy trình lập dàn ý trước rồi viết: khoá đúng số slide, truyền kế hoạch nội dung, sửa số liệu bịa."""
+
 import asyncio
 import json
 
 import pytest
 
-from services.deck_planner import generate_outline_first_deck
+from services.deck.outline_first import generate_outline_first_deck
 
 
 class FakeExtractor:
@@ -195,3 +197,90 @@ def test_repaired_lecture_outline_keeps_exact_structure_when_role_labels_are_wea
     assert len(deck["slides"]) == 6
     assert deck["_outline_locked"] is True
     assert len(extractor.messages) == 3
+
+
+def test_outline_with_roles_outside_the_set_is_sent_back_and_a_late_stray_role_becomes_concept():
+    outline = [
+        {"index": index + 1, "title": f"Slide {index + 1}", "purpose": "Teach one idea", "required_components": [], "pedagogical_role": "concept", "layout_hint": "text_only"}
+        for index in range(5)
+    ]
+    outline[0]["layout_hint"] = "intro"
+    outline[2]["pedagogical_role"] = "deepening"
+    outline[-1]["layout_hint"] = "thankyou"
+    outline[-1]["pedagogical_role"] = "summary"
+    authored = [
+        {"title": item["title"], "bullets": ["Complete content."], "notes": "Notes.", "layout": item["layout_hint"], "pedagogical_role": "concept"}
+        for item in outline
+    ]
+    authored[-1]["pedagogical_role"] = "summary"
+    extractor = FakeExtractor([
+        {"deck_title": "Functions", "requirement_spec": [], "outline": outline},
+        {"deck_title": "Functions", "requirement_spec": [], "outline": outline},
+        {"title": "Functions", "presentation_mode": "presentation", "slides": authored},
+    ])
+
+    asyncio.run(generate_outline_first_deck(
+        extractor,
+        source_text="Functions group reusable behavior.",
+        user_instruction="Create five slides about functions.",
+        target_slides=5,
+        presentation_mode="presentation",
+        language="en",
+    ))
+
+    assert len(extractor.messages) == 3
+    author_payload = json.loads(extractor.messages[2][-1]["content"])
+    assert author_payload["locked_outline"][2]["pedagogical_role"] == "concept"
+
+
+def _three_slide_outline():
+    return [
+        {"index": 1, "title": "Cover", "purpose": "Open", "pedagogical_role": "concept", "layout_hint": "intro"},
+        {"index": 2, "title": "Idea", "purpose": "Teach", "pedagogical_role": "concept", "layout_hint": "text_only"},
+        {"index": 3, "title": "Close", "purpose": "Recap", "pedagogical_role": "summary", "layout_hint": "thankyou"},
+    ]
+
+
+def test_a_relabelled_closing_slide_takes_its_role_from_the_locked_outline():
+    slides = [{"title": t, "bullets": ["Point."], "notes": "", "pedagogical_role": "concept"} for t in ("Cover", "Idea", "Close")]
+    extractor = FakeExtractor([
+        {"deck_title": "T", "requirement_spec": [], "outline": _three_slide_outline()},
+        {"title": "T", "slides": slides},
+    ])
+    deck = asyncio.run(generate_outline_first_deck(
+        extractor, source_text="Source.", user_instruction="Three slides.", target_slides=3,
+        presentation_mode="presentation", language="en",
+    ))
+    assert deck["slides"][-1]["pedagogical_role"] == "summary"
+    assert len(extractor.messages) == 2  # no repair round for a label
+
+
+def test_the_author_repair_names_the_missing_slides():
+    short = [{"title": t, "bullets": ["Point."], "notes": "", "pedagogical_role": "concept"} for t in ("Cover", "Idea")]
+    full = [*short, {"title": "Close", "bullets": ["Recap."], "notes": "", "pedagogical_role": "summary"}]
+    extractor = FakeExtractor([
+        {"deck_title": "T", "requirement_spec": [], "outline": _three_slide_outline()},
+        {"title": "T", "slides": short},
+        {"title": "T", "slides": full},
+    ])
+    deck = asyncio.run(generate_outline_first_deck(
+        extractor, source_text="Source.", user_instruction="Three slides.", target_slides=3,
+        presentation_mode="presentation", language="en",
+    ))
+    assert len(deck["slides"]) == 3
+    assert "the deck has 2 slides but locked_outline has 3" in extractor.messages[2][-1]["content"]
+
+
+def test_a_broken_author_repair_keeps_the_usable_first_draft():
+    dense = [{"title": t, "bullets": [f"Point {i}." for i in range(9)], "notes": "", "pedagogical_role": "concept"}
+             for t in ("Cover", "Idea", "Close")]
+    extractor = FakeExtractor([
+        {"deck_title": "T", "requirement_spec": [], "outline": _three_slide_outline()},
+        {"title": "T", "slides": dense},
+        "not json",
+    ])
+    deck = asyncio.run(generate_outline_first_deck(
+        extractor, source_text="Source.", user_instruction="Three slides.", target_slides=3,
+        presentation_mode="presentation", language="en",
+    ))
+    assert [slide["title"] for slide in deck["slides"]] == ["Cover", "Idea", "Close"]

@@ -1,0 +1,33 @@
+@startuml seq-xuat-bao-cao
+title Xuất báo cáo thống kê ra Excel (quản trị viên)
+autonumber
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 170
+skinparam ParticipantPadding 4
+
+actor "Quản trị viên" as A
+participant "Trang quản trị\n(AdminRevenuePage /\nAdminActivityPage)" as FE
+participant "API Gateway" as GW
+participant "StatisticController" as SC
+participant "StatisticExportService" as EX
+participant "StatisticService" as ST
+participant "document- / user- /\nsubscription-service" as SV
+
+A -> FE : Đang xem một báo cáo, nhấn "Xuất Excel"
+FE -> GW : GET /api/statistic/dashboard/export?report=revenue|users&startDate&endDate
+GW -> SC : chuyển tiếp (đã xác thực JWT)
+SC -> SC : SecurityConfig: /dashboard/** yêu cầu ROLE_ADMIN
+alt Không phải admin
+  SC --> FE : 403
+else Admin
+  SC -> EX : export(report, startDate, endDate)
+  EX -> ST : getRevenueDashboard() hoặc getUsersDashboard()\n(cùng hàm với màn hình)
+  ST -> SV : lấy số liệu thô qua API nội bộ
+  SV --> ST : số liệu
+  ST --> EX : summary, phân bổ, theo ngày, top người dùng
+  EX -> EX : tạo workbook: sheet Tổng quan (kỳ này, kỳ trước,\ntăng trưởng, "Mới" khi kỳ trước = 0) và các sheet chi tiết
+  EX --> SC : byte[] .xlsx
+  SC --> FE : 200, Content-Disposition: attachment
+  FE --> A : Tải về bao-cao-...xlsx
+end
+@enduml

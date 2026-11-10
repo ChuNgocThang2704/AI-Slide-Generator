@@ -1,12 +1,13 @@
+"""Kiểm tra định dạng chung của lỗi chất lượng: chuẩn hoá lỗi kiểu cũ, từ chối dữ liệu sai, sửa đúng trường."""
+
 import asyncio
 import json
 
-from services.deck_coherence import _refine
-from services.quality_issues import (
+from services.quality.deck_coherence import _refine
+from services.quality.issues import (
     IssueSeverity,
     QualityIssue,
     normalize_quality_issue,
-    normalize_quality_issues,
 )
 
 
@@ -56,19 +57,6 @@ def test_rejects_invalid_slide_field_and_low_quality_payload():
         },
         slide_count=2,
     ) is None
-
-
-def test_deduplicates_same_slide_type_and_field_target():
-    issues = normalize_quality_issues(
-        [
-            {"index": 0, "type": "weak_support", "severity": "medium", "instruction": "Add evidence"},
-            {"slide_index": 0, "issue_type": "weak_support", "severity": "high", "instruction": "Ground it"},
-        ],
-        slide_count=1,
-    )
-
-    assert len(issues) == 1
-    assert issues[0]["target_fields"] == ["title", "bullets", "notes"]
 
 
 def test_targeted_refine_preserves_fields_outside_issue_contract():

@@ -17,7 +17,7 @@ The Azure override limits Java heap/container memory and binds database ports to
 Docker is enabled on boot; containers use `restart: unless-stopped`.
 
 This deployment initializes new databases; it does not migrate existing local data.
-AI provider settings are loaded from `ai-service/backend/.env`; model availability is independent of container health.
+AI provider settings are loaded from `ai-service/app/.env`; model availability is independent of container health.
 After changing that file, recreate both AI services with the Compose command above.
 Port 80 is externally reachable. Port 5173 is also published by Docker but requires an Azure network rule if needed.
 

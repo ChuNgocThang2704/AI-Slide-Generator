@@ -1,5 +1,7 @@
-from routes.api import _remove_absent_chart_references
-from services.deck_contract import _boundary_visual_issues, _flatten_boundary_visuals
+"""Kiểm tra bản spec cuối nhất quán: bỏ câu nhắc tới biểu đồ không có, bảng ở slide kết thành câu hỏi và ghi chú."""
+
+from services.deck.spec_payload import remove_absent_chart_references
+from services.deck.finalize import _boundary_visual_issues, _flatten_boundary_visuals
 
 
 def test_removes_vietnamese_chart_promise_when_chart_is_absent():
@@ -8,13 +10,13 @@ def test_removes_vietnamese_chart_promise_when_chart_is_absent():
         "Biểu đồ minh họa so sánh dữ liệu thực tế và dự báo AI.",
     ]
 
-    assert _remove_absent_chart_references(bullets, has_chart=False) == [bullets[0]]
+    assert remove_absent_chart_references(bullets, has_chart=False) == [bullets[0]]
 
 
 def test_preserves_chart_promise_when_chart_exists():
     bullets = ["The chart shows quarterly adoption rates."]
 
-    assert _remove_absent_chart_references(bullets, has_chart=True) == bullets
+    assert remove_absent_chart_references(bullets, has_chart=True) == bullets
 
 
 def test_closing_table_is_flattened_to_visible_questions_and_notes():

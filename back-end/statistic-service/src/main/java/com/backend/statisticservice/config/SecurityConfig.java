@@ -28,6 +28,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception {
         httpSecurity.authorizeHttpRequests(request -> request
+                .requestMatchers("/dashboard/me").authenticated()
                 .requestMatchers("/dashboard/**").hasAuthority("ROLE_ADMIN")
                 .requestMatchers("/internal/**").permitAll()
                 .anyRequest().authenticated());

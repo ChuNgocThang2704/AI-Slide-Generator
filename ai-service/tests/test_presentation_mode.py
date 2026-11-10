@@ -1,11 +1,13 @@
+"""Kiểm tra phân loại bài giảng hay thuyết trình: Qwen chắc chắn thì dùng, không chắc thì hỏi Gemini, không rõ thì trung tính."""
+
 import asyncio
 
-from services.presentation_mode import classify_presentation_mode, lock_presentation_mode
+from services.deck.presentation_mode import classify_presentation_mode, lock_presentation_mode
 
 
 class FakeExtractor:
     def __init__(self, responses=None, *, vllm=True, gemini=True):
-        self.vllm_available = vllm
+        self.primary_available = vllm
         self.gemini_available = gemini
         self.responses = responses or {}
         self.calls = []
@@ -45,8 +47,15 @@ def test_rule_fallback_when_no_provider():
         "Chapter 3 Functions. Learning objectives. Exercise 3.1.",
         "Create slides",
     ))
-    assert decision["mode"] == "lecture"
+    assert decision["mode"] == "presentation"
     assert decision["provider"] == "rule_fallback"
+
+
+def test_undecided_request_defaults_to_a_neutral_deck():
+    # No exercises or knowledge checks the user did not ask for; a lecturer who wants them picks "lecture".
+    extractor = FakeExtractor(vllm=False, gemini=False)
+    decision = asyncio.run(classify_presentation_mode(extractor, "Quarterly sales overview", "Create slides"))
+    assert decision["mode"] == "presentation"
 
 
 def test_lock_mode_overrides_model_deck_mode():

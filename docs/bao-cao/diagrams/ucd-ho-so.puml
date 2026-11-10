@@ -1,0 +1,25 @@
+@startuml ucd-ho-so
+left to right direction
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #F4F3FF
+  BorderColor #6C63FF
+}
+actor "Người dùng" as U
+rectangle "Hồ sơ người dùng" {
+  usecase "Hồ sơ người dùng" as M
+  usecase "Đăng nhập" as L
+  usecase "Xem thông tin tài khoản" as V
+  usecase "Cập nhật thông tin" as E
+  usecase "Cập nhật ảnh đại diện" as AV
+  usecase "Đổi mật khẩu" as PW
+  usecase "Xem thống kê sử dụng" as S
+}
+U --> M
+M ..> L : <<include>>
+M ..> V : <<include>>
+E .> M : <<extend>>
+AV .> M : <<extend>>
+PW .> M : <<extend>>
+S .> M : <<extend>>
+@enduml

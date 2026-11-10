@@ -1,80 +1,34 @@
+"""Kiểm tra chất lượng bài giảng: thứ tự giảng rồi kiểm tra, trang nguồn của slide, bố cục bảng và biểu đồ hợp lệ."""
+
 import asyncio
 import unittest
 from unittest.mock import patch
 
-from routes.api import (
-    _build_slide_spec_payload,
-    _clean_visual_schema_bullets,
-    _infer_slide_layout,
-    _resolve_unique_visual_specs,
-    _structured_content_from_spec_payload,
+from services.deck.spec_payload import (
+    build_slide_spec_payload,
+    clean_visual_schema_bullets,
+    infer_slide_layout,
+    resolve_unique_visual_specs,
+    structured_content_from_spec_payload,
 )
-from services.content_extractor import ContentExtractor
-from services.lecture_quality import (
+from services.content.extractor import ContentExtractor
+from services.deck.lecture_mode import (
     attach_source_page_provenance,
     build_source_page_index,
-    detect_lecture_mode,
     enrich_lecture_deck,
-    enforce_instructional_requirements,
-    instructional_requirements,
-    missing_instructional_requirements,
     order_lecture_assessment_slides,
     excerpt_from_source_pages,
     has_explicit_structural_scope,
     lecture_prompt_block,
     select_relevant_source_excerpt,
 )
-from services.slide_quality import _preserve_lecture_density, _preserve_slide_layouts
-from services.slide_tables import _table_spec_has_text_evidence
-from services.slide_text_quality import _deck_title_needs_review, _sanitize_inline_markup
-from services.text_utils import plain_slide_text
+from services.quality.source_grounding import _preserve_lecture_density, _preserve_slide_layouts
+from services.visuals.tables import _table_spec_has_text_evidence
+from services.quality.text_review import _deck_title_needs_review, _sanitize_inline_markup
+from services.quality.slide_text import plain_slide_text
 
 
 class LectureQualityTests(unittest.TestCase):
-    def test_instructional_requirements_detect_vi_and_en_requests(self):
-        self.assertEqual(
-            instructional_requirements(
-                "Có ví dụ, lỗi thường gặp và câu hỏi kiểm tra cuối bài."
-            ),
-            ["worked_example", "common_mistakes", "knowledge_check"],
-        )
-        self.assertEqual(
-            instructional_requirements("Include a worked example, common mistakes, and a quiz."),
-            ["worked_example", "common_mistakes", "knowledge_check"],
-        )
-
-    def test_final_contract_preserves_count_and_adds_real_knowledge_questions(self):
-        deck = {
-            "title": "Hàm trong Python",
-            "presentation_mode": "lecture",
-            "slides": [
-                {"title": "Hàm trong Python", "layout": "intro", "bullets": ["Tổng quan."]},
-                {"title": "Định nghĩa hàm", "pedagogical_role": "concept", "bullets": ["Hàm gom logic tái sử dụng."]},
-                {"title": "Tham số", "pedagogical_role": "concept", "bullets": ["Tham số nhận dữ liệu đầu vào."]},
-                {"title": "Giá trị trả về", "pedagogical_role": "concept", "bullets": ["return gửi kết quả về nơi gọi."]},
-                {"title": "Tổng kết", "layout": "thankyou", "pedagogical_role": "summary", "bullets": ["Ôn tập."]},
-            ],
-        }
-        result = enforce_instructional_requirements(
-            deck,
-            "Tạo bài giảng có ví dụ và câu hỏi kiểm tra cuối bài.",
-        )
-        self.assertEqual(len(result["slides"]), len(deck["slides"]))
-        check = next(slide for slide in result["slides"] if slide.get("pedagogical_role") == "knowledge_check")
-        self.assertTrue(all("?" in bullet for bullet in check["bullets"]))
-        self.assertTrue(any(slide.get("pedagogical_role") == "worked_example" for slide in result["slides"]))
-
-    def test_one_combined_slide_does_not_satisfy_two_distinct_requirements(self):
-        deck = {"slides": [{
-            "title": "Lỗi thường gặp và ví dụ",
-            "pedagogical_role": "worked_example",
-            "bullets": ["Ví dụ minh họa một lỗi phổ biến."],
-        }]}
-        missing = missing_instructional_requirements(
-            deck, "Có một ví dụ và một slide lỗi thường gặp."
-        )
-        self.assertEqual(len(missing), 1)
-
     def test_assessment_is_moved_after_instruction_without_changing_count(self):
         deck = {
             "presentation_mode": "lecture",
@@ -117,67 +71,8 @@ class LectureQualityTests(unittest.TestCase):
         self.assertEqual(result["slides"][0]["source_pages"], [2])
         self.assertEqual(result["slides"][0]["title"], deck["slides"][0]["title"])
 
-    def test_detects_textbook_but_not_generic_business_prompt(self):
-        textbook = (
-            "[[SOURCE_PAGE:1]]\nChapter 3 Functions\n"
-            "3.1 Function calls\nExample 3.1 demonstrates a function call.\n"
-            "[[SOURCE_PAGE:2]]\n3.2 Math functions\nExercise 3.2 asks students to practice."
-        )
-        self.assertTrue(detect_lecture_mode(textbook))
-        self.assertFalse(
-            detect_lecture_mode(
-                "Create a sales presentation about quarterly revenue and market growth."
-            )
-        )
-
-    def test_explicit_lecture_request_enables_mode(self):
-        self.assertTrue(
-            detect_lecture_mode(
-                "Python functions",
-                "Create a lecture for beginner students with learning objectives.",
-            )
-        )
-
-    def test_generic_slide_wording_does_not_override_textbook_source(self):
-        textbook = (
-            "Chapter 2 Variables and Statements. Learning objectives and exercises. "
-            "This lesson is part of a programming course curriculum."
-        )
-        self.assertTrue(
-            detect_lecture_mode(
-                textbook,
-                "Create 8 English presentation slides introducing the key ideas.",
-            )
-        )
-        self.assertTrue(
-            detect_lecture_mode(
-                textbook,
-                "Tao 8 slide tieng Viet gioi thieu cac kien thuc quan trong.",
-            )
-        )
-
-    def test_explicit_non_lecture_request_overrides_textbook_source(self):
-        textbook = (
-            "Chapter 2 Variables and Statements. Learning objectives and exercises. "
-            "This lesson is part of a programming course curriculum."
-        )
-        self.assertFalse(
-            detect_lecture_mode(
-                textbook,
-                "Create 8 presentation slides, not a lecture.",
-            )
-        )
-
-    def test_explicit_lecture_still_wins_when_request_mentions_slides(self):
-        self.assertTrue(
-            detect_lecture_mode(
-                "Chapter 2 Variables",
-                "Create 10 lecture slides with learning objectives and examples.",
-            )
-        )
-
     def test_chart_layout_requires_a_valid_chart_payload(self):
-        layout, primary = _infer_slide_layout(
+        layout, primary = infer_slide_layout(
             None,
             None,
             None,
@@ -194,7 +89,7 @@ class LectureQualityTests(unittest.TestCase):
             "data:",
             "year: 2018, revenue: 8",
         ]
-        cleaned = _clean_visual_schema_bullets(
+        cleaned = clean_visual_schema_bullets(
             bullets,
             title="Doanh thu TMĐT Việt Nam",
             has_chart=False,
@@ -203,7 +98,7 @@ class LectureQualityTests(unittest.TestCase):
         self.assertIn("chưa đủ", cleaned[0])
 
     def test_valid_chart_hides_schema_without_adding_warning(self):
-        cleaned = _clean_visual_schema_bullets(
+        cleaned = clean_visual_schema_bullets(
             ["chart", "type: line", "labels: 2020 | 2021", "values: 8 | 12"],
             title="Revenue",
             has_chart=True,
@@ -216,183 +111,46 @@ class LectureQualityTests(unittest.TestCase):
         self.assertIn("valid code", contract)
         self.assertIn("unsupported absolutes", contract)
 
-    def test_vietnamese_lecture_request_in_source_enables_mode(self):
-        self.assertTrue(
-            detect_lecture_mode(
-                "Tạo 12 slide bài giảng bằng tiếng Việt cho sinh viên mới bắt đầu.",
-                "",
-            )
-        )
-
-    def test_enrichment_adds_roles_and_matches_source_pages(self):
+    def test_enrichment_keeps_the_authors_roles_and_matches_source_pages(self):
         source = (
             "[[SOURCE_PAGE:10]]\n"
             "A variable is a name that refers to a value. Assignment creates a variable.\n"
             "[[SOURCE_PAGE:11]]\n"
             "Python functions can take arguments and return values. Function calls use parentheses.\n"
-            "[[SOURCE_PAGE:12]]\n"
-            "Exercises ask students to define a function and inspect its return value.\n"
         )
         deck = {
             "title": "Python Foundations",
             "presentation_mode": "lecture",
+            "learning_objectives": ["Explain function calls.", "Use return values."],
             "slides": [
-                {
-                    "title": "Learning Objectives",
-                    "bullets": ["Explain how Python function calls use arguments and return values."],
-                    "notes": "Introduce the expected learning outcome.",
-                },
-                {
-                    "title": "Function Calls",
-                    "bullets": ["Python function calls use parentheses and may return values."],
-                    "notes": "Explain the mechanics of a function call.",
-                },
-                {
-                    "title": "Practice Exercise",
-                    "bullets": ["Define a function and inspect the value it returns."],
-                    "notes": "Ask learners to complete the exercise.",
-                },
+                {"title": "Python Foundations", "layout": "intro", "bullets": ["Overview."]},
+                {"title": "Goals", "pedagogical_role": "learning_objectives", "bullets": ["Old goal."]},
+                {"title": "Function Calls", "bullets": ["Python function calls use parentheses and may return values."]},
+                {"title": "Try it", "pedagogical_role": "practice", "bullets": ["Define a function."]},
+                {"title": "Closing", "layout": "thankyou", "bullets": ["Review."]},
             ],
         }
         result = enrich_lecture_deck(deck, source)
-        self.assertEqual(result["presentation_mode"], "lecture")
-        self.assertEqual(result["slides"][0]["pedagogical_role"], "learning_objectives")
-        self.assertIn(11, result["slides"][1]["source_pages"])
-        self.assertEqual(result["slides"][2]["pedagogical_role"], "practice")
-        self.assertTrue(result["learning_objectives"])
+        roles = [slide["pedagogical_role"] for slide in result["slides"]]
+        self.assertEqual(roles, ["concept", "learning_objectives", "concept", "practice", "summary"])
+        self.assertEqual(result["slides"][1]["bullets"], ["Explain function calls.", "Use return values.", "Old goal."])
+        self.assertIn(11, result["slides"][2]["source_pages"])
 
-    def test_enrichment_inserts_missing_learning_objectives_slide(self):
-        deck = {
-            "title": "Python Variables",
-            "presentation_mode": "lecture",
-            "learning_objectives": [
-                "Explain variables and assignment.",
-                "Apply expressions in short programs.",
-            ],
-            "slides": [
-                {
-                    "title": "Python Variables",
-                    "layout": "intro",
-                    "bullets": ["A beginner lecture."],
-                },
-                {
-                    "title": "Variables and Assignment",
-                    "layout": "normal",
-                    "bullets": ["A variable refers to a value."],
-                },
-            ],
-        }
-
-        result = enrich_lecture_deck(deck, "", "Create a lecture in English.")
-
-        self.assertEqual(result["slides"][0]["layout"], "intro")
-        self.assertEqual(result["slides"][1]["pedagogical_role"], "learning_objectives")
-        self.assertEqual(result["slides"][1]["title"], "Learning Objectives")
-
-    def test_enrichment_derives_objectives_from_real_slide_topics(self):
-        deck = {
-            "title": "Python Variables",
-            "presentation_mode": "lecture",
-            "learning_objectives": [],
-            "slides": [
-                {"title": "Python Variables", "layout": "intro", "bullets": ["Overview."]},
-                {"title": "Assignment Statements", "bullets": ["Assignment binds a name."]},
-                {"title": "Expression Evaluation", "bullets": ["Operators produce values."]},
-                {"title": "Operator Precedence", "bullets": ["Precedence controls order."]},
-                {"title": "Summary", "layout": "thankyou", "bullets": ["Review."]},
-            ],
-        }
-
-        result = enrich_lecture_deck(deck, "", "Create a beginner lecture in English.")
-
-        objective_slide = next(
-            slide
-            for slide in result["slides"]
-            if slide.get("pedagogical_role") == "learning_objectives"
-        )
-        self.assertEqual(objective_slide["title"], "Learning Objectives")
-        self.assertGreaterEqual(len(objective_slide["bullets"]), 2)
-        self.assertTrue(any("assignment" in item.lower() for item in objective_slide["bullets"]))
-
-    def test_enrichment_reuses_knowledge_check_as_requested_practice(self):
+    def test_enrichment_never_writes_or_adds_slides(self):
         deck = {
             "title": "Biến trong Python",
             "presentation_mode": "lecture",
-            "learning_objectives": ["Giải thích biến.", "Vận dụng phép gán."],
-            "slides": [
-                {"title": "Biến trong Python", "layout": "intro", "bullets": ["Tổng quan."]},
-                {
-                    "title": "Kiểm tra lỗi phép gán",
-                    "pedagogical_role": "knowledge_check",
-                    "bullets": ["Tìm lỗi trong đoạn mã."],
-                },
-                {"title": "Tổng kết", "layout": "thankyou", "bullets": ["Ôn tập."]},
-            ],
-        }
-
-        result = enrich_lecture_deck(
-            deck,
-            "",
-            "Tạo bài giảng có một slide bài tập thực hành.",
-        )
-
-        practice = next(
-            slide for slide in result["slides"] if slide.get("pedagogical_role") == "practice"
-        )
-        self.assertIn("Bài tập thực hành", practice["title"])
-        self.assertEqual(practice["bullets"], ["Tìm lỗi trong đoạn mã."])
-
-    def test_enrichment_reuses_existing_objective_titled_slide(self):
-        deck = {
-            "title": "Biến trong Python",
-            "presentation_mode": "lecture",
-            "learning_objectives": ["Giải thích biến.", "Vận dụng phép gán."],
-            "slides": [
-                {"title": "Biến trong Python", "layout": "intro", "bullets": ["Tổng quan."]},
-                {
-                    "title": "Giới thiệu và Mục tiêu bài học",
-                    "pedagogical_role": "concept",
-                    "bullets": ["Nội dung bài học."],
-                },
-                {"title": "Phép gán", "bullets": ["Phép gán liên kết tên với giá trị."]},
-                {"title": "Tổng kết", "layout": "thankyou", "bullets": ["Ôn tập."]},
-            ],
-        }
-
-        result = enrich_lecture_deck(deck, "", "Tạo bài giảng bằng tiếng Việt.")
-        objective_slides = [
-            slide
-            for slide in result["slides"]
-            if slide.get("pedagogical_role") == "learning_objectives"
-        ]
-
-        self.assertEqual(len(objective_slides), 1)
-        self.assertEqual(objective_slides[0]["bullets"], deck["learning_objectives"])
-
-    def test_enrichment_creates_requested_practice_from_content_fallback(self):
-        deck = {
-            "title": "Biến trong Python",
-            "presentation_mode": "lecture",
-            "learning_objectives": ["Giải thích biến.", "Vận dụng phép gán."],
             "slides": [
                 {"title": "Biến trong Python", "layout": "intro", "bullets": ["Tổng quan."]},
                 {"title": "Phép gán", "bullets": ["Phép gán liên kết tên với giá trị."]},
-                {"title": "Từ khóa", "bullets": ["Không dùng từ khóa làm tên biến."]},
                 {"title": "Tổng kết", "layout": "thankyou", "bullets": ["Ôn tập."]},
             ],
         }
-
-        result = enrich_lecture_deck(
-            deck,
-            "",
-            "Tạo bài giảng có một slide bài tập thực hành.",
+        result = enrich_lecture_deck(deck, "", locked_mode="lecture")
+        self.assertEqual(
+            [(slide["title"], slide["bullets"]) for slide in result["slides"]],
+            [(slide["title"], slide["bullets"]) for slide in deck["slides"]],
         )
-        practice = next(
-            slide for slide in result["slides"] if slide.get("pedagogical_role") == "practice"
-        )
-
-        self.assertIn("Bài tập thực hành", practice["title"])
-        self.assertEqual(len(practice["bullets"]), 3)
 
     def test_enrichment_merges_or_removes_dangling_bullet_labels(self):
         deck = {
@@ -454,9 +212,10 @@ class LectureQualityTests(unittest.TestCase):
             "title": "Python Functions",
             "presentation_mode": "lecture",
             "slides": [
-                {"title": "Introduction to Functions", "bullets": ["Why functions matter."]},
+                {"title": "Introduction to Functions", "layout": "intro", "bullets": ["Why functions matter."]},
                 {"title": "Function Calls", "bullets": ["A call executes a function."]},
-                {"title": "Learning Objectives", "bullets": ["Explain parameters and return values."]},
+                {"title": "Learning Objectives", "pedagogical_role": "learning_objectives",
+                 "bullets": ["Explain parameters and return values."]},
             ],
         }
         result = enrich_lecture_deck(deck, "")
@@ -504,7 +263,7 @@ class LectureQualityTests(unittest.TestCase):
                 }
             ],
         }
-        payload = _build_slide_spec_payload(
+        payload = build_slide_spec_payload(
             task_id="lecture-test",
             structured_content=structured,
             chart_specs={},
@@ -517,7 +276,7 @@ class LectureQualityTests(unittest.TestCase):
         self.assertEqual(slide["pedagogical_role"], "concept")
         self.assertEqual(slide["source_pages"], [4])
 
-        restored = _structured_content_from_spec_payload(payload)
+        restored = structured_content_from_spec_payload(payload)
         self.assertEqual(restored["presentation_mode"], "lecture")
         self.assertEqual(restored["slides"][0]["presentation_mode"], "lecture")
         self.assertEqual(restored["slides"][0]["source_pages"], [4])
@@ -528,7 +287,7 @@ class LectureQualityTests(unittest.TestCase):
             "_slide_count_notice": "Reduced from 8 to 5 slides: source has too few facts.",
             "slides": [{"title": "Intro", "bullets": ["Overview"]}],
         }
-        payload = _build_slide_spec_payload(
+        payload = build_slide_spec_payload(
             task_id="sparse-test",
             structured_content=structured,
             chart_specs={},
@@ -545,7 +304,7 @@ class LectureQualityTests(unittest.TestCase):
             "title": "Normal Deck",
             "slides": [{"title": "Intro", "bullets": ["Overview"]}],
         }
-        payload = _build_slide_spec_payload(
+        payload = build_slide_spec_payload(
             task_id="normal-test",
             structured_content=structured,
             chart_specs={},
@@ -627,9 +386,35 @@ class LectureQualityTests(unittest.TestCase):
         self.assertIn("Fruitful functions", excerpt)
         self.assertNotIn("Network deployment", excerpt)
 
+    def test_long_document_keeps_its_locked_outline(self):
+        extractor = ContentExtractor()
+        extractor.gemini_available = True
+        extractor._chosen_mode = "lecture"
+        planned = {
+            "title": "Chiến tranh thế giới thứ nhất",
+            "_outline_locked": True,
+            "requirement_spec": [{"id": "R1", "requirement": "câu hỏi ôn tập"}],
+            "slides": [
+                {"title": "Chiến tranh thế giới thứ nhất", "layout": "intro", "bullets": ["Tổng quan."]},
+                {"title": "Bảng niên biểu", "table": {"headers": ["Năm", "Sự kiện"], "rows": [["1914", "Bắt đầu"]]}},
+                {"title": "Tổng kết", "layout": "thankyou", "bullets": ["Ôn tập."]},
+            ],
+        }
+
+        async def fake_chunking(*args, **kwargs):
+            return dict(planned)
+
+        extractor._extract_with_chunking = fake_chunking
+        with patch("services.content.extractor.LLM_CHUNK_THRESHOLD", 1000):
+            result = asyncio.run(extractor.extract_and_structure("Nội dung tài liệu. " * 200, source_is_document=True))
+        self.assertTrue(result["_outline_locked"])
+        self.assertEqual(result["requirement_spec"], planned["requirement_spec"])
+        self.assertEqual([slide["title"] for slide in result["slides"]],
+                         [slide["title"] for slide in planned["slides"]])
+
     def test_ai_scope_selection_handles_cross_language_semantic_request(self):
         extractor = ContentExtractor()
-        extractor.vllm_available = True
+        extractor.gemini_available = True
         source = "\n\n".join(
             [
                 "[[SOURCE_PAGE:1]]\nCloud infrastructure overview. " + ("cloud " * 80),
@@ -737,22 +522,6 @@ class LectureQualityTests(unittest.TestCase):
         result = _preserve_slide_layouts(reviewed, original)
         self.assertEqual(result["slides"][0]["layout"], "intro")
         self.assertEqual(result["slides"][1]["layout"], "thankyou")
-
-    def test_unified_review_requires_cover_and_closing_inside_slide_count(self):
-        extractor = ContentExtractor()
-        messages = extractor._build_unified_post_process_messages(
-            {
-                "title": "Python",
-                "slides": [
-                    {"title": "Variables", "bullets": ["Variables hold values."]},
-                    {"title": "Review", "bullets": ["Review the lesson."]},
-                ],
-            }
-        )
-        contract = messages[0]["content"]
-        self.assertIn("layout='intro'", contract)
-        self.assertIn("layout='thankyou'", contract)
-        self.assertIn("exact slide count", contract)
 
     def test_pipeline_guarantees_cover_and_closing_without_extra_slides(self):
         extractor = ContentExtractor()
@@ -1100,7 +869,7 @@ class LectureQualityTests(unittest.TestCase):
             },
         ]
 
-        resolved = _resolve_unique_visual_specs(slides, {0: table}, "table")
+        resolved = resolve_unique_visual_specs(slides, {0: table}, "table")
 
         self.assertNotIn(0, resolved)
         self.assertEqual(resolved[1], table)

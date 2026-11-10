@@ -1,3 +1,5 @@
+"""Kiểm tra công cụ chạy bộ đề gửi đúng dữ liệu (lời nhắn dạng form, tài liệu tải lên dạng file UTF-8)."""
+
 from benchmarks.run_live_case import _submission_payload
 
 

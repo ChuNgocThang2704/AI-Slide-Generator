@@ -20,7 +20,7 @@ Từ thư mục gốc:
 docker compose up -d --build postgres mysql redis rabbitmq user-service subscription-service payment-service document-service template-service notification-service statistic-service api-gateway
 ```
 
-Document-service không còn bắt buộc AI phải khởi động cùng. File `ai-service/backend/.env` cũng là tùy chọn, nên lệnh trên không build hoặc chạy AI. Những API tạo nội dung bằng AI sẽ không hoạt động, còn đăng nhập, admin, subscription, payment, statistic và quản lý dữ liệu vẫn có thể chạy.
+Document-service không còn bắt buộc AI phải khởi động cùng. File `ai-service/app/.env` cũng là tùy chọn, nên lệnh trên không build hoặc chạy AI. Những API tạo nội dung bằng AI sẽ không hoạt động, còn đăng nhập, admin, subscription, payment, statistic và quản lý dữ liệu vẫn có thể chạy.
 
 Muốn chạy cả AI sau này, thêm `ai-service ai-worker` vào danh sách service hoặc chạy `docker compose up -d --build` cho toàn bộ stack.
 

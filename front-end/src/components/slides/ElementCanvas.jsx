@@ -889,7 +889,7 @@ export default function ElementCanvas({
       ) : THEMES[theme] && !slide?.richText?._noOrnaments ? (
         // Custom (uploaded) templates have no built-in ornaments; the fallback
         // decoration would stamp a stray indigo bar on every one of them.
-        <BgDecorations theme={theme} />
+        <BgDecorations theme={theme} elements={elements} />
       ) : null}
       {Array.isArray(slide?.richText?._decor) && slide.richText._decor.length > 0 && (
         <TemplateArt

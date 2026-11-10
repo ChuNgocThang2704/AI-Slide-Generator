@@ -86,6 +86,7 @@ public class UserService {
                 .email(email)
                 .username(generateUsernameFromEmail(email))
                 .password(passwordEncoder.encode(request.getPassword()))
+                .passwordSet(true)
                 .status(request.getStatus() != null ? request.getStatus() : Status.USER_STATUS.ACTIVE)
                 .emailVerified(request.getEmailVerified() == null || request.getEmailVerified())
                 .roles(resolveRoles(request.getRoles()))
@@ -120,6 +121,7 @@ public class UserService {
         }
         if (request.getPassword() != null && !request.getPassword().isBlank()) {
             user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setPasswordSet(true);
         }
         if (request.getStatus() != null) {
             user.setStatus(request.getStatus());
@@ -169,7 +171,14 @@ public class UserService {
             profile.setDateOfBirth(request.getDateOfBirth());
         }
         if (request.getPassword() != null && !request.getPassword().isEmpty()) {
+            boolean ownAccount = user.getId().toString().equals(
+                    SecurityContextHolder.getContext().getAuthentication().getName());
+            if (ownAccount && hasPassword(user) && (request.getCurrentPassword() == null
+                    || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword()))) {
+                throw new AppException(ErrorCode.CURRENT_PASSWORD_INCORRECT);
+            }
             user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setPasswordSet(true);
         }
         if (request.getFullName() != null) {
             profile.setFullName(request.getFullName());
@@ -236,18 +245,23 @@ public class UserService {
         return toUserResponse(userEntity);
     }
 
-    private UserResponse toUserResponse(UserEntity userEntity) {
+    UserResponse toUserResponse(UserEntity userEntity) {
         return UserResponse.builder()
                 .id(userEntity.getId())
                 .username(userEntity.getUsername())
                 .email(userEntity.getEmail())
                 .status(userEntity.getStatus())
                 .emailVerified(userEntity.isEmailVerified())
+                .hasPassword(hasPassword(userEntity))
                 .lastLoginAt(userEntity.getLastLoginAt())
                 .profile(toUserProfileResponse(userEntity.getProfile()))
                 .roles(mapRoles(userEntity.getRoles()))
                 .createdAt(userEntity.getCreatedAt())
                 .build();
+    }
+
+    private static boolean hasPassword(UserEntity user) {
+        return user.getPasswordSet() != null ? user.getPasswordSet() : user.getGoogleId() == null;
     }
 
     private UserProfileResponse toUserProfileResponse(UserProfileEntity profileEntity) {

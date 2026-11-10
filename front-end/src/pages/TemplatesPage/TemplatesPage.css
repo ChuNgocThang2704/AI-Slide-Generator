@@ -11,7 +11,6 @@
 .templates-heading-icon, .templates-empty-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; color: #675ff0; background: rgba(108, 99, 255, .11); border-radius: 8px; }
 .templates-heading-icon { width: 42px; height: 42px; }
 .templates-heading h1 { margin: 0; color: var(--app-text); font-size: 1.55rem; font-weight: 750; }
-.templates-heading p { margin: 5px 0 0; color: var(--app-text-secondary); font-size: .9rem; }
 .templates-upload, .templates-empty-upload { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; cursor: pointer; }
 .templates-upload.is-disabled, .templates-empty-upload.is-disabled { opacity: .7; pointer-events: none; }
 

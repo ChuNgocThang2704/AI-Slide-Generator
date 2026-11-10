@@ -32,6 +32,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.Consumer;
 
 @Service
@@ -64,7 +66,108 @@ public class AiService {
         this.restTemplate.getMessageConverters().add(0, new StringHttpMessageConverter(StandardCharsets.UTF_8));
     }
 
-    public JsonNode generateSlides(String prompt, String documentUrl, String fileName, String userRole, boolean fastMode, Consumer<String> taskIdConsumer) throws JsonProcessingException {
+    public JsonNode generateSlides(String prompt, String documentUrl, String fileName, String userRole, boolean fastMode,
+                                   String presentationMode, String outlineTaskId, String outlineJson,
+                                   Consumer<String> taskIdConsumer) throws JsonProcessingException {
+        Map<String, String> extraFields = new LinkedHashMap<>();
+        // A deck written from the outline the user reviewed (see ai-service deck/outline_review.py).
+        if (outlineTaskId != null && !outlineTaskId.isBlank()) {
+            extraFields.put("outline_task_id", outlineTaskId);
+            if (outlineJson != null && !outlineJson.isBlank()) {
+                extraFields.put("outline", outlineJson);
+            }
+        }
+        JsonNode submitResponse = submitGeneration(prompt, documentUrl, fileName, userRole, fastMode, presentationMode, extraFields);
+        if (submitResponse.hasNonNull("deck")) {
+            return submitResponse;
+        }
+
+        String taskId = submitResponse.path("task_id").asText("");
+        if (taskId.isBlank()) {
+            throw new RuntimeException("AI submit response does not contain task_id: " + submitResponse);
+        }
+
+        if (taskIdConsumer != null) {
+            try {
+                taskIdConsumer.accept(taskId);
+            } catch (Exception e) {
+                log.warn("[document-service] Error invoking taskIdConsumer", e);
+            }
+        }
+
+        log.info("[document-service] AI task submitted, task_id={}", taskId);
+        return waitForCompletedSpec(taskId);
+    }
+
+    /**
+     * Asks the AI to plan the outline only, for the user to review before any slide is written.
+     * Returns the AI task id; its status result carries the outline once it is ready.
+     */
+    public String planOutline(String prompt, String documentUrl, String fileName, String userRole,
+                              String presentationMode) throws JsonProcessingException {
+        JsonNode submitResponse = submitGeneration(prompt, documentUrl, fileName, userRole, false, presentationMode,
+                Map.of("outline_only", "true"));
+        String taskId = submitResponse.path("task_id").asText("");
+        if (taskId.isBlank()) {
+            throw new AppException(ErrorCode.AI_API_ERROR, "AI không trả về mã tác vụ khi lập dàn ý.");
+        }
+        log.info("[document-service] AI outline task submitted, task_id={}", taskId);
+        return taskId;
+    }
+
+    /**
+     * Asks the AI to change the outline under review. {@code outlineJson} is the outline as shown, with the user's own
+     * edits. Returns {outline, deck_title}; the AI also replaces its stored outline, so writing the deck uses it.
+     * On failure the user keeps the outline they had, so the message says so.
+     */
+    public JsonNode reviseOutline(String outlineTaskId, String outlineJson, String instruction, String userRole) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("outline_task_id", outlineTaskId);
+        body.add("instruction", instruction);
+        body.add("outline", outlineJson == null ? "" : outlineJson);
+        body.add("plan", resolveAiPlan(userRole));
+        try {
+            String response = restTemplate.postForObject(
+                    buildAiUrl("/api/revise-outline"), new HttpEntity<>(body, headers), String.class);
+            return objectMapper.readTree(response);
+        } catch (HttpStatusCodeException e) {
+            int status = e.getStatusCode().value();
+            log.warn("[document-service] Outline revision failed ({}): {}", status, e.getResponseBodyAsString());
+            String message = switch (status) {
+                case 400 -> "Hãy nhập yêu cầu sửa dàn ý.";
+                case 410 -> "Dàn ý đã hết hạn. Hãy quay lại và lập dàn ý mới.";
+                case 429 -> "Dàn ý này đã nhờ AI sửa đủ số lần cho phép. Bạn vẫn sửa tay được, hoặc tạo slide theo "
+                        + "dàn ý hiện tại.";
+                case 409 -> "Gói của bạn tạo tối đa " + maxSlidesOf(e.getResponseBodyAsString()) + " slide, nên AI "
+                        + "không thực hiện được yêu cầu này. Dàn ý vẫn giữ nguyên; hãy bỏ bớt slide hoặc yêu cầu "
+                        + "rút gọn trước.";
+                default -> "AI chưa sửa được dàn ý theo yêu cầu này. Dàn ý vẫn giữ nguyên; bạn có thể diễn đạt lại "
+                        + "yêu cầu hoặc sửa tay.";
+            };
+            throw new AppException(ErrorCode.AI_API_ERROR, message);
+        } catch (Exception e) {
+            log.warn("[document-service] Outline revision failed: {}", e.getMessage());
+            throw new AppException(ErrorCode.AI_API_ERROR,
+                    "AI đang không phản hồi. Dàn ý vẫn giữ nguyên, bạn thử lại sau ít phút.");
+        }
+    }
+
+    /** The plan's slide limit from the AI's 409 reply ({"detail": {"max_slides": n}}), or "số" if it is missing. */
+    private String maxSlidesOf(String body) {
+        try {
+            int max = objectMapper.readTree(body).path("detail").path("max_slides").asInt(0);
+            return max > 0 ? String.valueOf(max) : "số";
+        } catch (Exception ignored) {
+            return "số";
+        }
+    }
+
+    /** Sends one generation request (prompt, source file, plan, mode, extra fields) and returns the AI's reply. */
+    private JsonNode submitGeneration(String prompt, String documentUrl, String fileName, String userRole,
+                                      boolean fastMode, String presentationMode, Map<String, String> extraFields)
+            throws JsonProcessingException {
         String submitUrl = buildAiUrl("/api/generate-slide-spec");
         log.info("[document-service] Calling AI submit endpoint: {}", submitUrl);
 
@@ -83,6 +186,10 @@ public class AiService {
             body.add("plan", resolveAiPlan(userRole));
             body.add("image_limit", null);
             if (fastMode) body.add("fast", "true");
+            if ("lecture".equals(presentationMode) || "presentation".equals(presentationMode)) {
+                body.add("mode", presentationMode);
+            }
+            extraFields.forEach(body::add);
 
             if (tempFile != null && tempFile.exists() && tempFile.length() > 0) {
                 FileSystemResource fileResource = new FileSystemResource(tempFile);
@@ -109,27 +216,7 @@ public class AiService {
 
             HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
             String responseStr = restTemplate.postForObject(submitUrl, requestEntity, String.class);
-            JsonNode submitResponse = objectMapper.readTree(responseStr);
-
-            if (submitResponse.hasNonNull("deck")) {
-                return submitResponse;
-            }
-
-            String taskId = submitResponse.path("task_id").asText("");
-            if (taskId.isBlank()) {
-                throw new RuntimeException("AI submit response does not contain task_id: " + responseStr);
-            }
-
-            if (taskIdConsumer != null) {
-                try {
-                    taskIdConsumer.accept(taskId);
-                } catch (Exception e) {
-                    log.warn("[document-service] Error invoking taskIdConsumer", e);
-                }
-            }
-
-            log.info("[document-service] AI task submitted, task_id={}", taskId);
-            return waitForCompletedSpec(taskId);
+            return objectMapper.readTree(responseStr);
         } catch (HttpStatusCodeException e) {
             String responseBody = e.getResponseBodyAsString();
             String errorMessage = null;

@@ -1,40 +1,29 @@
-# AI slide benchmark
+# benchmarks/ — đo chất lượng AI sinh slide
 
-`cases.json` defines ten stable scenarios from the Phase A audit. It contains no API credentials and does not invoke providers.
+Công cụ chạy ngoài hệ thống để đo chất lượng bài, không chạy trong API hay worker.
 
-Save a generated structured deck as JSON, then run:
+- `cases.json`: bộ đề cố định (lời nhắn, tài liệu, yêu cầu riêng). Không chứa khoá API.
+- `evaluate.py`: chấm một bài đã sinh theo đề, không gọi AI.
+- `run_live_case.py`: gửi một đề tới AI service đang chạy (tắt tạo ảnh) và lưu bài kết quả; có gọi AI, tốn hạn mức.
+- `evaluate_review.py` + `review_defects.json`: đo lượt soát lỗi kiến thức (`services/quality/deck_review.py`) trên
+  các lỗi được cài sẵn. Chỉ chỉnh tiêu chí trên bộ `dev`; bộ `heldout` dùng để đo trung thực.
+- `summarize_quality_passes.py`: tổng hợp nhật ký các lượt soát thành bảng số liệu.
 
 ```powershell
 .\.venv\Scripts\python.exe benchmarks/evaluate.py vi_short_topic outputs\benchmark\vi_short_topic.json
-```
-
-To run one prompt fixture against a running AI service (this invokes the configured
-provider and may use quota), use:
-
-```powershell
 python benchmarks/run_live_case.py vi_short_topic --base-url http://127.0.0.1:8000
+python benchmarks/evaluate_review.py --set heldout --runs 1 --out result.json
 ```
 
-The runner disables image generation and writes the deck plus a task-status record
-under `~/lecgen-benchmark`. If generation succeeded but saving failed, recover the
-existing result without a second provider call using `--task-id TASK_ID`. Its
-`elapsed_seconds` value then measures only the resume/poll operation, not the
-original generation. Document fixtures are uploaded as UTF-8 `.txt` files.
-Revision fixtures are not supported by this runner yet.
+Bài sinh ra được lưu dưới `~/lecgen-benchmark`. Nếu bài đã sinh xong mà lưu lỗi, lấy lại bằng `--task-id TASK_ID`
+mà không gọi AI lần nữa.
 
-The deck API response does not contain the internal LLM-call ledger. An evaluator
-result of `llm_calls: null` means *unavailable*, not zero; use worker telemetry for
-cost and latency analysis.
+## Các file
 
-The offline scorer checks slide count, empty slides, required topic coverage, literal number/date preservation and requested presentation mode. Semantic faithfulness, coherence and note quality still require a separately versioned evaluator; they must not be presented as deterministic scores.
-In particular, `passed_static_checks: true` does **not** mean a document-grounded
-deck is faithful to its source; inspect unsupported explanations, causes and
-recommendations even when all numbers are preserved.
-
-Quality passes emit content-free `[quality_pass]` JSON log lines. After an end-to-end benchmark run, aggregate cost and no-effect rates with:
-
-```powershell
-.\.venv\Scripts\python.exe benchmarks/summarize_quality_passes.py path\to\application.log
-```
-
-Do not remove a pass based on one run. Compare its no-effect rate, LLM calls, latency, and downstream benchmark scores across the complete fixture set first.
+| File | Dùng để làm gì |
+|---|---|
+| `evaluate.py` | Chấm một bài đã sinh theo bộ đề trong cases.json; không gọi AI. |
+| `evaluate_review.py` | Đo services/quality/deck_review.py tìm được lỗi thật đến đâu và có để yên phần viết đúng không. |
+| `provider_smoke.py` | Kiểm tra kết nối tới Gemini bằng một lời gọi một token, không in khoá hay nội dung. |
+| `run_live_case.py` | Chạy một đề trong bộ đề (có phiên bản) trên AI API đang chạy, tắt tạo ảnh, và lưu bài kết quả để chấm. |
+| `summarize_quality_passes.py` | Tổng hợp các sự kiện JSON `[quality_pass]` (không chứa nội dung) trong nhật ký ứng dụng thành bảng số liệu. |

@@ -1,8 +1,10 @@
+"""Kiểm tra viết gọn ý quá dài: chỉ ý dài bị chọn, bản viết lại phải giữ nhãn và không thêm số liệu."""
+
 import asyncio
 import json
 import unittest
 
-from services.slide_density import condense_long_bullets, long_bullets
+from services.quality.density import condense_long_bullets, long_bullets
 
 LONG = "Tư duy liên ngành: Kết hợp tri thức từ lịch sử, kinh tế, tâm lý học và văn học để hình thành góc nhìn đa chiều và toàn diện cho sinh viên năm 2025 trong mọi hoàn cảnh học tập"
 
@@ -54,14 +56,14 @@ class SlideDensityTests(unittest.TestCase):
 
 class LabelledSeriesTests(unittest.TestCase):
     def test_quarters_in_parentheses_and_years_after_a_colon_are_series(self):
-        from services.slide_charts import labelled_value_series
+        from services.visuals.charts import labelled_value_series
         quarters = ["Quý 1 (12 tỷ VNĐ): Khởi động ấn tượng", "Quý 2 (15 tỷ VNĐ): Bứt phá", "Quý 3 (14 tỷ VNĐ): Hạ nhiệt", "Quý 4 (21 tỷ VNĐ): Bùng nổ"]
         self.assertEqual([v for _, v, _ in labelled_value_series(quarters)], [12.0, 15.0, 14.0, 21.0])
         years = ["2021: 5 cuốn", "2022: 8 cuốn", "2023: 12 cuốn"]
         self.assertEqual(len(labelled_value_series(years)), 3)
 
     def test_prose_bullets_and_mixed_units_are_not(self):
-        from services.slide_charts import labelled_value_series
+        from services.visuals.charts import labelled_value_series
         self.assertIsNone(labelled_value_series(["Y tế: hỗ trợ chẩn đoán", "Giáo dục: cá nhân hóa", "Tài chính: phát hiện gian lận"]))
         self.assertIsNone(labelled_value_series(["A (12 tỷ): x", "B (15 %): y", "C (3 người): z"]))
         self.assertIsNone(labelled_value_series(["A (12 tỷ): x", "B (15 tỷ): y"]))

@@ -1,0 +1,25 @@
+@startuml ucd-thong-ke
+left to right direction
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #F4F3FF
+  BorderColor #6C63FF
+}
+actor "Quản trị viên" as A
+rectangle "Xem thống kê" {
+  usecase "Xem thống kê" as M
+  usecase "Đăng nhập" as L
+  usecase "Xem giao diện\nquản trị" as G
+  usecase "Chọn khoảng thời gian" as F
+  usecase "Xem thống kê doanh thu\nvà giao dịch" as R
+  usecase "Xem thống kê người dùng\nvà hoạt động AI" as H
+  usecase "Xuất báo cáo Excel" as X
+}
+A --> M
+M ..> L : <<include>>
+M ..> G : <<include>>
+M ..> F : <<include>>
+R --|> M
+H --|> M
+X .> M : <<extend>>
+@enduml

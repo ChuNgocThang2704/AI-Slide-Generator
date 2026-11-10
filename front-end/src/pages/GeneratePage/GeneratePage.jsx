@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import { projectService, documentService } from '../../services/documentService';
 import { templateService } from '../../services/templateService';
@@ -9,12 +9,25 @@ import { explainGenerationError } from '../../utils/generationErrors';
 import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
 import { useI18n } from '../../i18n/I18nContext';
 import TemplatePreview from '../../components/slides/TemplatePreview';
+import { GenerationPreview, GenerationSteps } from '../../components/generation/GenerationProgress';
+import { generationMessage } from '../../utils/generationStages';
+import { toOutlineSlides } from '../../utils/outlineOrder';
+import OutlineReview from './OutlineReview';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
   LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
-  Clock3, Presentation, ArrowUpRight, Check, Lightbulb,
+  Clock3, Presentation, ArrowUpRight, Check, Lightbulb, GraduationCap, Shapes,
+  ListChecks,
 } from 'lucide-react';
 import './GeneratePage.css';
+
+// What kind of deck to build. "auto" (the default) follows what the user wrote in the prompt and
+// becomes a neutral informative deck when it cannot tell; picking a kind here overrides the prompt.
+const DECK_MODES = [
+  { value: 'auto', label: 'Tự động', hint: 'Theo nội dung bạn viết', icon: Sparkles },
+  { value: 'lecture', label: 'Bài giảng', hint: 'Mục tiêu, ví dụ, câu hỏi', icon: GraduationCap },
+  { value: 'presentation', label: 'Thuyết trình', hint: 'Báo cáo, giới thiệu', icon: Presentation },
+];
 
 const PROMPT_SUGGESTIONS = [
   {
@@ -60,6 +73,14 @@ export default function GeneratePage() {
     prompt: '',
     slideCount: 8,
   });
+  const [deckMode, setDeckMode] = useState('auto');
+  // The outline being reviewed, on its own page (OutlineReview): { taskId, deckTitle, slides: [{ key, source_index,
+  // title, purpose, role }] }. The page shows in the URL (?buoc=dan-y), so the browser's Back returns to the form.
+  const [outlineDraft, setOutlineDraft] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const reviewingOutline = searchParams.get('buoc') === 'dan-y';
+  // What the progress dialog is waiting for: the outline ('outline') or the whole deck ('deck').
+  const [progressKind, setProgressKind] = useState('deck');
   React.useEffect(() => {
     let cancelled = false;
     templateService.getAll()
@@ -128,6 +149,10 @@ export default function GeneratePage() {
 
   // Progress states
   const [showProgress, setShowProgress] = useState(false);
+  // The outline, then the draft, of the deck being generated: shown blurred until the final deck is ready.
+  const [preview, setPreview] = useState(null);
+  const [previewRevealed, setPreviewRevealed] = useState(false);
+  const [drawingImages, setDrawingImages] = useState(false);
   const [progressVal, setProgressVal] = useState(0);
   const [progressStatus, setProgressStatus] = useState(() => tr('Đang gửi nội dung để xử lý...'));
   const [currentProjectId, setCurrentProjectId] = useState(null);
@@ -277,19 +302,7 @@ export default function GeneratePage() {
     return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(date);
   };
 
-  // Lấy câu thông báo tương ứng với % tiến độ
-  const getProgressMessage = (pct, aiStatus) => {
-    if (aiStatus === 'failed' || aiStatus === 'error') {
-      return tr('Có lỗi xảy ra trong quá trình xử lý.');
-    }
-    if (aiStatus === 'cancelled') {
-      return tr('Tác vụ đã bị hủy.');
-    }
-    if (pct >= 100 || aiStatus === 'completed') {
-      return tr('Hoàn thành! Đang chuẩn bị mở trình soạn thảo...');
-    }
-    return tr('Đang xây dựng nội dung và bố cục slide, vui lòng chờ...');
-  };
+  const getProgressMessage = (pct, aiStatus, drawingImages = false) => tr(generationMessage(pct, aiStatus, drawingImages));
 
   // Hủy tác vụ
   const handleCancel = async () => {
@@ -299,7 +312,8 @@ export default function GeneratePage() {
     }
     setShowProgress(false);
     setLoading(false);
-    if (currentProjectId) {
+    // While only the outline is being planned there is no project yet: nothing to cancel on the server.
+    if (progressKind === 'deck' && currentProjectId) {
       try {
         await projectService.cancel(currentProjectId);
         addToast('Đã gửi yêu cầu hủy tác vụ tạo slide', 'info');
@@ -319,8 +333,83 @@ export default function GeneratePage() {
     navigate('/dashboard');
   };
 
+  // Step one: the AI plans the outline only, then the review dialog opens. Every deck goes through this review;
+  // the deck is created only once the user approves the outline.
+  const handlePlanOutline = async () => {
+    if (!promptQuality.valid) {
+      addToast(promptQuality.message, 'error');
+      return;
+    }
+    setGenError(null);
+    setOutlineDraft(null);
+    setProgressKind('outline');
+    setLoading(true);
+    setProgressVal(0);
+    setProgressStatus(tr('AI đang đọc yêu cầu và lập dàn ý...'));
+    setShowProgress(true);
+    let intervalId = null;
+    try {
+      const taskId = await projectService.planOutline({
+        prompt: form.prompt.trim(),
+        fileUrl: uploadedFileData?.fileUrl || null,
+        fileName: uploadedFileData?.fileName || null,
+        sourceDocId: uploadedFileData?.sourceDocId || null,
+        presentationMode: deckMode,
+      });
+      intervalId = setInterval(async () => {
+        try {
+          const res = await projectService.getOutline(taskId);
+          setProgressVal(Math.min(95, res.progress || 0));
+          if (res.status === 'completed') {
+            clearInterval(intervalId);
+            setPollingIntervalId(null);
+            setShowProgress(false);
+            setLoading(false);
+            setOutlineDraft({ taskId, deckTitle: res.deckTitle || '', slides: toOutlineSlides(res.outline) });
+            setSearchParams({ buoc: 'dan-y' });
+          } else if (res.status === 'error' || res.status === 'failed' || res.status === 'cancelled') {
+            clearInterval(intervalId);
+            setPollingIntervalId(null);
+            setShowProgress(false);
+            setLoading(false);
+            setGenError(explainGenerationError(res.errorMessage));
+          }
+        } catch (pollErr) {
+          console.error('Lỗi khi kiểm tra dàn ý:', pollErr);
+        }
+      }, 1500);
+      setPollingIntervalId(intervalId);
+    } catch (err) {
+      if (intervalId) clearInterval(intervalId);
+      setGenError(explainGenerationError(err.message, { status: err.status }));
+      setShowProgress(false);
+      setLoading(false);
+    }
+  };
+
+
+  // Leaving the outline page by its own button drops the outline. The browser's Back only hides the page (the URL
+  // loses ?buoc=dan-y), so Forward shows the same outline again; a new plan replaces it.
+  const leaveOutline = () => {
+    setOutlineDraft(null);
+    if (reviewingOutline) setSearchParams({}, { replace: true });
+  };
+
+  const handleApproveOutline = () => {
+    const reviewed = {
+      taskId: outlineDraft.taskId,
+      slides: outlineDraft.slides.map(({ source_index, title, purpose }) => ({
+        source_index: Number.isInteger(source_index) ? source_index : null,
+        title: title.trim(),
+        purpose: purpose.trim(),
+      })),
+    };
+    leaveOutline();
+    handleCreate(reviewed);
+  };
+
   // Create project
-  const handleCreate = async () => {
+  const handleCreate = async (reviewedOutline = null) => {
     if (!promptQuality.valid) {
       addToast(promptQuality.message, 'error');
       return;
@@ -328,6 +417,14 @@ export default function GeneratePage() {
 
     let intervalId = null;
     setGenError(null);
+    setProgressKind('deck');
+    // An approved outline already fixes the slides, so the preview starts from it: as many cards as the deck will
+    // have, with their titles, until the AI's own preview arrives.
+    setPreview(reviewedOutline?.slides?.length
+      ? { stage: 'outline', slides: reviewedOutline.slides.map(({ title }) => ({ title, bullets: [] })) }
+      : null);
+    setPreviewRevealed(false);
+    setDrawingImages(false);
 
     try {
       setLoading(true);
@@ -335,7 +432,7 @@ export default function GeneratePage() {
       setProgressStatus(tr('Đang chuẩn bị bài trình chiếu...'));
       setShowProgress(true);
       const promptText = form.prompt.trim();
-      
+
       const project = await projectService.create(
         promptText,
         // Every prompt gets its own template, derived from the subject, unless the user picked one.
@@ -345,6 +442,9 @@ export default function GeneratePage() {
         uploadedFileData?.fileName || null,
         uploadedFileData?.fileSize || null,
         uploadedFileData?.sourceDocId || null,
+        false,
+        deckMode,
+        reviewedOutline,
       );
       
       addProject(project);
@@ -370,16 +470,25 @@ export default function GeneratePage() {
           const status = res.aiStatus || 'processing';
           
           setProgressVal(pct);
-          setProgressStatus(getProgressMessage(pct, status));
+          setDrawingImages(Boolean(res.result?.images));
+          setProgressStatus(getProgressMessage(pct, status, Boolean(res.result?.images)));
+          const previewSlides = res.result?.preview?.slides;
+          if (Array.isArray(previewSlides) && previewSlides.length) {
+            setPreview({ stage: res.result.preview.stage, slides: previewSlides });
+          }
 
           if (res.projectStatus === 1) {
             clearInterval(intervalId);
             setPollingIntervalId(null);
             updateProject(project.id, { status: 1 });
-            setShowProgress(false);
-            setLoading(false);
             addToast('🎉 Tạo slide thành công!', 'success');
-            navigate(`/editor/${project.id}`);
+            // The blurred draft comes into focus for a moment before the finished deck opens.
+            setPreviewRevealed(true);
+            setTimeout(() => {
+              setShowProgress(false);
+              setLoading(false);
+              navigate(`/editor/${project.id}`);
+            }, 700);
           } else if (status === 'failed' || status === 'error' || res.projectStatus === 2) {
             clearInterval(intervalId);
             setPollingIntervalId(null);
@@ -411,11 +520,20 @@ export default function GeneratePage() {
   return (
     <div className="gen2-page page-enter">
       <div className="gen2-bg" />
+      {outlineDraft && reviewingOutline ? (
+        <OutlineReview
+          draft={outlineDraft}
+          setDraft={setOutlineDraft}
+          prompt={form.prompt.trim()}
+          fileName={uploadedFileData?.fileName || ''}
+          onBack={leaveOutline}
+          onApprove={handleApproveOutline}
+        />
+      ) : (<>
       <div className="gen2-header">
         <h1 className="gen2-title">
           <Sparkles size={26} className="gen2-title-icon" /> {tr('Tạo slide với AI')}
         </h1>
-        <p className="gen2-desc">{tr('Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn')}</p>
       </div>
       <div className="gen2-workspace">
         <aside className="gen2-context-panel gen2-recent-panel" aria-labelledby="gen-recent-title">
@@ -498,7 +616,7 @@ export default function GeneratePage() {
                         <button type="button" className="gen2-error-btn primary" onClick={() => navigate('/pricing')}>{tr('Nâng cấp gói')}</button>
                       )}
                       {genError.action === 'retry' && (
-                        <button type="button" className="gen2-error-btn primary" onClick={handleCreate} disabled={loading}>{tr('Thử lại')}</button>
+                        <button type="button" className="gen2-error-btn primary" onClick={handlePlanOutline} disabled={loading}>{tr('Thử lại')}</button>
                       )}
                       <button type="button" className="gen2-error-btn" onClick={() => setGenError(null)}>{tr('Đóng')}</button>
                     </div>
@@ -526,6 +644,28 @@ export default function GeneratePage() {
                   disabled={loading || uploading}
                 >
                   {tr(suggestion.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Kind of deck */}
+          <div className="gen2-field">
+            <label className="gen2-label"><Shapes size={15} /> {tr('Loại bài')}</label>
+            <div className="gen2-mode-grid" role="radiogroup" aria-label={tr('Loại bài')}>
+              {DECK_MODES.map(({ value, label, hint, icon: Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={deckMode === value}
+                  className={`gen2-count-btn gen2-mode-btn${deckMode === value ? ' active' : ''}`}
+                  onClick={() => setDeckMode(value)}
+                  disabled={loading || uploading}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <b>{tr(label)}</b>
+                  <span>{tr(hint)}</span>
                 </button>
               ))}
             </div>
@@ -584,7 +724,7 @@ export default function GeneratePage() {
           <button
             id="create-btn"
             className="btn btn-primary btn-lg gen2-submit"
-            onClick={handleCreate}
+            onClick={handlePlanOutline}
             disabled={loading || uploading || !promptQuality.valid}
           >
             {loading && !showProgress ? (
@@ -593,7 +733,7 @@ export default function GeneratePage() {
               </>
             ) : (
               <>
-                <Sparkles size={18} /> {tr('Tạo slide ngay')} <ChevronRight size={18} />
+                <ListChecks size={18} /> {tr('Lập dàn ý')} <ChevronRight size={18} />
               </>
             )}
           </button>
@@ -692,17 +832,19 @@ export default function GeneratePage() {
         </aside>
       </div>
 
+      </>)}
+
       {/* Progress Loading Glassmorphism Modal */}
       {showProgress && (
         <div className="gen2-progress-overlay">
           <div className="gen2-progress-modal">
             <div className="gen2-progress-header">
               <Sparkles size={32} className="gen2-progress-sparkle spin-slow" />
-              <h3>{tr('Đang tạo bài trình chiếu')}</h3>
+              <h3>{progressKind === 'outline' ? tr('Đang lập dàn ý') : tr('Đang tạo bài trình chiếu')}</h3>
             </div>
             
             <div className="gen2-progress-circle-container">
-              <div className="gen2-progress-circle">
+              <div className="gen2-progress-circle" style={{ '--pct': progressVal }}>
                 <span className="gen2-progress-percent">{progressVal}%</span>
               </div>
             </div>
@@ -714,16 +856,27 @@ export default function GeneratePage() {
             </div>
             
             <p className="gen2-progress-status">{progressStatus}</p>
-            
+
+            <div className="gen2-preview">
+              {progressKind === 'deck' && <GenerationSteps pct={progressVal} drawingImages={drawingImages} />}
+              <GenerationPreview
+                preview={progressKind === 'deck' ? preview : null}
+                revealed={previewRevealed}
+                countUnknown
+              />
+            </div>
+
             <div className="gen2-progress-actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleTrackOnDashboard}
-              >
-                <LayoutDashboard size={16} />
-                {tr('Theo dõi ở Dashboard')}
-              </button>
+              {progressKind === 'deck' && (
+                <button
+                  type="button"
+                  className="btn gen2-progress-track"
+                  onClick={handleTrackOnDashboard}
+                >
+                  <LayoutDashboard size={16} />
+                  {tr('Theo dõi ở Dashboard')}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn gen2-progress-cancel"
@@ -748,7 +901,6 @@ export default function GeneratePage() {
             <div className="gen2-library-header">
               <div>
                 <h2 id="library-title">{tr('Tài liệu đã tải lên')}</h2>
-                <p>{tr('Chọn một tài liệu để sử dụng lại, không cần tải lên lần nữa.')}</p>
               </div>
               <button type="button" className="gen2-library-close" onClick={() => setLibraryOpen(false)} title={tr('Đóng')}>
                 <X size={18} />

@@ -1,11 +1,13 @@
+"""Kiểm tra lấy hình trong tài liệu PDF theo trang và chú thích, kể cả chú thích khác ngôn ngữ."""
+
 from io import BytesIO
 import asyncio
 
 import fitz
 from PIL import Image
 
-import services.source_visuals as source_visuals
-from services.source_visuals import (
+import services.source.figures as source_visuals
+from services.source.figures import (
     extract_pdf_visual_candidates,
     match_source_visuals_to_slides,
     match_source_visuals_with_ai,

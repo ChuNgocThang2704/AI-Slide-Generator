@@ -29,17 +29,48 @@ export const projectService = {
     fileName = null,
     fileSize = null,
     sourceDocId = null,
-    fastMode = false
+    fastMode = false,
+    presentationMode = 'auto',
+    // Writes the deck from the outline the user reviewed (see planOutline) instead of planning a new one.
+    reviewedOutline = null
   ) {
     const response = await apiClient.post('/document/projects', {
       prompt: prompt || title,
       templateId,
       fastMode,
+      presentationMode,
       sourceDocId,
       fileUrl: sourceDocId ? null : fileUrl,
       fileName: sourceDocId ? null : fileName,
       fileSize: sourceDocId ? null : fileSize,
+      outlineTaskId: reviewedOutline?.taskId || null,
+      outline: reviewedOutline?.slides || null,
     });
+    return normalizeApiResponse(response.data);
+  },
+
+  // Bước 1 khi duyệt dàn ý: AI chỉ lập dàn ý, chưa viết slide. Trả về taskId để hỏi kết quả bằng getOutline.
+  async planOutline({ prompt, fileUrl = null, fileName = null, sourceDocId = null, presentationMode = 'auto' }) {
+    const response = await apiClient.post('/document/outline', {
+      prompt,
+      presentationMode,
+      sourceDocId,
+      fileUrl: sourceDocId ? null : fileUrl,
+      fileName: sourceDocId ? null : fileName,
+    });
+    return normalizeApiResponse(response.data)?.taskId;
+  },
+
+  // Tiến độ lập dàn ý: { status, progress, outline: [{source_index, title, purpose, role, layout}], errorMessage }.
+  async getOutline(taskId) {
+    const response = await apiClient.get(`/document/outline/${taskId}`);
+    return normalizeApiResponse(response.data);
+  },
+
+  // AI sửa dàn ý đang duyệt theo yêu cầu của người dùng. `slides` là dàn ý đang hiển thị (gồm cả chỗ đã sửa tay):
+  // [{source_index, title, purpose}]. Trả về { outline: [...], deckTitle }; lỗi thì dàn ý đang có giữ nguyên.
+  async reviseOutline(taskId, slides, instruction) {
+    const response = await apiClient.post(`/document/outline/${taskId}/revise`, { instruction, outline: slides });
     return normalizeApiResponse(response.data);
   },
 

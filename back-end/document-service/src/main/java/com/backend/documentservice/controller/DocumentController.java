@@ -1,5 +1,6 @@
 package com.backend.documentservice.controller;
 
+import com.backend.documentservice.dto.request.OutlineReviseRequest;
 import com.backend.documentservice.dto.request.ProjectCreateRequest;
 import com.backend.documentservice.dto.request.ProjectImportRequest;
 import com.backend.documentservice.dto.request.ProjectReviseRequest;
@@ -20,6 +21,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.CacheControl;
@@ -45,6 +47,9 @@ import java.util.UUID;
 @Slf4j
 public class DocumentController {
 
+    private static final ReentrantLock[] CREATE_LOCKS = java.util.stream.Stream
+            .generate(ReentrantLock::new).limit(64).toArray(ReentrantLock[]::new);
+
     private final ProjectService projectService;
     private final SourceDocumentService sourceDocumentService;
 
@@ -63,10 +68,48 @@ public class DocumentController {
     @PostMapping("/projects")
     public ApiResponse<ProjectResponse> createProject(@RequestBody @Valid ProjectCreateRequest request) {
         request.setOwnerId(currentUserId());
-        ProjectResponse response = projectService.createProject(request, currentUserRole());
-        projectService.generateSlidesAsync(response.getId(), currentUserRole(), Boolean.TRUE.equals(request.getFastMode()));
+        ProjectResponse response;
+        // One lecturer's creates go one at a time: the quota check reads what earlier ones saved, so it
+        // must run after they have committed. The service's transaction ends before this lock is released.
+        ReentrantLock creating = CREATE_LOCKS[Math.floorMod(request.getOwnerId().hashCode(), CREATE_LOCKS.length)];
+        creating.lock();
+        try {
+            response = projectService.createProject(request, currentUserRole());
+        } finally {
+            creating.unlock();
+        }
+        JsonNode reviewedOutline = request.getOutline();
+        projectService.generateSlidesAsync(response.getId(), currentUserRole(), Boolean.TRUE.equals(request.getFastMode()),
+                request.getPresentationMode(), request.getOutlineTaskId(),
+                reviewedOutline == null || reviewedOutline.isNull() ? null : reviewedOutline.toString());
         return ApiResponse.<ProjectResponse>builder()
                 .data(response)
+                .build();
+    }
+
+    /** Step one of a reviewed deck: plan the outline only. Returns {taskId} to poll with GET /outline/{taskId}. */
+    @PostMapping("/outline")
+    public ApiResponse<Map<String, String>> planOutline(@RequestBody ProjectCreateRequest request)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        request.setOwnerId(currentUserId());
+        String taskId = projectService.planOutline(request, currentUserRole());
+        return ApiResponse.<Map<String, String>>builder()
+                .data(Map.of("taskId", taskId))
+                .build();
+    }
+
+    @GetMapping("/outline/{taskId}")
+    public ApiResponse<JsonNode> getOutline(@PathVariable String taskId) {
+        return ApiResponse.<JsonNode>builder()
+                .data(projectService.getOutlineStatus(taskId, currentUserId()))
+                .build();
+    }
+
+    /** The AI changes the outline under review at the user's request; returns {outline, deckTitle}. */
+    @PostMapping("/outline/{taskId}/revise")
+    public ApiResponse<JsonNode> reviseOutline(@PathVariable String taskId, @RequestBody OutlineReviseRequest request) {
+        return ApiResponse.<JsonNode>builder()
+                .data(projectService.reviseOutline(taskId, currentUserId(), request, currentUserRole()))
                 .build();
     }
 
@@ -251,6 +294,16 @@ public class DocumentController {
         Instant end = Instant.parse(endDateStr);
         return ApiResponse.<Map<String, Object>>builder()
                 .data(projectService.getProjectDashboardStats(start, end, year, topUsersLimit))
+                .build();
+    }
+
+    @GetMapping("/internal/projects/user-stats")
+    public ApiResponse<Map<String, Object>> getUserProjectStats(
+            @RequestParam("userId") UUID userId,
+            @RequestParam("startDate") String startDateStr,
+            @RequestParam("endDate") String endDateStr) {
+        return ApiResponse.<Map<String, Object>>builder()
+                .data(projectService.getUserProjectStats(userId, Instant.parse(startDateStr), Instant.parse(endDateStr)))
                 .build();
     }
 }

@@ -16,6 +16,9 @@ import java.util.List;
 public class UpdateUserRequest {
     private String password;
 
+    // Needed with a new password when the owner changes their own, so a stolen session cannot lock them out.
+    private String currentPassword;
+
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "dd/MM/yyyy")
     private LocalDate dateOfBirth;
 

@@ -1,3 +1,5 @@
+"""Kiểm tra công cụ tổng hợp nhật ký lượt soát bỏ qua các dòng không liên quan hoặc sai định dạng."""
+
 from benchmarks.summarize_quality_passes import parse_events, summarize
 
 
