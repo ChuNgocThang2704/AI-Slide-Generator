@@ -463,6 +463,20 @@ export default function EditorPage() {
     return () => observer.disconnect();
   }, []);
 
+  // The thumbnails are drawn at the width their column really leaves them (padding, number, gap, border and the
+  // scroll bar taken off), measured rather than guessed, so they never spill past the right edge and get cut.
+  // The column only exists once the deck has loaded, so the observer is attached again then.
+  const [thumbsContentWidth, setThumbsContentWidth] = useState(0);
+  const deckLoaded = projects.some((item) => item.id === id);
+  useEffect(() => {
+    if (!deckLoaded || !thumbsRef.current || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => setThumbsContentWidth(entry.contentRect.width));
+    observer.observe(thumbsRef.current);
+    return () => observer.disconnect();
+  }, [deckLoaded]);
+  // A thumbnail row: 3px padding each side, a 16px number, a 6px gap, a 1.5px border each side.
+  const thumbScale = Math.max(0.1, ((thumbsContentWidth || leftPanelWidth - 30) - 31) / 960);
+
   useEffect(() => {
     if (!resizingPanel) return undefined;
 
@@ -1056,7 +1070,12 @@ export default function EditorPage() {
       await applyTemplate(
         generatedTemplateOption(nextCode),
         'Đã cập nhật template ✓',
-        { clearBoundaryVariants: before?.cover !== after?.cover || before?.closing !== after?.closing, keepOrnaments: true },
+        {
+          clearBoundaryVariants: before?.cover !== after?.cover || before?.closing !== after?.closing,
+          // Turned-into-shapes (or hidden) decoration is kept while colours and type are tuned, but a new
+          // decoration was asked for when its kind or layout changes, so the slides take the new one.
+          keepOrnaments: before?.decor === after?.decor && before?.recipe === after?.recipe,
+        },
       );
     } finally {
       previewHue(null);
@@ -1833,7 +1852,7 @@ export default function EditorPage() {
               >
                 <span className="thumb2-num">{i + 1}</span>
                 <div className="thumb2-preview" aria-hidden="true">
-                  <UnifiedSlideView slide={sl} theme={templateId} scale={Math.max(0.1, (leftPanelWidth - 42) / 960)} />
+                  <UnifiedSlideView slide={sl} theme={templateId} scale={thumbScale} />
                 </div>
               </button>
             ))}
@@ -1862,7 +1881,7 @@ export default function EditorPage() {
               >
                 <span className="thumb2-num">{i + 1}</span>
                 <div className="thumb2-preview">
-                  <UnifiedSlideView slide={sl} theme={templateId} scale={Math.max(0.1, (leftPanelWidth - 42) / 960)} />
+                  <UnifiedSlideView slide={sl} theme={templateId} scale={thumbScale} />
                   <div className="thumb2-actions">
                     <button type="button" title={tr('Kéo để đổi thứ tự')} aria-label={tr('Kéo để đổi thứ tự')}><GripVertical size={12} /></button>
                     <button type="button" title={tr('Nhân bản slide')} aria-label={tr('Nhân bản slide')} onClick={(event) => { event.stopPropagation(); duplicateSlide(i); }}><Copy size={12} /></button>
@@ -2189,6 +2208,7 @@ export default function EditorPage() {
                             {tunerOpen && (
                               <ThemeTuner
                                 code={templateId}
+                                subject={subjectOf(projects.find((item) => item.id === id), slides)}
                                 disabled={applyingTemplate || generatingTheme}
                                 onChange={tuneTheme}
                                 onPreviewHue={previewHue}

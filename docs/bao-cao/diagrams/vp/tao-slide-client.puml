@@ -54,6 +54,16 @@ activate SV
 SV --> S : return json
 deactivate SV
 S --> P : return
+opt template Tự động theo chủ đề
+  P -> S : call
+  S -> S : themeBrief()
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  S --> P : return
+  P -> P : codeFromBrief()
+end
 loop đến khi tạo xong
   P -> S : call
   S -> S : getProgress()

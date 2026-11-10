@@ -47,3 +47,18 @@
 .tt-fonts button small { font: 500 .62rem/1.1 Inter, sans-serif; color: rgba(255, 255, 255, 0.5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-fonts button:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.28); }
 .tt-fonts button.active { border-color: #a89fff; background: rgba(108, 99, 255, 0.22); }
+
+.tt-reroll {
+  width: 100%;
+  margin: -4px 0 4px;
+  padding: 7px 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.tt-reroll:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+.tt-reroll:disabled { opacity: 0.5; cursor: default; }

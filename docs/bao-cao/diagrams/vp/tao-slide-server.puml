@@ -135,4 +135,27 @@ activate SUB
 SUB --> PS : return
 deactivate SUB
 deactivate PS
+opt template Tự động theo chủ đề
+  C -> G : call theme brief
+  G -> DC : call
+  activate DC
+  DC -> DC : themeBrief()
+  DC -> PS : call
+  activate PS
+  PS -> PS : requestThemeBrief()
+  PS -> AS : call
+  activate AS
+  AS -> AS : themeBrief()
+  AS -> AI : call theme brief
+  activate AI
+  AI --> AS : return json
+  deactivate AI
+  AS --> PS : return
+  deactivate AS
+  PS --> DC : return
+  deactivate PS
+  DC --> G : return
+  deactivate DC
+  G --> C : return
+end
 @enduml

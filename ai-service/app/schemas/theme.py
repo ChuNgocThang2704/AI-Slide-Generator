@@ -1,5 +1,5 @@
 """Request và response của việc chọn phong cách mẫu slide (/api/theme-brief)."""
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -16,6 +16,11 @@ class ThemeBrief(BaseModel):
     cover: str               # bố cục trang bìa
     accent: str
     label: str               # vài chữ tiếng Việt mô tả phong cách
+    motifs: List[str] = []   # hình trang trí AI chọn (front-end utils/decorMotifs.js)
+    wash: str = ''           # hình vẽ lớn, mờ ở góc
+    placement: str = ''      # vị trí các hình nhỏ
+    density: str = ''
+    scale: str = ''
 
 
 class ThemeBriefResult(BaseModel):

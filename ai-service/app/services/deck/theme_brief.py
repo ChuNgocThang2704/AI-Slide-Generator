@@ -11,11 +11,23 @@ _BRIEF_TYPEFACES = {"friendly": 0, "elegant-serif": 1, "tech": 2, "classic-serif
 _BRIEF_DECOR = [
     "orbs", "frame", "waves", "dots", "rings", "stripe",
     "blob", "arcs", "grid", "mountains", "leaves", "confetti", "circuit", "sunburst",
+    "band", "sidebar", "corners",
 ]
-_BRIEF_BACKGROUNDS = ["soft", "spotlight", "diagonal", "flat", "corner-glow"]
+_BRIEF_BACKGROUNDS = ["soft", "spotlight", "diagonal", "flat", "corner-glow", "tinted", "deep"]
 _BRIEF_COVERS = ["centered", "left", "split", "hero"]
-_BRIEF_ACCENTS = ["analogous", "analogous-alt", "contrast"]
+_BRIEF_ACCENTS = ["analogous", "analogous-alt", "contrast", "triad", "complement"]
 _BRIEF_SATURATION = ["soft", "medium", "vivid"]
+# The motif library the decoration is composed from (front-end utils/decorMotifs.js, same names and order).
+_BRIEF_MOTIFS = [
+    "circle", "star", "sparkle", "hexagon", "diamond", "triangle", "plus", "leaf", "drop", "heart", "bean", "gear",
+    "sun", "flower", "cloud", "book", "note", "bolt", "chevron", "arrow", "wave", "mountain", "tree", "molecule",
+    "cup", "pencil", "quarter", "pill", "bubble", "zigzag", "blob", "flask", "chart", "shield", "crown", "paw",
+    "pi", "sigma", "ruler", "network", "atom", "bulb", "dna", "cell", "globe", "pin", "code", "database", "server",
+    "gradcap", "person", "clock", "car", "plane", "ball", "trophy", "wheat", "fish", "lantern", "apple",
+]
+_BRIEF_PLACEMENTS = ["corners", "sides", "top-bottom", "scattered", "one-corner"]
+_BRIEF_DENSITIES = ["sparse", "medium", "dense"]
+_BRIEF_SCALES = ["small", "medium", "large"]
 
 
 def clean_theme_brief(raw: Any) -> Optional[Dict[str, Any]]:
@@ -34,6 +46,11 @@ def clean_theme_brief(raw: Any) -> Optional[Dict[str, Any]]:
 
     mood = "dark" if str(raw.get("mood") or "").strip().lower() == "dark" else "light"
     label = re.sub(r"\s+", " ", str(raw.get("label") or "")).strip()[:60]
+    motifs: List[str] = []
+    for name in raw.get("motifs") if isinstance(raw.get("motifs"), list) else []:
+        value = str(name or "").strip().lower()
+        if value in _BRIEF_MOTIFS and value not in motifs:
+            motifs.append(value)
     return {
         "hue": hue,
         "mood": mood,
@@ -44,6 +61,13 @@ def clean_theme_brief(raw: Any) -> Optional[Dict[str, Any]]:
         "cover": pick("cover", _BRIEF_COVERS, "left"),
         "accent": pick("accent", _BRIEF_ACCENTS, "analogous"),
         "label": label,
+        # The decoration the AI composes: which motifs, which one large in the background, where and how many.
+        "motifs": motifs[:3],
+        # Left empty when the AI gave nothing usable: the front-end then varies them from the subject.
+        "wash": pick("wash", _BRIEF_MOTIFS, ""),
+        "placement": pick("placement", _BRIEF_PLACEMENTS, ""),
+        "density": pick("density", _BRIEF_DENSITIES, ""),
+        "scale": pick("scale", _BRIEF_SCALES, ""),
     }
 
 
@@ -63,10 +87,26 @@ async def plan_theme_brief(extractor, subject: str) -> Optional[Dict[str, Any]]:
         '- "typeface": one of ' + ", ".join(_BRIEF_TYPEFACES) + " (serif for history, law, luxury; tech/futuristic for technology; friendly/bold-rounded for kids, food).\n"
         '- "decor": one of ' + ", ".join(_BRIEF_DECOR) + " (an ornament that fits the subject: leaves or mountains for "
         "nature and travel, circuit or grid for technology and engineering, confetti for kids and celebrations, "
-        "sunburst for history, energy and culture, blob for food, health and arts, frame or arcs for formal topics).\n"
-        '- "background": one of ' + ", ".join(_BRIEF_BACKGROUNDS) + " (flat = calm and plain, spotlight/corner-glow = a soft glow).\n"
+        "sunburst for history, energy and culture, blob for food, health and arts, frame or arcs for formal topics, "
+        "band (a coloured bar along the top and bottom edges) or sidebar (a coloured bar down the left edge) for "
+        "business, education, law and reports, corners (solid corner triangles) for bold, energetic or playful "
+        "subjects).\n"
+        '- "background": one of ' + ", ".join(_BRIEF_BACKGROUNDS) + " (flat = calm and plain, spotlight/corner-glow = a soft glow, tinted = the whole page in a pale wash of "
+        "the main colour, deep = a rich full-colour page instead of near white or near black; use tinted or deep "
+        "when the subject is warm, lively or strongly tied to its colour).\n"
         '- "cover": one of ' + ", ".join(_BRIEF_COVERS) + ".\n"
-        '- "accent": one of ' + ", ".join(_BRIEF_ACCENTS) + " (contrast = a second colour opposite the main one).\n"
+        '- "accent": one of ' + ", ".join(_BRIEF_ACCENTS) + " (analogous = a neighbouring colour, contrast = a split opposite colour, triad = a colour a third of the "
+        "wheel away, complement = the exact opposite colour; prefer triad or complement for lively subjects).\n"
+        '- "motifs": 2 or 3 motif names from this list that a designer would draw around this subject: '
+        + ", ".join(_BRIEF_MOTIFS) + " (bean and cup for coffee, gear for industry, book and pencil for teaching, "
+        "note for music, leaf and tree for nature, molecule and flask for chemistry, chart for business, pi and sigma "
+        "for mathematics, atom for physics, dna and cell for biology, server, database and code for computing, globe "
+        "and pin for geography, wheat for farming, ball and trophy for sport, apple and lantern for young children).\n"
+        '- "wash": one motif from the same list, drawn large and faint in a corner behind the content.\n'
+        '- "placement": one of ' + ", ".join(_BRIEF_PLACEMENTS) + " (where the small motifs go: two opposite "
+        "corners, down both sides, along the top and bottom edges, all around, or bunched in one corner).\n"
+        '- "density": one of ' + ", ".join(_BRIEF_DENSITIES) + " (sparse for formal subjects, dense for kids and celebrations).\n"
+        '- "scale": one of ' + ", ".join(_BRIEF_SCALES) + ".\n"
         '- "label": at most 8 Vietnamese words describing the look, for example "Ấm áp như hạt cà phê rang".\n'
         "No markdown, no explanation."
     )

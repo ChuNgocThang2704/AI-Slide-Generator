@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { THEME_OPTIONS, buildGeneratedTheme, parseThemeCode, withThemeSpec } from '../../utils/generatedTheme';
+import { THEME_OPTIONS, buildGeneratedTheme, parseThemeCode, rerollDecor, withThemeSpec } from '../../utils/generatedTheme';
 import { useI18n } from '../../i18n/I18nContext';
 import './ThemeTuner.css';
 
@@ -49,7 +49,7 @@ function Segmented({ label, value, options, onPick, disabled, order, perRow }) {
  * result stays a valid, readable theme. Changes apply as soon as they are chosen; the hue slider
  * applies on release so dragging does not rebuild the whole deck for every pixel.
  */
-export default function ThemeTuner({ code, disabled, onChange, onReset, onPreviewHue }) {
+export default function ThemeTuner({ code, subject = '', disabled, onChange, onReset, onPreviewHue }) {
   const { tr } = useI18n();
   const spec = parseThemeCode(code);
   // While the slider is dragged the draft shows; after a change it falls back to the code's own hue.
@@ -123,7 +123,12 @@ export default function ThemeTuner({ code, disabled, onChange, onReset, onPrevie
       <Segmented label="Độ đậm màu" value={spec.sat} options={THEME_OPTIONS.saturation} disabled={disabled} onPick={(index) => change({ sat: index })} />
       <Segmented label="Màu nhấn" value={spec.shift} options={THEME_OPTIONS.accent} disabled={disabled} onPick={(index) => change({ shift: index })} />
       <Segmented label="Kiểu nền" value={spec.bg} options={THEME_OPTIONS.background} disabled={disabled} onPick={(index) => change({ bg: index })} />
-      <Segmented label="Trang trí" value={spec.decor} options={THEME_OPTIONS.decor} order={THEME_OPTIONS.decorOrder} perRow={3} disabled={disabled} onPick={(index) => change({ decor: index })} />
+      <Segmented label="Trang trí" value={spec.decor} options={THEME_OPTIONS.decor} order={THEME_OPTIONS.decorOrder} perRow={3} disabled={disabled} onPick={(index) => (THEME_OPTIONS.decor[index] === 'AI tự sinh' && index !== spec.decor
+          ? onChange(rerollDecor(code, Date.now(), subject))
+          : change({ decor: index }))} />
+      <button type="button" className="tt-reroll" disabled={disabled} onClick={() => onChange(rerollDecor(code, Date.now(), subject))}>
+        {tr('Sinh lại trang trí')}
+      </button>
 
       <div className="tt-field">
         <span className="tt-label">{tr('Kiểu chữ tiêu đề')}</span>

@@ -38,7 +38,7 @@ test('text stays readable on the background for every generated palette', () => 
     const built = buildGeneratedTheme(makeThemeCode(`chủ đề số ${i}`, i));
     if (built.contrast < 7) failures.push(`${built.code} contrast ${built.contrast.toFixed(2)}`);
     // The accent is used for bars, bullets and underlines: it must read against the page.
-    const bgRgb = built.theme.isLight ? [250, 250, 252] : [12, 12, 20];
+    const bgRgb = built.pageRgb;
     if (contrastRatio(built.accentRgb, bgRgb) < 3) failures.push(`${built.code} accent ${contrastRatio(built.accentRgb, bgRgb).toFixed(2)}`);
   }
   assert.deepEqual(failures, []);
@@ -139,10 +139,40 @@ test('tuning edits one field at a time and always yields a valid readable theme'
 
 test('the tuning panel offers exactly the choices the code can express', () => {
   assert.equal(THEME_OPTIONS.font.length, 8);
-  assert.equal(THEME_OPTIONS.decor.length, 15);
+  assert.equal(THEME_OPTIONS.decor.length, 19);
   assert.equal(THEME_OPTIONS.decorOrder.at(-1), 6, "'none' is offered last");
-  assert.equal(THEME_OPTIONS.background.length, 5);
+  assert.equal(THEME_OPTIONS.background.length, 7);
+  assert.equal(THEME_OPTIONS.accent.length, 5);
   assert.equal(THEME_OPTIONS.cover.length, 4);
   assert.equal(THEME_OPTIONS.closing.length, 3);
   THEME_OPTIONS.font.forEach((font) => assert.ok(font.family && font.label));
+});
+
+test('every background and accent harmony keeps text and accent readable on its own page colour', () => {
+  const failures = [];
+  for (let hue = 0; hue < 360; hue += 15) {
+    for (const dark of [false, true]) {
+      for (let bg = 0; bg < THEME_OPTIONS.background.length; bg += 1) {
+        for (let shift = 0; shift < THEME_OPTIONS.accent.length; shift += 1) {
+          for (let sat = 0; sat < 3; sat += 1) {
+            const built = buildGeneratedTheme(serializeThemeSpec({ hue, dark, sat, bg, decor: 0, font: 0, cover: 0, closing: 0, shift }));
+            const where = `${built.code}`;
+            if (built.contrast < 7) failures.push(`${where} text ${built.contrast.toFixed(2)}`);
+            if (contrastRatio(built.accentRgb, built.pageRgb) < 3) failures.push(`${where} accent ${contrastRatio(built.accentRgb, built.pageRgb).toFixed(2)}`);
+            const sub = built.theme.isLight ? built.theme.textSub : null;
+            if (sub && contrastRatio([1, 3, 5].map((i) => parseInt(sub.slice(i, i + 2), 16)), built.pageRgb) < 4.5) failures.push(`${where} sub text`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(failures.slice(0, 10), []);
+});
+
+test('the tinted and deep backgrounds really change the page colour, also in exports', () => {
+  const base = { hue: 210, dark: false, sat: 1, decor: 0, font: 0, cover: 0, closing: 0, shift: 0 };
+  const flat = buildGeneratedTheme(serializeThemeSpec({ ...base, bg: 3 }));
+  const tinted = buildGeneratedTheme(serializeThemeSpec({ ...base, bg: 5 }));
+  const deep = buildGeneratedTheme(serializeThemeSpec({ ...base, bg: 6 }));
+  assert.equal(new Set([flat.exportPalette.bg, tinted.exportPalette.bg, deep.exportPalette.bg]).size, 3);
 });

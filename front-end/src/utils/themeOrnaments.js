@@ -3,6 +3,7 @@
 // "adopt" the decoration onto a slide so each piece can be selected, moved or deleted.
 import { buildGeneratedTheme, isGeneratedTheme } from './generatedTheme.js';
 import { shapeInfo } from './shapeLibrary.js';
+import { composeDecor } from './decorMotifs.js';
 
 const uid = () => `orn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -50,6 +51,8 @@ const rays = (count = 9) => {
   return parts.join(' ');
 };
 const SUNBURST = rays();
+const CORNER_TOP_LEFT = 'M0 0 L100 0 L0 100 Z';
+const CORNER_BOTTOM_RIGHT = 'M100 0 L100 100 L0 100 Z';
 
 /** The newer ornaments, built only from catalogue shapes and outlines so every renderer draws them alike. */
 function outlineOrnaments(kind, { accent, primary, dark }) {
@@ -57,8 +60,8 @@ function outlineOrnaments(kind, { accent, primary, dark }) {
   switch (kind) {
     case 'blob':
       return [
-        piece('path', { x: 690, y: -90, width: 360, height: 310 }, { path: BLOB, fill: primary, opacity: soft(0.1, 0.16) }),
-        piece('path', { x: -100, y: 390, width: 300, height: 240, rotation: 24 }, { path: BLOB, fill: accent, opacity: soft(0.11, 0.15) }),
+        piece('path', { x: 690, y: -90, width: 360, height: 310 }, { path: BLOB, fill: primary, opacity: soft(0.15, 0.19) }),
+        piece('path', { x: -100, y: 390, width: 300, height: 240, rotation: 24 }, { path: BLOB, fill: accent, opacity: soft(0.16, 0.19) }),
       ];
     case 'arcs':
       return [260, 190, 120].map((size, index) => piece(
@@ -73,8 +76,8 @@ function outlineOrnaments(kind, { accent, primary, dark }) {
       ];
     case 'mountains':
       return [
-        piece('path', { x: 0, y: 360, width: 960, height: 180 }, { path: PEAKS_BACK, fill: primary, opacity: soft(0.08, 0.14) }),
-        piece('path', { x: 0, y: 420, width: 960, height: 120 }, { path: PEAKS_FRONT, fill: accent, opacity: soft(0.09, 0.12) }),
+        piece('path', { x: 0, y: 360, width: 960, height: 180 }, { path: PEAKS_BACK, fill: primary, opacity: soft(0.13, 0.18) }),
+        piece('path', { x: 0, y: 420, width: 960, height: 120 }, { path: PEAKS_FRONT, fill: accent, opacity: soft(0.14, 0.17) }),
       ];
     case 'leaves':
       return [
@@ -103,8 +106,29 @@ function outlineOrnaments(kind, { accent, primary, dark }) {
       ];
     case 'sunburst':
       return [
-        piece('path', { x: 560, y: 140, width: 400, height: 400 }, { path: SUNBURST, fill: accent, opacity: soft(0.07, 0.09) }),
-        piece('ellipse', { x: 900, y: 480, width: 120, height: 120 }, { fill: accent, opacity: soft(0.14, 0.18) }),
+        piece('path', { x: 560, y: 140, width: 400, height: 400 }, { path: SUNBURST, fill: accent, opacity: soft(0.12, 0.15) }),
+        piece('ellipse', { x: 900, y: 480, width: 120, height: 120 }, { fill: accent, opacity: soft(0.18, 0.19) }),
+      ];
+    // The three below sit in the slide's margins (content stays within x 64-896, y 32-500), so they are drawn
+    // solid and stay on every slide instead of being cleared off the text.
+    case 'band':
+      return [
+        piece('rect', { x: 0, y: 0, width: 960, height: 20 }, { fill: primary, opacity: 1 }),
+        piece('rect', { x: 0, y: 20, width: 960, height: 4 }, { fill: accent, opacity: 1 }),
+        piece('rect', { x: 0, y: 532, width: 960, height: 8 }, { fill: accent, opacity: 0.85 }),
+      ];
+    case 'sidebar':
+      return [
+        piece('rect', { x: 0, y: 0, width: 20, height: 540 }, { fill: primary, opacity: 1 }),
+        piece('rect', { x: 26, y: 0, width: 4, height: 540 }, { fill: accent, opacity: 0.85 }),
+        piece('rect', { x: 0, y: 470, width: 20, height: 70 }, { fill: accent, opacity: 1 }),
+      ];
+    case 'corners':
+      return [
+        piece('path', { x: 0, y: 0, width: 150, height: 150 }, { path: CORNER_TOP_LEFT, fill: primary, opacity: soft(0.12, 0.18) }),
+        piece('path', { x: 0, y: 0, width: 54, height: 54 }, { path: CORNER_TOP_LEFT, fill: primary, opacity: 1 }),
+        piece('path', { x: 810, y: 390, width: 150, height: 150 }, { path: CORNER_BOTTOM_RIGHT, fill: accent, opacity: soft(0.14, 0.18) }),
+        piece('path', { x: 906, y: 486, width: 54, height: 54 }, { path: CORNER_BOTTOM_RIGHT, fill: accent, opacity: 1 }),
       ];
     default:
       return null;
@@ -112,7 +136,9 @@ function outlineOrnaments(kind, { accent, primary, dark }) {
 }
 
 /** Whether a decoration kind is drawn from these shapes on screen as well (the older kinds have CSS twins). */
-export const isOutlineDecor = (kind) => ['blob', 'arcs', 'grid', 'mountains', 'leaves', 'confetti', 'circuit', 'sunburst'].includes(kind);
+export const isOutlineDecor = (kind) => [
+  'blob', 'arcs', 'grid', 'mountains', 'leaves', 'confetti', 'circuit', 'sunburst', 'band', 'sidebar', 'corners', 'composed',
+].includes(kind);
 
 /** Ornament elements for a theme code; empty for built-in themes and for the "none" choice. */
 export function themeOrnaments(code) {
@@ -122,6 +148,13 @@ export function themeOrnaments(code) {
   const accent = theme.accent;
   const primary = theme.primary;
 
+  if (theme.decorKind === 'composed') {
+    return composeDecor(theme.decorRecipe, { primary, accent, dark }).map(({ path, box, fill, opacity, outline }) => piece(
+      'path', box, outline
+        ? { path, borderColor: fill, borderWidth: 2, opacity: Math.round(opacity * 100) / 100 }
+        : { path, fill, opacity: Math.round(opacity * 100) / 100 },
+    ));
+  }
   const outlined = outlineOrnaments(theme.decorKind, { accent, primary, dark });
   if (outlined) return outlined;
 
@@ -134,8 +167,8 @@ export function themeOrnaments(code) {
       ];
     case 'waves':
       return [
-        piece('wave', { x: 0, y: 390, width: 960, height: 150 }, { fill: primary, opacity: dark ? 0.16 : 0.1 }),
-        piece('wave2', { x: 0, y: 402, width: 960, height: 138 }, { fill: accent, opacity: dark ? 0.14 : 0.09 }),
+        piece('wave', { x: 0, y: 390, width: 960, height: 150 }, { fill: primary, opacity: dark ? 0.19 : 0.15 }),
+        piece('wave2', { x: 0, y: 402, width: 960, height: 138 }, { fill: accent, opacity: dark ? 0.17 : 0.13 }),
       ];
     case 'dots':
       return [
@@ -150,15 +183,15 @@ export function themeOrnaments(code) {
       ));
     case 'stripe':
       return [
-        piece('rect', { x: 800, y: -40, width: 90, height: 640, rotation: 18 }, { fill: accent, opacity: dark ? 0.1 : 0.08 }),
+        piece('rect', { x: 800, y: -40, width: 90, height: 640, rotation: 18 }, { fill: accent, opacity: dark ? 0.15 : 0.13 }),
         piece('rect', { x: 916, y: -40, width: 4, height: 640, rotation: 18 }, { fill: accent, opacity: 0.5 }),
       ];
     case 'none':
       return [];
     default:
       return [
-        piece('glow', { x: -130, y: 290, width: 420, height: 420 }, { fill: accent, opacity: dark ? 0.22 : 0.16 }),
-        piece('glow', { x: 720, y: -140, width: 340, height: 340 }, { fill: primary, opacity: dark ? 0.24 : 0.14 }),
+        piece('glow', { x: -130, y: 290, width: 420, height: 420 }, { fill: accent, opacity: dark ? 0.32 : 0.24 }),
+        piece('glow', { x: 720, y: -140, width: 340, height: 340 }, { fill: primary, opacity: dark ? 0.34 : 0.22 }),
       ];
   }
 }
@@ -168,7 +201,8 @@ export const hasOwnOrnaments = (slide) => Boolean(slide?.richText?._noOrnaments)
   || (Array.isArray(slide?.elements) && slide.elements.some((element) => element.ornament));
 
 // A soft wash (a faint filled shape) can sit behind text; lines and solid marks cannot, they cut through the letters.
-const isWash = (piece) => !(Number(piece.borderWidth) > 0) && (piece.opacity ?? 1) < 0.2;
+// A glow fades out to nothing, so it is a wash at any strength.
+const isWash = (piece) => !(Number(piece.borderWidth) > 0) && ((piece.opacity ?? 1) < 0.2 || piece.shape === 'glow');
 const MARGIN = 6;
 const overlaps = (a, b) => a.x < b.x + b.width + MARGIN && b.x < a.x + a.width + MARGIN
   && a.y < b.y + b.height + MARGIN && b.y < a.y + a.height + MARGIN;

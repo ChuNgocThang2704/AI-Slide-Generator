@@ -913,6 +913,8 @@ const ENGLISH = {
   'đăng ký': 'subscriptions',
   'AI đang chọn số slide và lập dàn ý theo nội dung': 'The AI is choosing the number of slides and planning the outline',
   'Trạng thái Giao dịch': 'Transaction status',
+  'Sinh lại trang trí': 'New decoration',
+  'AI tự sinh': 'AI composed',
   'Chưa có giao dịch nào trong khoảng đã chọn': 'No transactions in the selected range',
   'Chưa có gói nào được đăng ký trong khoảng đã chọn': 'No subscriptions in the selected range',
   'giao dịch': 'transactions',
