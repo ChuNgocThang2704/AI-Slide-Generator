@@ -1,0 +1,65 @@
+@startuml ho-so-client
+!include _style.iuml
+actor "Người dùng" as U
+boundary "SettingsPage.jsx" as P
+boundary "MyStatistics.jsx" as M
+control "avatarImage.js" as AV
+control "authService.js" as S
+control "statisticService.js" as ST
+participant "Server" as SV
+activate U
+opt Cập nhật thông tin, đổi mật khẩu
+  U -> P : lưu thay đổi
+  activate P
+  P -> P : handleSubmit()
+  P -> S : call
+  activate S
+  S -> S : updateProfile()
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  S --> P : return
+  deactivate S
+  P -> P : updateUser()
+  P --> U : display
+  deactivate P
+end
+opt Cập nhật ảnh đại diện
+  U -> P : chọn ảnh
+  activate P
+  P -> P : handleAvatar()
+  P -> AV : call
+  activate AV
+  AV -> AV : toAvatarBlob()
+  AV --> P : return
+  deactivate AV
+  P -> S : call
+  activate S
+  S -> S : uploadAvatar()
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  S --> P : return
+  deactivate S
+  P --> U : display
+  deactivate P
+end
+opt Xem thống kê sử dụng
+  U -> M : chọn khoảng thời gian
+  activate M
+  M -> M : load()
+  M -> ST : call
+  activate ST
+  ST -> ST : getMyDashboard()
+  ST -> SV : call
+  activate SV
+  SV --> ST : return json
+  deactivate SV
+  ST --> M : return
+  deactivate ST
+  M --> U : display
+  deactivate M
+end
+@enduml

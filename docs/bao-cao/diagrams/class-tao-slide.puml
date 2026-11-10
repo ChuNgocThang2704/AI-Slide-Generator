@@ -5,6 +5,8 @@ skinparam classAttributeIconSize 0
 hide empty members
 
 class DocumentController {
+  + planOutline(req) : taskId
+  + getOutline(taskId) : JsonNode
   + createProject(req) : ProjectResponse
   + getProjectProgress(id) : ProjectProgressResponse
   + reviseProjectSlides(id, req) : ProjectResponse
@@ -13,6 +15,8 @@ class DocumentController {
   + uploadFile(file)
 }
 class ProjectService {
+  + planOutline(req, role) : String
+  + getOutlineStatus(taskId, userId) : JsonNode
   + createProject(req, role)
   + generateSlidesAsync(id, role, fastMode)
   + requestSlideRevision(id, userId, req, role)
@@ -21,10 +25,12 @@ class ProjectService {
   + cancelProjectTask(id, userId)
   + syncSlidePages(id, userId, pages)
   - validateGenerationPrompt(req)
+  - ensureDeckQuotaLeft(userId)
   - updateAiTaskLogsFromProgress(...)
 }
 class AiService {
-  + generateSlides(prompt, docUrl, fileName, role, fast, onTaskId) : JsonNode
+  + planOutline(prompt, docUrl, fileName, role, mode) : String
+  + generateSlides(prompt, docUrl, fileName, role, fast, mode, outlineTaskId, outline, onTaskId) : JsonNode
   + reviseSlides(...)
   + checkAiTaskStatus(taskId)
   + cancelAiTask(taskId)

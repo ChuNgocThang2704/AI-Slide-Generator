@@ -6,7 +6,7 @@ skinparam maxMessageSize 170
 skinparam ParticipantPadding 4
 
 actor "Quản trị viên" as A
-participant "AdminPage" as FE
+participant "Trang quản trị\n(AdminRevenuePage /\nAdminActivityPage)" as FE
 participant "API Gateway" as GW
 participant "statistic-service" as ST
 participant "subscription-service" as SS

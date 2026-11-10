@@ -1,0 +1,58 @@
+@startuml thong-ke-client
+!include _style.iuml
+actor "Quản trị viên" as A
+boundary "DateFilterBar.jsx" as F
+boundary "AdminRevenuePage.jsx" as R
+boundary "AdminActivityPage.jsx" as AC
+control "adminService.js" as S
+participant "Server" as SV
+A -> F : chọn khoảng thời gian
+activate A
+activate F
+F -> F : applyPreset()
+alt Trang Doanh thu & Giao dịch
+  F -> R : call
+  activate R
+  R -> R : load()
+  R -> S : call
+  activate S
+  S -> S : getRevenueDashboard()
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  S --> R : return
+  deactivate S
+  R --> A : display
+  deactivate R
+else Trang Hoạt động & AI Usage
+  F -> AC : call
+  activate AC
+  AC -> AC : load()
+  AC -> S : call
+  activate S
+  S -> S : getUsersDashboard()
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  S --> AC : return
+  deactivate S
+  AC --> A : display
+  deactivate AC
+end
+opt Xuất Excel
+  A -> F : xuất Excel
+  F -> F : handleExport()
+  F -> S : call
+  activate S
+  S -> S : exportDashboard()
+  S -> SV : call
+  activate SV
+  SV --> S : return file xlsx
+  deactivate SV
+  S --> F : return
+  deactivate S
+  F --> A : tải tệp về
+end
+@enduml

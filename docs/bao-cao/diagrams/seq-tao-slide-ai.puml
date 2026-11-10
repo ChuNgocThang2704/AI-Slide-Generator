@@ -15,16 +15,15 @@ participant "LLM\nQwen → Gemini\nFlash-Lite" as LLM
 participant "subscription-\nservice" as SS
 
 DS -> DB : INSERT ai_task_logs (EXTRACT_TEXT, đang xử lý)
-DS -> API : POST /api/generate-slide-spec (yêu cầu, tài liệu, gói)
+DS -> API : POST /api/generate-slide-spec\n(yêu cầu, gói, outline_task_id, dàn ý đã duyệt)
 API -> API : áp giới hạn theo gói (ký tự, số slide, số ảnh)
 API -> R : RPUSH task_queue
 API --> DS : task_id
 DS -> DB : lưu ai_task_id
 W -> R : BLPOP task_queue
-W -> W : đọc tài liệu, chia phần/đoạn, lập chỉ mục BM25 + embedding BGE-M3
-W -> LLM : phân loại kiểu bài, lập dàn ý
-LLM --> W : dàn ý (giao diện hiện mờ; người dùng có thể duyệt)
-W -> LLM : viết toàn bộ bài theo dàn ý đã khoá (JSON)
+W -> R : lấy lại nguồn đã chuẩn bị và dàn ý của bước lập dàn ý (theo outline_task_id)
+W -> W : ghép phần người dùng đã sửa vào dàn ý, khoá cấu trúc
+W -> LLM : viết toàn bộ bài theo dàn ý đã duyệt (JSON)
 LLM --> W : bản nháp (giao diện hiện mờ)
 W -> W : truy hồi ngữ cảnh (RRF), các lượt soát lỗi, sinh bảng, biểu đồ, ảnh
 W -> R : cập nhật trạng thái, tiến trình 10 → 100%

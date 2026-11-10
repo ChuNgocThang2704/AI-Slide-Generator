@@ -1,5 +1,5 @@
 @startuml seq-tao-slide
-title Tạo slide (a) – Gửi yêu cầu
+title Tạo slide (a) – Lập dàn ý, duyệt dàn ý và gửi yêu cầu tạo bài
 autonumber
 skinparam responseMessageBelowArrow true
 skinparam maxMessageSize 170
@@ -10,6 +10,7 @@ participant "GeneratePage" as FE
 participant "API Gateway" as GW
 participant "document-service" as DS
 participant "subscription-service" as SS
+participant "ai-service" as AI
 database "MySQL\n(document_service_db)" as DB
 
 U -> FE : Nhập chủ đề, chọn tài liệu, template
@@ -19,10 +20,10 @@ opt Có tài liệu mới
   DS -> DS : uploadFileOnly(): lưu tệp lên S3
   DS --> FE : fileUrl, fileName, fileSize
 end
-U -> FE : Nhấn "Tạo slide ngay"
-FE -> GW : POST /api/document/projects
+U -> FE : Nhấn "Lập dàn ý"
+FE -> GW : POST /api/document/outline
 GW -> GW : kiểm tra JWT và danh sách token đã thu hồi (Redis)
-GW -> DS : createProject(request)
+GW -> DS : planOutline(request)
 DS -> DS : validateGenerationPrompt() (≥ 10 ký tự, ≥ 3 từ có nghĩa)
 alt Yêu cầu không hợp lệ
   DS --> FE : 400 INVALID_GENERATION_PROMPT
@@ -33,7 +34,22 @@ else Hợp lệ
     SS --> DS : allowed = false
     DS --> FE : QUOTA_EXCEEDED
     FE --> U : "Bạn đã dùng hết lượt tạo slide hôm nay"
-  else Còn hạn mức
+  else Còn hạn mức (chưa trừ lượt)
+    SS --> DS : allowed = true
+    DS -> AI : POST /api/generate-slide-spec (outline_only)
+    AI --> DS : task_id
+    DS --> FE : taskId
+    FE --> U : Hộp thoại "Đang lập dàn ý"
+    loop Vài giây một lần đến khi xong
+      FE -> DS : GET /api/document/outline/{taskId}
+      DS -> AI : GET /api/status/{task_id}
+      DS --> FE : tiến trình; dàn ý khi xong
+    end
+    FE --> U : Hộp thoại "Dàn ý bài trình chiếu"
+    U -> FE : Sửa, thêm, xoá, đổi thứ tự slide;\nnhấn "Tạo slide theo dàn ý"
+    FE -> GW : POST /api/document/projects\n(outlineTaskId, outline đã sửa)
+    GW -> DS : createProject(request)
+    DS -> SS : GET /internal/quota/check (kiểm tra lại)
     SS --> DS : allowed = true
     opt Có fileUrl
       DS -> DB : INSERT source_documents
@@ -41,7 +57,7 @@ else Hợp lệ
     DS -> DB : INSERT projects (status = 0 đang tạo)
     DS --> FE : ProjectResponse (id)
     DS ->> DS : generateSlidesAsync() chạy nền (xem phần b)
-    FE --> U : Hiển thị hộp thoại tiến trình
+    FE --> U : Hộp thoại "Đang tạo bài trình chiếu"
   end
 end
 @enduml
