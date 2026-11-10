@@ -22,10 +22,24 @@ export function GenerationSteps({ pct, drawingImages = false }) {
 }
 
 // The outline, then the draft, blurred until the finished deck is ready. With nothing to show yet, empty cards
-// shimmer in place of the slides so the space does not sit blank.
-export function GenerationPreview({ preview, revealed = false, placeholders = 0 }) {
+// shimmer in place of the slides so the space does not sit blank. While the slide count is still unknown
+// (`countUnknown`, the AI is planning the outline), a few shimmering lines stand in instead: cards would read as
+// a number of slides the AI has not chosen yet.
+export function GenerationPreview({ preview, revealed = false, placeholders = 0, countUnknown = false }) {
   const { tr } = useI18n();
   const slides = preview?.slides || [];
+  if (!slides.length && countUnknown) {
+    return (
+      <div className="gen-preview">
+        <p className="gen-preview-label">{tr('AI đang chọn số slide và lập dàn ý theo nội dung')}</p>
+        <div className="gen-preview-pending" aria-hidden="true">
+          <span className="gen-preview-line is-title" />
+          <span className="gen-preview-line" />
+          <span className="gen-preview-line is-short" />
+        </div>
+      </div>
+    );
+  }
   if (!slides.length && !placeholders) return null;
   return (
     <div className="gen-preview">

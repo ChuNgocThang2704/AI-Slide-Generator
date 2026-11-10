@@ -143,6 +143,18 @@ html[data-theme='light'] .gen-steps, html[data-theme='light'] .gen-preview {
 
 .gen-preview-bullet::before { content: "• "; }
 
+.gen-preview-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 14px;
+  border-radius: 10px;
+  background: var(--gen-placeholder);
+}
+.gen-preview-pending .gen-preview-line.is-title { width: 40%; }
+.gen-preview-pending .gen-preview-line { width: 85%; }
+.gen-preview-pending .gen-preview-line.is-short { width: 60%; }
+
 .gen-preview-slide.is-placeholder { gap: 7px; padding: 14px 12px; background: var(--gen-placeholder); animation: none; }
 
 .gen-preview-line {

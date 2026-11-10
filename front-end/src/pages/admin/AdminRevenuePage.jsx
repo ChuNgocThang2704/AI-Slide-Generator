@@ -105,6 +105,9 @@ export default function AdminRevenuePage() {
             <div className="panel-card glass-panel">
               <h4 className="panel-title">{tr('Phân bổ Gói dịch vụ')}</h4>
               <div className="distribution-list">
+                {!(revenueData.package_distribution || []).length && (
+                  <p className="panel-empty">{tr('Chưa có gói nào được đăng ký trong khoảng đã chọn')}</p>
+                )}
                 {(revenueData.package_distribution || []).map((pkg, idx) => {
                   const name = pkg.package_name || pkg.package_code || tr('Gói khác');
                   const count = pkg.count ?? pkg.total ?? 0;
@@ -127,6 +130,9 @@ export default function AdminRevenuePage() {
 
             <div className="panel-card glass-panel">
               <h4 className="panel-title">{tr('Trạng thái Giao dịch')}</h4>
+              {!(revenueData.transaction_status_distribution || []).length && (
+                <p className="panel-empty">{tr('Chưa có giao dịch nào trong khoảng đã chọn')}</p>
+              )}
               <div className="tx-status-grid">
                 {(revenueData.transaction_status_distribution || []).map((tx, idx) => {
                   const name = tx.package_name || tx.status || tr('Khác');

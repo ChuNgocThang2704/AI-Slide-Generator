@@ -418,7 +418,11 @@ export default function GeneratePage() {
     let intervalId = null;
     setGenError(null);
     setProgressKind('deck');
-    setPreview(null);
+    // An approved outline already fixes the slides, so the preview starts from it: as many cards as the deck will
+    // have, with their titles, until the AI's own preview arrives.
+    setPreview(reviewedOutline?.slides?.length
+      ? { stage: 'outline', slides: reviewedOutline.slides.map(({ title }) => ({ title, bullets: [] })) }
+      : null);
     setPreviewRevealed(false);
     setDrawingImages(false);
 
@@ -858,7 +862,7 @@ export default function GeneratePage() {
               <GenerationPreview
                 preview={progressKind === 'deck' ? preview : null}
                 revealed={previewRevealed}
-                placeholders={progressKind === 'deck' ? 10 : 6}
+                countUnknown
               />
             </div>
 

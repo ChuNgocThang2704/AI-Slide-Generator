@@ -130,6 +130,7 @@ html[data-theme='light'] .admin-page {
 .trend-chart-container { position: relative; height: 260px; }
 .trend-tooltip { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); color: var(--app-text-secondary); font-size: .74rem; box-shadow: var(--app-shadow); }
 .trend-tooltip strong { color: var(--app-text); font-size: .86rem; }
+.panel-empty { margin: 0; padding: 28px 8px; text-align: center; color: var(--app-text-muted); font-size: .84rem; }
 .trend-empty-state { position: absolute; inset: 0; display: grid; place-items: center; color: var(--app-text-muted); font-size: .84rem; }
 
 /* ── tables ── */
