@@ -21,7 +21,8 @@
   transition: width 180ms ease;
 }
 
-.admin-sidebar.is-collapsed { --admin-sidebar-size: 76px; }
+/* Set on the shell, not the sidebar, so the page next to it moves over by the same amount. */
+.admin-shell.is-sidebar-collapsed { --admin-sidebar-size: 76px; }
 
 .admin-sidebar-top {
   min-height: 44px;
@@ -223,7 +224,8 @@ html[data-theme='light'] .admin-sidebar-link.active { color: #4f46c8; background
 .admin-main { min-width: 0; }
 
 @media (max-width: 760px) {
-  .admin-shell { --admin-sidebar-size: 68px; }
+  .admin-shell,
+  .admin-shell.is-sidebar-collapsed { --admin-sidebar-size: 68px; }
   .admin-sidebar { padding: 12px 7px; }
   .admin-sidebar:not(.is-collapsed) {
     --admin-sidebar-size: 248px;

@@ -576,7 +576,6 @@ export default function GeneratePage() {
         <h1 className="gen2-title">
           <Sparkles size={26} className="gen2-title-icon" /> {tr('Tạo slide với AI')}
         </h1>
-        <p className="gen2-desc">{tr('Nhập chủ đề, AI sẽ tạo slide thuyết trình cho bạn')}</p>
       </div>
       <div className="gen2-workspace">
         <aside className="gen2-context-panel gen2-recent-panel" aria-labelledby="gen-recent-title">
@@ -935,7 +934,7 @@ export default function GeneratePage() {
           <div className="gen2-outline-dialog" role="dialog" aria-modal="true" aria-labelledby="outline-title">
             <div className="gen2-outline-head">
               <h2 id="outline-title">{tr('Dàn ý bài trình chiếu')}</h2>
-              <p>{tr('Sửa tiêu đề và nội dung chính, thêm, xóa hoặc kéo ⋮⋮ để đổi thứ tự slide. AI sẽ viết từng slide đúng theo dàn ý này.')}</p>
+              <p>{tr('Kéo ⋮⋮ để đổi thứ tự. AI viết từng slide theo dàn ý này.')}</p>
             </div>
             <div className="gen2-outline-list">
               {outlineDraft.slides.map((slide, index) => {
@@ -1044,7 +1043,6 @@ export default function GeneratePage() {
             <div className="gen2-library-header">
               <div>
                 <h2 id="library-title">{tr('Tài liệu đã tải lên')}</h2>
-                <p>{tr('Chọn một tài liệu để sử dụng lại, không cần tải lên lần nữa.')}</p>
               </div>
               <button type="button" className="gen2-library-close" onClick={() => setLibraryOpen(false)} title={tr('Đóng')}>
                 <X size={18} />

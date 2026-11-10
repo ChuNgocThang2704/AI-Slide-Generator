@@ -42,10 +42,6 @@ export default function AdminRevenuePage() {
     <AdminPageFrame loading={loading}>
       {/* Header & Date Filter */}
       <div className="pane-header-with-filter">
-        <div>
-          <h3>{tr('Báo cáo Doanh Thu & Giao Dịch')}</h3>
-          <p>{tr('Theo dõi doanh thu VNĐ/USD, số gói cước đang hoạt động và trạng thái giao dịch.')}</p>
-        </div>
         <DateFilterBar range={range} onRefresh={() => load(range.startDate, range.endDate)} exportReport="revenue" />
       </div>
 

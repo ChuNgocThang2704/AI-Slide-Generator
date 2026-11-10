@@ -37,12 +37,6 @@
   font-weight: 800;
 }
 
-.docs-desc {
-  color: rgba(255, 255, 255, 0.5);
-  margin-top: 6px;
-  font-size: 0.95rem;
-}
-
 .upload-btn-wrap label {
   cursor: pointer;
   display: flex;

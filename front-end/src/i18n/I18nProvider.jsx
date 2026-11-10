@@ -1003,8 +1003,8 @@ const ENGLISH = {
   'Đang lập dàn ý': 'Planning the outline',
   'AI đang đọc yêu cầu và lập dàn ý...': 'The AI is reading your request and planning the outline...',
   'Dàn ý bài trình chiếu': 'Deck outline',
-  'Sửa tiêu đề và nội dung chính, thêm, xóa hoặc kéo ⋮⋮ để đổi thứ tự slide. AI sẽ viết từng slide đúng theo dàn ý này.':
-    'Edit titles and key points, add, remove or reorder slides. The AI writes every slide to this outline.',
+  'Kéo ⋮⋮ để đổi thứ tự. AI viết từng slide theo dàn ý này.':
+    'Drag ⋮⋮ to reorder. The AI writes each slide to this outline.',
   'Slide này trình bày gì': 'What this slide covers',
   'Nội dung chính của slide': 'Key points of slide',
   'Đưa lên': 'Move up',

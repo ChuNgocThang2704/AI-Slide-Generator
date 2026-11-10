@@ -74,10 +74,6 @@ export default function AdminActivityPage() {
     <AdminPageFrame loading={loading}>
       {/* Header & Date Filter */}
       <div className="pane-header-with-filter">
-        <div>
-          <h3>{tr('Báo cáo Hoạt Động Người Dùng & AI Usage')}</h3>
-          <p>{tr('Thống kê số bài trình chiếu tạo ra, tần suất sử dụng AI và cảnh báo hệ thống.')}</p>
-        </div>
         <DateFilterBar range={range} onRefresh={() => load(range.startDate, range.endDate)} exportReport="users" />
       </div>
 

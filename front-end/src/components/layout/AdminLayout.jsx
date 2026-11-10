@@ -75,7 +75,7 @@ export default function AdminLayout() {
 
   return (
     <>
-      <div className="admin-shell">
+      <div className={`admin-shell${collapsed ? ' is-sidebar-collapsed' : ''}`}>
         <aside className={`admin-sidebar${collapsed ? ' is-collapsed' : ''}`}>
           <div className="admin-sidebar-top">
             <NavLink to="/admin" className="admin-sidebar-brand" title="LecGen Admin">

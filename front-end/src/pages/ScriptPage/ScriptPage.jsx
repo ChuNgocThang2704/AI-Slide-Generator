@@ -623,7 +623,6 @@ export default function ScriptPage() {
         <header className="sp-header">
           <div>
             <h1 className="sp-title"><Clapperboard size={26} /> {tr('Kịch bản')} <span className="gradient-text">{tr('bài giảng')}</span></h1>
-            <p className="sp-desc">{tr('Tải slide lên, AI viết lời thoại cho từng slide. Xem và sửa xong thì xuất Excel.')}</p>
           </div>
           {view === 'list' ? (
             // With no saved sets the empty state below carries this action.

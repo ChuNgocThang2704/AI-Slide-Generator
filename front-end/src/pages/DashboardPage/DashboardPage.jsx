@@ -393,9 +393,6 @@ export default function DashboardPage() {
             <h1 className="dash-title">
               {tr('Xin chào,')} <span className="gradient-text">{user?.name}</span>
             </h1>
-            <p className="dash-subtitle">
-              {tr('Quản lý tất cả bài thuyết trình của bạn tại đây')}
-            </p>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             {OPEN_PPTX_ENABLED && (

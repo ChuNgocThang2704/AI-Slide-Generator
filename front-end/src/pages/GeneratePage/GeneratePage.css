@@ -12,7 +12,6 @@
 .gen2-header { width:min(calc(100% - 48px), 1480px); margin:0 auto 30px; text-align:center; }
 .gen2-title { font-family:'Be Vietnam Pro',sans-serif; font-size:2rem; font-weight:800; display:flex; align-items:center; justify-content:center; gap:12px; }
 .gen2-title-icon { color:#a89fff; }
-.gen2-desc  { color:rgba(255,255,255,0.5); margin-top:10px; font-size:0.95rem; }
 
 .gen2-workspace {
   width: min(calc(100% - 48px), 1480px);
@@ -451,12 +450,6 @@
   margin: 0;
   font-family: 'Be Vietnam Pro', sans-serif;
   font-size: 1.15rem;
-}
-
-.gen2-library-header p {
-  margin: 5px 0 0;
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 0.8rem;
 }
 
 .gen2-library-close {

@@ -20,7 +20,6 @@ html[data-theme='light'] .sp-missing { background: #fffbeb; border-color: #fcd34
 .sp-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 26px; }
 .sp-title { display: flex; align-items: center; gap: 12px; font-family: 'Be Vietnam Pro', sans-serif; font-size: 2rem; font-weight: 800; }
 .sp-title svg { color: var(--sp-accent); flex: none; }
-.sp-desc { color: var(--sp-text-3); margin-top: 6px; font-size: 0.95rem; max-width: 640px; line-height: 1.55; }
 
 .sp-card {
   background: var(--sp-surface);

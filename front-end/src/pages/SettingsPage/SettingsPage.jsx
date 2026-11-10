@@ -88,7 +88,7 @@ export default function SettingsPage() {
     <main className="settings-page page-enter">
       <div className="settings-shell">
         <header className="settings-heading">
-          <div><span className="settings-eyebrow">{tr('Tài khoản')}</span><h1>{tr('Hồ sơ người dùng')}</h1><p>{tr('Quản lý thông tin tài khoản, bảo mật đăng nhập và theo dõi mức sử dụng của bạn.')}</p></div>
+          <div><h1>{tr('Hồ sơ người dùng')}</h1></div>
           <span className="settings-plan">{(user?.plan || 'free').toUpperCase()}</span>
         </header>
         <div className="settings-tabs" role="tablist">

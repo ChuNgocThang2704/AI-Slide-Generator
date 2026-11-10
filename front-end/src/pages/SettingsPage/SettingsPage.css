@@ -1,9 +1,7 @@
 .settings-page { min-height:100vh; padding:38px 20px 64px; background:#0b0b18; color:#fff; }
 .settings-shell { width:min(920px,100%); margin:0 auto; }
-.settings-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:24px; }
-.settings-heading h1 { margin:5px 0 7px; font-size:30px; letter-spacing:0; }
-.settings-heading p { margin:0; color:rgba(255,255,255,.5); }
-.settings-eyebrow { color:#a89fff; font-size:12px; font-weight:800; text-transform:uppercase; }
+.settings-heading { display:flex; align-items:center; justify-content:space-between; gap:24px; margin-bottom:24px; }
+.settings-heading h1 { margin:0; font-size:30px; letter-spacing:0; }
 .settings-plan { padding:7px 11px; border:1px solid rgba(168,159,255,.35); border-radius:6px; color:#c5bfff; background:rgba(108,99,255,.12); font-size:12px; font-weight:800; }
 .settings-form { border:1px solid rgba(255,255,255,.09); background:#111120; border-radius:8px; overflow:hidden; }
 .settings-section { padding:24px; border-bottom:1px solid rgba(255,255,255,.08); }

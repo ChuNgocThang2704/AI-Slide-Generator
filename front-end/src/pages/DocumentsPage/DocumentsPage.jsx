@@ -154,7 +154,6 @@ export default function DocumentsPage() {
             <h1 className="docs-title">
               {tr('Thư viện')} <span className="gradient-text">{tr('Tài liệu')}</span>
             </h1>
-            <p className="docs-desc">{tr('Quản lý các tài liệu PDF/DOCX bạn đã tải lên để sinh slide')}</p>
           </div>
 
           <div className="upload-btn-wrap">

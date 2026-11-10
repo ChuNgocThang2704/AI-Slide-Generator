@@ -73,7 +73,6 @@ export default function AdminPackagesPage() {
     <AdminPageFrame loading={loading}>
       <div className="pane-header member-pane-header">
         <div>
-          <h3>{tr('Giá gói cước')}</h3>
           <p>{tr('Chỉ cập nhật giá hiển thị và giá thanh toán. Tên, mô tả và quyền lợi của gói được giữ cố định.')}</p>
         </div>
       </div>
