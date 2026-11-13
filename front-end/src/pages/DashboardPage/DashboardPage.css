@@ -220,6 +220,7 @@
 }
 
 .empty-icon { font-size: 64px; margin-bottom: 20px; }
+.dash-empty-copy { color: rgba(255,255,255,.43); font-size: .9rem; margin: 8px 0 24px; }
 
 /* Presentation grid */
 .pres-grid {
@@ -240,6 +241,11 @@
   border-color: rgba(108,99,255,0.3);
   transform: translateY(-4px);
   box-shadow: 0 12px 40px rgba(0,0,0,0.4);
+}
+
+.pres-card.selected {
+  border-color: #786fff;
+  box-shadow: 0 0 0 2px rgba(108,99,255,.2), 0 12px 34px rgba(0,0,0,.26);
 }
 
 .pres-thumb {
