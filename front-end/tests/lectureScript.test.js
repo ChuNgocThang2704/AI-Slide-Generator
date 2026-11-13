@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  byFileName, countWords, estimatedMinutes, firstShownNumber, applyTranslations, normalizeRow, renumberRows, rowsToTranslate, rowsWithScript, safeFileName, translationStatus, sheetNameFromFile, suggestedSetName,
+  byFileName, countWords, estimatedMinutes, firstShownNumber, applyTranslations, normalizeRow, renumberRows, rowsToTranslate, rowsWithScript, safeFileName, translationStatus, sheetNameFromFile, suggestedSetName, sortScriptSets, summarizeScriptSets,
 } from '../src/utils/lectureScript.js';
 
 const rows = () => [
@@ -50,6 +50,29 @@ test('a set is named after what its files share', () => {
   assert.equal(suggestedSetName([{ sheet: 'Bài A', title: 'Mở đầu' }, { sheet: 'Chương 3' }]), 'Mở đầu');
   assert.equal(suggestedSetName([{ sheet: 'C1 Video 1', title: 'Tổng quan ATTT' }]), 'Tổng quan ATTT');
   assert.equal(suggestedSetName([]), 'Bộ kịch bản');
+});
+
+test('saved script sets sort without changing the server response', () => {
+  const sets = [
+    { id: 'a', name: 'Chương 10', updatedAt: '2026-04-03T09:00:00Z', itemCount: 2, totalMinutes: 8 },
+    { id: 'b', name: 'Chương 2', updatedAt: '2026-06-01T09:00:00Z', itemCount: 5, totalMinutes: 6 },
+    { id: 'c', name: 'Bài mở đầu', updatedAt: '2026-05-02T09:00:00Z', itemCount: 1, totalMinutes: 12 },
+  ];
+
+  assert.deepEqual(sortScriptSets(sets, 'updatedAt:desc').map((set) => set.id), ['b', 'c', 'a']);
+  assert.deepEqual(sortScriptSets(sets, 'name:asc').map((set) => set.id), ['c', 'b', 'a']);
+  assert.deepEqual(sortScriptSets(sets, 'itemCount:desc').map((set) => set.id), ['b', 'a', 'c']);
+  assert.deepEqual(sortScriptSets(sets, 'totalMinutes:desc').map((set) => set.id), ['c', 'a', 'b']);
+  assert.deepEqual(sets.map((set) => set.id), ['a', 'b', 'c']);
+});
+
+test('saved script set summary tolerates missing counters', () => {
+  assert.deepEqual(summarizeScriptSets([
+    { itemCount: 3, totalMinutes: 12, totalWords: 1680 },
+    { itemCount: 2, totalMinutes: 8, totalWords: 1120 },
+    {},
+  ]), { setCount: 3, itemCount: 5, totalMinutes: 20, totalWords: 2800 });
+  assert.deepEqual(summarizeScriptSets(), { setCount: 0, itemCount: 0, totalMinutes: 0, totalWords: 0 });
 });
 
 test('a translation is needed for rows that have none or whose script changed after translating', () => {
