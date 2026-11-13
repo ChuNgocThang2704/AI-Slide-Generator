@@ -403,6 +403,36 @@
   transform: translateY(0);
 }
 
+.pres-select-btn {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 6px;
+  color: transparent;
+  background: rgba(10,10,24,.84);
+  box-shadow: 0 6px 18px rgba(0,0,0,.24);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(-3px);
+  cursor: pointer;
+  transition: opacity .2s, transform .2s, color .2s, background .2s, border-color .2s;
+}
+
+.pres-card:hover .pres-select-btn,
+.pres-select-btn[aria-pressed='true'] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.pres-select-btn:hover { color: rgba(255,255,255,.65); border-color: rgba(255,255,255,.4); }
+.pres-select-btn[aria-pressed='true'] { color: #fff; background: #6c63ff; border-color: #8179ff; }
+
 .pres-info { padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 
 .pres-info-top {
