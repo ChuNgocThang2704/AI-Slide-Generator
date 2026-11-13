@@ -15,8 +15,9 @@ const STORAGE_KEY = 'lecgen.sidebar-collapsed';
 
 function readCollapsedState() {
   try {
+    if (window.innerWidth <= 760) return true;
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved === null ? window.innerWidth <= 760 : saved === 'true';
+    return saved === 'true';
   } catch {
     return window.innerWidth <= 760;
   }
@@ -39,10 +40,16 @@ export default function AppSidebar() {
   }, [collapsed]);
 
   React.useEffect(() => {
-    setProfileOpen(false);
-  }, [pathname]);
+    const mobileViewport = window.matchMedia('(max-width: 760px)');
+    const collapseOnMobile = (event) => {
+      if (event.matches) setCollapsed(true);
+    };
+    mobileViewport.addEventListener('change', collapseOnMobile);
+    return () => mobileViewport.removeEventListener('change', collapseOnMobile);
+  }, []);
 
   const canManage = isAdmin(token);
+  const closeProfileMenu = () => setProfileOpen(false);
 
   const groups = [
     {
@@ -85,7 +92,7 @@ export default function AppSidebar() {
   return (
     <aside className={`app-sidebar${collapsed ? ' is-collapsed' : ''}`}>
       <div className="app-sidebar-top">
-        <Link to="/dashboard" className="app-sidebar-brand" title="LecGen">
+        <Link to="/dashboard" className="app-sidebar-brand" title="LecGen" onClick={closeProfileMenu}>
           <span className="app-sidebar-logo"><Sparkles size={18} /></span>
           <span className="app-sidebar-brand-name">Lec<span>Gen</span></span>
         </Link>
@@ -104,6 +111,7 @@ export default function AppSidebar() {
       <nav className="app-sidebar-nav" aria-label={tr('Điều hướng chính')}>
         <Link
           to="/dashboard"
+          onClick={closeProfileMenu}
           className={`app-sidebar-link app-sidebar-home${isActive('/dashboard') ? ' active' : ''}`}
           title={tr('Trang chủ')}
           aria-current={isActive('/dashboard') ? 'page' : undefined}
@@ -119,6 +127,7 @@ export default function AppSidebar() {
               <Link
                 to={to}
                 key={to}
+                onClick={closeProfileMenu}
                 className={`app-sidebar-link${isActive(to) ? ' active' : ''}`}
                 title={label}
                 aria-current={isActive(to) ? 'page' : undefined}
@@ -135,7 +144,7 @@ export default function AppSidebar() {
         <div className="app-sidebar-switchers" aria-label={tr('Tùy chọn giao diện')}>
           <InterfaceSwitchers>
             {canManage && (
-              <Link to="/admin" className="app-sidebar-admin-btn" title={tr('Quản trị')} aria-label={tr('Quản trị')}>
+              <Link to="/admin" className="app-sidebar-admin-btn" title={tr('Quản trị')} aria-label={tr('Quản trị')} onClick={closeProfileMenu}>
                 <Shield size={16} />
                 <span>{tr('Quản trị')}</span>
               </Link>
@@ -149,7 +158,7 @@ export default function AppSidebar() {
                 <strong>{user?.name}</strong>
                 <span>{user?.email}</span>
               </div>
-              <Link to="/settings" className="app-sidebar-profile-action">
+              <Link to="/settings" className="app-sidebar-profile-action" onClick={closeProfileMenu}>
                 <UserRound size={16} /> {tr('Tài khoản')}
               </Link>
               <button type="button" className="app-sidebar-profile-action danger" onClick={handleLogout}>
