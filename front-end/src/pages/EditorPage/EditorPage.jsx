@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useEffectEvent, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useProjectStore, useUIStore } from '../../store';
 import ElementCanvas from '../../components/slides/ElementCanvas';
@@ -276,7 +276,8 @@ export default function EditorPage() {
       try {
         const project = await projectService.getById(id);
         if (cancelled) return;
-        setProjects([project, ...projects.filter((item) => item.id !== project.id)]);
+        const currentProjects = useProjectStore.getState().projects;
+        setProjects([project, ...currentProjects.filter((item) => item.id !== project.id)]);
         const pages = await projectService.getSlidePages(id);
         if (cancelled) return;
         if (pages && pages.length > 0) {
@@ -320,7 +321,7 @@ export default function EditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [addToast, id, navigate, setProjects, updateProject]);
 
   useEffect(() => {
     let active = true;
@@ -563,26 +564,33 @@ export default function EditorPage() {
     broadcastPresentState(clamped, 0);
   };
 
+  const handlePresentationKeyDown = useEffectEvent((event) => {
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(event.key)) {
+      event.preventDefault();
+      presentNext();
+    } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) {
+      event.preventDefault();
+      presentPrev();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      presentGoto(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      presentGoto(slidesRef.current.length - 1);
+    } else if (event.key === 'Escape') {
+      setPresenting(false);
+    }
+  });
+
+  const handlePresentationMessage = useEffectEvent((message) => {
+    if (message.type === 'next') presentNext();
+    else if (message.type === 'prev') presentPrev();
+    else if (message.type === 'request-state') broadcastPresentState(activeIdxRef.current, revealStageRef.current);
+  });
+
   useEffect(() => {
     if (!presenting) return undefined;
 
-    const handleKeyDown = (event) => {
-      if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(event.key)) {
-        event.preventDefault();
-        presentNext();
-      } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) {
-        event.preventDefault();
-        presentPrev();
-      } else if (event.key === 'Home') {
-        event.preventDefault();
-        presentGoto(0);
-      } else if (event.key === 'End') {
-        event.preventDefault();
-        presentGoto(slidesRef.current.length - 1);
-      } else if (event.key === 'Escape') {
-        setPresenting(false);
-      }
-    };
     const handleResize = () => setPresentationViewport({ width: window.innerWidth, height: window.innerHeight });
     const handleFullscreenChange = () => {
       if (!document.fullscreenElement) setPresenting(false);
@@ -594,17 +602,14 @@ export default function EditorPage() {
     const channel = new BroadcastChannel(`lecgen-present-${id}`);
     presentChannelRef.current = channel;
     channel.onmessage = (event) => {
-      const message = event.data || {};
-      if (message.type === 'next') presentNext();
-      else if (message.type === 'prev') presentPrev();
-      else if (message.type === 'request-state') broadcastPresentState(activeIdxRef.current, revealStageRef.current);
+      handlePresentationMessage(event.data || {});
     };
 
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handlePresentationKeyDown);
     window.addEventListener('resize', handleResize);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handlePresentationKeyDown);
       window.removeEventListener('resize', handleResize);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       channel.close();
@@ -1470,32 +1475,33 @@ export default function EditorPage() {
     }
   };
 
+  const handleEditorShortcut = useEffectEvent((event) => {
+    const targetIsEditable = event.target.closest?.('input, textarea, [contenteditable="true"]');
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (!saving && hasUnsavedChangesRef.current) void handleSave();
+      return;
+    }
+    if (targetIsEditable || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'PageDown') {
+      event.preventDefault();
+      setActiveIdx((index) => clamp(index + 1, 0, Math.max(0, slidesRef.current.length - 1)));
+    } else if (event.key === 'PageUp') {
+      event.preventDefault();
+      setActiveIdx((index) => clamp(index - 1, 0, Math.max(0, slidesRef.current.length - 1)));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setActiveIdx(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setActiveIdx(Math.max(0, slidesRef.current.length - 1));
+    }
+  });
+
   useEffect(() => {
-    const handleEditorShortcut = (event) => {
-      const targetIsEditable = event.target.closest?.('input, textarea, [contenteditable="true"]');
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-        event.preventDefault();
-        if (!saving && hasUnsavedChangesRef.current) handleSave();
-        return;
-      }
-      if (targetIsEditable || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key === 'PageDown') {
-        event.preventDefault();
-        setActiveIdx((index) => clamp(index + 1, 0, Math.max(0, slidesRef.current.length - 1)));
-      } else if (event.key === 'PageUp') {
-        event.preventDefault();
-        setActiveIdx((index) => clamp(index - 1, 0, Math.max(0, slidesRef.current.length - 1)));
-      } else if (event.key === 'Home') {
-        event.preventDefault();
-        setActiveIdx(0);
-      } else if (event.key === 'End') {
-        event.preventDefault();
-        setActiveIdx(Math.max(0, slidesRef.current.length - 1));
-      }
-    };
     window.addEventListener('keydown', handleEditorShortcut);
     return () => window.removeEventListener('keydown', handleEditorShortcut);
-  }, [saving]);
+  }, []);
 
   useEffect(() => {
     if (!hasUnsavedChanges || revising || exporting || saving || saveInFlightRef.current || !slides.length) return undefined;

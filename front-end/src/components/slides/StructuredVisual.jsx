@@ -166,12 +166,16 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
   const { tr } = useI18n();
   const { headers, rows, headerHtml, cellHtml, headerStyles, cellStyles } = cleanRows(table);
   const tableRef = useRef(null);
-  const [columnWidths, setColumnWidths] = useState(
-    Array.isArray(table?.columnWidths) && table.columnWidths.length === headers.length ? table.columnWidths : [],
-  );
-  const [rowHeights, setRowHeights] = useState(
-    Array.isArray(table?.rowHeights) && table.rowHeights.length === rows.length + 1 ? table.rowHeights : [],
-  );
+  const incomingColumnWidths = Array.isArray(table?.columnWidths) && table.columnWidths.length === headers.length
+    ? table.columnWidths.map(Number)
+    : [];
+  const incomingRowHeights = Array.isArray(table?.rowHeights) && table.rowHeights.length === rows.length + 1
+    ? table.rowHeights.map(Number)
+    : [];
+  const [columnWidthDraft, setColumnWidthDraft] = useState(null);
+  const [rowHeightDraft, setRowHeightDraft] = useState(null);
+  const columnWidths = columnWidthDraft?.source === table?.columnWidths ? columnWidthDraft.value : incomingColumnWidths;
+  const rowHeights = rowHeightDraft?.source === table?.rowHeights ? rowHeightDraft.value : incomingRowHeights;
   const [cellRange, setCellRange] = useState(null);
   const cellRangeRef = useRef(null);
   const selectingRef = useRef(false);
@@ -198,20 +202,6 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
     gridTemplateColumns: visibleColumnWeights.map((value) => `${value}fr`).join(' '),
     gridTemplateRows: visibleRowWeights.map((value) => `${value}fr`).join(' '),
   };
-  useEffect(() => {
-    if (Array.isArray(table?.columnWidths) && table.columnWidths.length === headers.length) {
-      setColumnWidths(table.columnWidths.map(Number));
-    } else {
-      setColumnWidths([]);
-    }
-  }, [headers.length, table?.columnWidths]);
-  useEffect(() => {
-    if (Array.isArray(table?.rowHeights) && table.rowHeights.length === rows.length + 1) {
-      setRowHeights(table.rowHeights.map(Number));
-    } else {
-      setRowHeights([]);
-    }
-  }, [rows.length, table?.rowHeights]);
   useEffect(() => {
     const stopSelection = () => {
       selectingRef.current = false;
@@ -342,7 +332,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
         next[index + 1] = 48;
         next[index] = initial[index] + initial[index + 1] - 48;
       }
-      setColumnWidths(next);
+      setColumnWidthDraft({ source: table?.columnWidths, value: next });
     };
     const stop = () => {
       window.removeEventListener('pointermove', move);
@@ -374,7 +364,7 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
         next[index + 1] = 28;
         next[index] = initial[index] + initial[index + 1] - 28;
       }
-      setRowHeights(next);
+      setRowHeightDraft({ source: table?.rowHeights, value: next });
     };
     const stop = () => {
       window.removeEventListener('pointermove', move);
