@@ -188,7 +188,7 @@ export const projectService = {
 // ─────────────────────────────────────────────
 export const documentService = {
   // Upload file
-  async upload(file) {
+  async upload(file, onProgress) {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -199,15 +199,19 @@ export const documentService = {
         headers: {
           'Content-Type': 'multipart/form-data',
         },
+        onUploadProgress: onProgress ? (event) => {
+          const total = Number(event.total) || file.size || 1;
+          onProgress(Math.min(100, Math.round((event.loaded / total) * 100)));
+        } : undefined,
       }
     );
     return normalizeApiResponse(response.data);
   },
 
   // Lấy danh sách documents của user
-  async getAll(page = 0, size = 10, search = '') {
+  async getAll(page = 0, size = 10, search = '', sortBy = 'createdAt', sortDirection = 'desc') {
     const response = await apiClient.get('/document/source-documents', {
-      params: { page, size, search },
+      params: { page, size, search, sortBy, sortDirection },
     });
     return normalizeApiResponse(response.data);
   },
