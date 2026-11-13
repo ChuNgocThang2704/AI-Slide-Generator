@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { confirmDialog } from '../../services/dialogService';
+import { confirmDialog, promptDialog } from '../../services/dialogService';
 import { useAuthStore, useProjectStore, useUIStore } from '../../store';
 import { projectService } from '../../services/documentService';
 import { isCustomTemplateId, templateService } from '../../services/templateService';
@@ -13,14 +13,17 @@ import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud,
-  ArrowUpDown, Check, ListFilter, X,
+  ArrowUpDown, Check, ListFilter, Pencil, X,
 } from 'lucide-react';
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import {
   filterProjectsByStatus,
+  MAX_PROJECT_NAME_LENGTH,
+  normalizeProjectName,
   PROJECT_SORT_OPTIONS,
   PROJECT_STATUS_FILTERS,
+  projectNameError,
   projectStatusGroup,
   sortProjects,
 } from '../../utils/projectLibrary';
@@ -62,8 +65,11 @@ const looksLikePromptName = (value) => {
 
 const projectDisplayName = (project, previewSlide) => {
   const coverTitle = String(previewSlide?.title || '').trim();
-  if (coverTitle && looksLikePromptName(project?.name)) return coverTitle;
-  return project?.name || coverTitle || 'Bài trình chiếu';
+  const storedName = String(project?.name || '').trim();
+  const initialPrompt = String(project?.initialPrompt || '').trim();
+  if (storedName && (!initialPrompt || storedName !== initialPrompt)) return storedName;
+  if (coverTitle && looksLikePromptName(storedName)) return coverTitle;
+  return storedName || coverTitle || 'Bài trình chiếu';
 };
 
 function ProjectSlideThumbnail({ slides, theme, isActive }) {
@@ -158,6 +164,7 @@ export default function DashboardPage() {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(null);
+  const [renamingId, setRenamingId] = useState(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
@@ -429,6 +436,41 @@ export default function DashboardPage() {
     }
   };
 
+  const handleRename = async (project, displayName, event) => {
+    event.stopPropagation();
+    const value = await promptDialog({
+      title: tr('Đổi tên bài trình chiếu'),
+      message: tr('Tên mới sẽ được hiển thị trong thư viện bài trình chiếu.'),
+      defaultValue: project.name || displayName,
+      placeholder: tr('Nhập tên bài trình chiếu'),
+      confirmLabel: tr('Lưu tên'),
+    });
+    if (value === null) return;
+
+    const error = projectNameError(value);
+    if (error === 'required') {
+      addToast(tr('Tên bài trình chiếu không được để trống'), 'error');
+      return;
+    }
+    if (error === 'tooLong') {
+      addToast(tr('Tên bài trình chiếu tối đa {{count}} ký tự', { count: MAX_PROJECT_NAME_LENGTH }), 'error');
+      return;
+    }
+
+    const name = normalizeProjectName(value);
+    if (name === project.name) return;
+    setRenamingId(project.id);
+    try {
+      const updated = await projectService.update(project.id, { name });
+      updateProject(project.id, { ...updated, name: updated?.name || name });
+      addToast(tr('Đã đổi tên bài trình chiếu'), 'success');
+    } catch (errorResponse) {
+      addToast(errorResponse.message || tr('Không thể đổi tên bài trình chiếu'), 'error');
+    } finally {
+      setRenamingId(null);
+    }
+  };
+
   const handleOpen = (pres) => {
     navigate(`/editor/${pres.id}`);
   };
@@ -690,9 +732,14 @@ export default function DashboardPage() {
                   <div className="pres-info">
                     <div className="pres-info-top">
                       <h4 className="pres-title-text">{displayName}</h4>
-                      <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id}>
-                        {deleting === pres.id ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-                      </button>
+                      <div className="pres-card-actions">
+                        <button className="pres-rename-btn" onClick={(event) => void handleRename(pres, displayName, event)} title={tr('Đổi tên')} aria-label={tr('Đổi tên {{name}}', { name: displayName })} disabled={renamingId === pres.id}>
+                          {renamingId === pres.id ? <Loader2 size={14} className="spin" /> : <Pencil size={14} />}
+                        </button>
+                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id}>
+                          {deleting === pres.id ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                        </button>
+                      </div>
                     </div>
                     <div className="pres-meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                       {(() => {
