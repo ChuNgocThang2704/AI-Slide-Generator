@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BarChart3, Camera, KeyRound, Loader2, Save, UserRound } from 'lucide-react';
 import { toAvatarBlob } from './avatarImage';
@@ -27,16 +27,6 @@ export default function SettingsPage() {
     confirmPassword: '',
   });
 
-  useEffect(() => {
-    setForm((current) => ({
-      ...current,
-      fullName: user?.name || '',
-      avatarUrl: user?.avatar || '',
-      phoneNumber: user?.phoneNumber || '',
-      dateOfBirth: user?.dateOfBirth || '',
-    }));
-  }, [user?.avatar, user?.dateOfBirth, user?.name, user?.phoneNumber]);
-
   const handleAvatar = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -47,6 +37,7 @@ export default function SettingsPage() {
     try {
       const updated = await authService.uploadAvatar(await toAvatarBlob(file));
       updateUser(updated);
+      setForm((current) => ({ ...current, avatarUrl: updated?.avatar || updated?.avatarUrl || current.avatarUrl }));
       addToast(tr('Đã cập nhật ảnh đại diện'), 'success');
     } catch (error) {
       addToast(error.message || tr('Không thể tải ảnh lên'), 'error');

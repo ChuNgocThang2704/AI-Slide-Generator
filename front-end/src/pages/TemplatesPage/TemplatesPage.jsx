@@ -41,8 +41,25 @@ export default function TemplatesPage() {
   };
 
   useEffect(() => {
-    loadTemplates();
-  }, []);
+    let active = true;
+    templateService.getAll()
+      .then((items) => {
+        if (!active) return;
+        setTemplates(items.filter((item) => item.sourceType === 'CUSTOM_PPTX'));
+        setLoadError(false);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setLoadError(true);
+        addToast(error.message || tr('Không thể tải danh sách template'), 'error');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [addToast, tr]);
 
   const sourceTemplates = activeSource === 'builtin' ? BUILT_IN_TEMPLATES : templates;
   const filteredTemplates = useMemo(() => {

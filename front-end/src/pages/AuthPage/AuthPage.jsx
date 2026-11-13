@@ -8,9 +8,10 @@ import { Sparkles, Mail, Lock, User, Eye, EyeOff, ArrowRight } from 'lucide-reac
 import './AuthPage.css';
 
 export default function AuthPage({ mode = 'login' }) {
+  const googleCode = React.useMemo(() => new URLSearchParams(window.location.search).get('code'), []);
   const [isLogin, setIsLogin] = useState(mode === 'login');
   const [showPass, setShowPass] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(googleCode));
   const { pendingEmail } = useAuthStore();
   const [form, setForm] = useState({ name: '', email: pendingEmail || '', password: '' });
 
@@ -19,16 +20,7 @@ export default function AuthPage({ mode = 'login' }) {
   const navigate = useNavigate();
   const { tr } = useI18n();
 
-  React.useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('code');
-    if (code) {
-      handleGoogleCallback(code);
-    }
-  }, []);
-
-  const handleGoogleCallback = async (authCode) => {
-    setLoading(true);
+  const handleGoogleCallback = React.useCallback(async (authCode) => {
     addToast(tr('Đang đăng nhập bằng tài khoản Google...'), 'info');
     try {
       const result = await authService.loginWithGoogle(authCode);
@@ -40,7 +32,13 @@ export default function AuthPage({ mode = 'login' }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [addToast, login, navigate, tr]);
+
+  React.useEffect(() => {
+    if (googleCode) {
+      handleGoogleCallback(googleCode);
+    }
+  }, [googleCode, handleGoogleCallback]);
 
   const handleGoogleLoginClick = async () => {
     try {

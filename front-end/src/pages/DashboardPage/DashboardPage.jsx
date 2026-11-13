@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useProjectStore, useUIStore } from '../../store';
@@ -8,7 +8,7 @@ import ElementCanvas from '../../components/slides/ElementCanvas';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme } from '../../theme/ThemeContext';
+import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
@@ -155,12 +155,7 @@ export default function DashboardPage() {
   const [totalElements, setTotalElements] = useState(0);
   const [importing, setImporting] = useState(false);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => loadProjects(), search ? 300 : 0);
-    return () => window.clearTimeout(timer);
-  }, [page, search]);
-
-  const loadProjects = async ({ silent = false } = {}) => {
+  const loadProjects = useCallback(async ({ silent = false } = {}) => {
     try {
       if (!silent) {
         setLoading(true);
@@ -217,7 +212,12 @@ export default function DashboardPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  };
+  }, [addToast, page, search, setProjects]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadProjects(), search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadProjects, search]);
 
   const hasProcessingProjects = projects.some((project) => {
     const status = typeof project.status === 'string' ? project.status.toUpperCase() : project.status;
@@ -253,13 +253,12 @@ export default function DashboardPage() {
         });
         return next;
       });
-      loadProjects({ silent: true });
     };
-    refreshProcessing();
+    void refreshProcessing();
     const intervalId = window.setInterval(refreshProcessing, 3000);
 
     return () => window.clearInterval(intervalId);
-  }, [hasProcessingProjects, projects.length]);
+  }, [hasProcessingProjects, projects, updateProject]);
 
   useEffect(() => {
     let cancelled = false;

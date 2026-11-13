@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { statisticService } from '../../services/statisticService';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme } from '../../theme/ThemeContext';
+import { useTheme } from '../../theme/themeContext';
 
 const RANGES = [7, 30, 90];
 
