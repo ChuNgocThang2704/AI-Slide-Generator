@@ -54,18 +54,25 @@ export default function GeneratePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { tr, locale } = useI18n();
+  const initialSelection = location.state || {};
+  const initialFile = initialSelection.preSelectedFile;
 
   const [loading, setLoading] = useState(false);
-  const [file, setFile] = useState(null);
+  const [file, setFile] = useState(() => initialFile ? { name: initialFile.fileName, size: initialFile.fileSize } : null);
   const [uploading, setUploading] = useState(false);
-  const [uploadedFileData, setUploadedFileData] = useState(null);
+  const [uploadedFileData, setUploadedFileData] = useState(() => initialFile ? {
+    sourceDocId: initialFile.id,
+    fileName: initialFile.fileName,
+    fileSize: initialFile.fileSize,
+    fileUrl: initialFile.fileUrl,
+  } : null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryDocuments, setLibraryDocuments] = useState([]);
   const [librarySearch, setLibrarySearch] = useState('');
   // The user's own PowerPoint templates: uploaded here without a deck, picked before generating.
   const [myTemplates, setMyTemplates] = useState([]);
-  const [templateId, setTemplateId] = useState(null);
+  const [templateId, setTemplateId] = useState(() => initialSelection.preSelectedTemplateId || null);
   const [templateUploading, setTemplateUploading] = useState(false);
   const [recentProjects, setRecentProjects] = useState([]);
   const [recentLoading, setRecentLoading] = useState(true);
@@ -169,15 +176,11 @@ export default function GeneratePage() {
 
   React.useEffect(() => {
     const { preSelectedFile, preSelectedTemplateId } = location.state || {};
-    if (preSelectedTemplateId) setTemplateId(preSelectedTemplateId);
     if (preSelectedFile) {
-      const { id, fileName, fileSize, fileUrl } = preSelectedFile;
-      setFile({ name: fileName, size: fileSize });
-      setUploadedFileData({ sourceDocId: id, fileName, fileSize, fileUrl });
-      addToast(`Đã chọn tài liệu: ${fileName}`, 'success');
+      addToast(`Đã chọn tài liệu: ${preSelectedFile.fileName}`, 'success');
     }
     if (preSelectedFile || preSelectedTemplateId) window.history.replaceState({}, document.title);
-  }, [location.state]);
+  }, [addToast, location.state]);
 
   const handleFileChange = async (e) => {
     const selectedFile = e.target.files[0];
