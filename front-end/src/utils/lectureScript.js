@@ -50,6 +50,46 @@ export const sheetNameFromFile = (fileName) => (
 /** File order as a person reads it: "Video 4" before "Video 11". */
 export const byFileName = (a, b) => String(a).localeCompare(String(b), 'vi', { numeric: true, sensitivity: 'base' });
 
+export const SCRIPT_SET_SORT_OPTIONS = [
+  { value: 'updatedAt:desc', label: 'Mới cập nhật' },
+  { value: 'updatedAt:asc', label: 'Cũ cập nhật' },
+  { value: 'name:asc', label: 'Tên A-Z' },
+  { value: 'name:desc', label: 'Tên Z-A' },
+  { value: 'itemCount:desc', label: 'Nhiều kịch bản nhất' },
+  { value: 'totalMinutes:desc', label: 'Thời lượng dài nhất' },
+];
+
+/** Returns a new array so sorting the library never mutates the server response. */
+export function sortScriptSets(sets, sort = 'updatedAt:desc', locale = 'vi') {
+  const [field, direction = 'asc'] = String(sort).split(':');
+  const factor = direction === 'desc' ? -1 : 1;
+  return [...(sets || [])].sort((left, right) => {
+    if (field === 'name') {
+      return factor * String(left.name || '').localeCompare(String(right.name || ''), locale, {
+        numeric: true,
+        sensitivity: 'base',
+      });
+    }
+    if (field === 'itemCount' || field === 'totalMinutes') {
+      const difference = Number(left[field] || 0) - Number(right[field] || 0);
+      if (difference) return factor * difference;
+    } else {
+      const difference = new Date(left.updatedAt || 0).getTime() - new Date(right.updatedAt || 0).getTime();
+      if (difference) return factor * difference;
+    }
+    return String(left.name || '').localeCompare(String(right.name || ''), locale, { numeric: true, sensitivity: 'base' });
+  });
+}
+
+export function summarizeScriptSets(sets) {
+  return (sets || []).reduce((summary, set) => ({
+    setCount: summary.setCount + 1,
+    itemCount: summary.itemCount + Number(set.itemCount || 0),
+    totalMinutes: summary.totalMinutes + Number(set.totalMinutes || 0),
+    totalWords: summary.totalWords + Number(set.totalWords || 0),
+  }), { setCount: 0, itemCount: 0, totalMinutes: 0, totalWords: 0 });
+}
+
 /**
  * A name for a set of scripts from what its files share: "C2 Video 4", "C2 Video 5" -> "C2 Video";
  * one file, or files with nothing in common, fall back to the first title.
