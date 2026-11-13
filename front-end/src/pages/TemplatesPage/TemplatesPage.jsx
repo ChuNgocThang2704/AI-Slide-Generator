@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, Clock3, Loader2, PanelsTopLeft, Plus, RefreshCw,
-  Search, Trash2, UploadCloud,
+  AlertCircle, ArrowRight, ArrowUpDown, CheckCircle2, Clock3, Eye, Layers3,
+  Loader2, Palette, PanelsTopLeft, Plus, RefreshCw, Search, Trash2, UploadCloud, X,
 } from 'lucide-react';
 import { confirmDialog } from '../../services/dialogService';
 import { templateService } from '../../services/templateService';
 import { BUILT_IN_TEMPLATES } from '../../utils/templateCatalog';
+import {
+  sortTemplates, TEMPLATE_SORT_OPTIONS, validateTemplateFile,
+} from '../../utils/templateLibrary';
 import { useUIStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
 import TemplatePreview from '../../components/slides/TemplatePreview';
 import './TemplatesPage.css';
 
-const MAX_TEMPLATE_SIZE = 50 * 1024 * 1024;
+const TEMPLATE_ACCEPT = '.pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.template';
 
 export default function TemplatesPage() {
   const { addToast } = useUIStore();
@@ -22,8 +25,11 @@ export default function TemplatesPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadQueue, setUploadQueue] = useState([]);
+  const [dragActive, setDragActive] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('recommended');
   const [activeSource, setActiveSource] = useState('builtin');
 
   const loadTemplates = async () => {
@@ -63,36 +69,103 @@ export default function TemplatesPage() {
 
   const sourceTemplates = activeSource === 'builtin' ? BUILT_IN_TEMPLATES : templates;
   const filteredTemplates = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    if (!query) return sourceTemplates;
-    return sourceTemplates.filter((item) => String(item.name || '').toLocaleLowerCase().includes(query));
-  }, [search, sourceTemplates]);
+    const query = search.trim().toLocaleLowerCase(locale);
+    const matches = query
+      ? sourceTemplates.filter((item) => String(item.name || '').toLocaleLowerCase(locale).includes(query))
+      : sourceTemplates;
+    return sortTemplates(matches, sort, activeSource === 'builtin');
+  }, [activeSource, locale, search, sort, sourceTemplates]);
 
-  const handleUpload = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+  const availableSortOptions = activeSource === 'builtin'
+    ? TEMPLATE_SORT_OPTIONS.filter((option) => !option.value.startsWith('createdAt'))
+    : TEMPLATE_SORT_OPTIONS;
 
-    const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-    if (!['.pptx', '.potx'].includes(extension)) {
-      addToast(tr('Chỉ hỗ trợ template định dạng PPTX hoặc POTX'), 'error');
-      return;
-    }
-    if (file.size > MAX_TEMPLATE_SIZE) {
-      addToast(tr('Dung lượng template tối đa là 50 MB'), 'error');
-      return;
-    }
+  const updateQueueItem = (id, patch) => {
+    setUploadQueue((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
+  };
 
-    setUploading(true);
+  const validateUpload = (file) => {
+    const error = validateTemplateFile(file);
+    if (error === 'type') addToast(tr('Chỉ hỗ trợ template định dạng PPTX hoặc POTX'), 'error');
+    if (error === 'size') addToast(tr('Dung lượng template tối đa là 50 MB'), 'error');
+    return !error;
+  };
+
+  const uploadQueueItem = async (item) => {
+    updateQueueItem(item.id, { status: 'uploading', progress: 0, error: '' });
     try {
-      const template = await templateService.uploadCustom(file);
-      setTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
-      setActiveSource('mine');
-      addToast(tr('Đã tải template lên thành công'), 'success');
+      const template = await templateService.uploadCustom(
+        item.file,
+        '',
+        (progress) => updateQueueItem(item.id, { progress }),
+      );
+      updateQueueItem(item.id, { status: 'done', progress: 100, templateId: template.id });
+      return template;
     } catch (error) {
-      addToast(error.message || tr('Không thể tải template lên'), 'error');
-    } finally {
-      setUploading(false);
+      updateQueueItem(item.id, {
+        status: 'error',
+        error: error.message || tr('Không thể tải template lên'),
+      });
+      return null;
+    }
+  };
+
+  const addUploadedTemplates = (uploaded) => {
+    if (!uploaded.length) return;
+    setTemplates((current) => {
+      const uploadedIds = new Set(uploaded.map((item) => item.id));
+      return [...uploaded, ...current.filter((item) => !uploadedIds.has(item.id))];
+    });
+  };
+
+  const processFiles = async (files) => {
+    if (uploading) return;
+    const accepted = [...files].filter(validateUpload);
+    if (!accepted.length) return;
+
+    const batchId = Date.now();
+    const entries = accepted.map((file, index) => ({
+      id: `${batchId}-${index}-${file.name}`,
+      file,
+      status: 'queued',
+      progress: 0,
+      error: '',
+    }));
+
+    setActiveSource('mine');
+    setSort('recommended');
+    setUploading(true);
+    setUploadQueue((current) => [...entries, ...current.filter((item) => item.status === 'uploading')]);
+    const uploaded = [];
+    for (const entry of entries) {
+      const template = await uploadQueueItem(entry);
+      if (template) uploaded.push(template);
+    }
+    addUploadedTemplates(uploaded);
+    setUploading(false);
+    if (uploaded.length) addToast(tr('Đã tải lên {{count}} template', { count: uploaded.length }), 'success');
+  };
+
+  const handleUpload = (event) => {
+    const files = event.target.files;
+    event.target.value = '';
+    if (files?.length) void processFiles(files);
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setDragActive(false);
+    if (event.dataTransfer.files?.length) void processFiles(event.dataTransfer.files);
+  };
+
+  const retryUpload = async (item) => {
+    if (uploading) return;
+    setUploading(true);
+    const template = await uploadQueueItem(item);
+    setUploading(false);
+    if (template) {
+      addUploadedTemplates([template]);
+      addToast(tr('Đã tải template lên thành công'), 'success');
     }
   };
 
@@ -124,6 +197,22 @@ export default function TemplatesPage() {
     return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
   };
 
+  const formatSize = (bytes) => {
+    if (!bytes) return '0 KB';
+    const megabytes = bytes / (1024 * 1024);
+    return megabytes >= 1 ? `${megabytes.toFixed(2)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  };
+
+  const renderPreview = (template, isBuiltIn, className = '') => (
+    <TemplatePreview
+      className={className}
+      theme={template.id}
+      title={tr('Trí tuệ nhân tạo')}
+      subtitle={tr('Tương lai của công nghệ và giáo dục')}
+      fallback={isBuiltIn ? template.preview : (template.backgroundColor || '#ffffff')}
+    />
+  );
+
   return (
     <main className="templates-page page-enter">
       <div className="templates-page-inner">
@@ -132,18 +221,13 @@ export default function TemplatesPage() {
             <span className="templates-heading-icon"><PanelsTopLeft size={20} /></span>
             <div>
               <h1>{tr('Thư viện template')}</h1>
+              <p>{tr('Chọn mẫu có sẵn hoặc quản lý template PowerPoint của bạn.')}</p>
             </div>
           </div>
           <label className={`btn btn-primary templates-upload${uploading ? ' is-disabled' : ''}`}>
             {uploading ? <Loader2 size={17} className="spin" /> : <Plus size={17} />}
             {uploading ? tr('Đang tải lên...') : tr('Tải template lên')}
-            <input
-              type="file"
-              accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.template"
-              onChange={handleUpload}
-              disabled={uploading}
-              hidden
-            />
+            <input type="file" accept={TEMPLATE_ACCEPT} multiple onChange={handleUpload} disabled={uploading} hidden />
           </label>
         </header>
 
@@ -172,17 +256,59 @@ export default function TemplatesPage() {
               <span>{tr('kết quả')}</span>
             </div>
           </div>
-          <label className="templates-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={tr('Tìm template theo tên')}
-              aria-label={tr('Tìm template theo tên')}
-            />
-          </label>
+          <div className="templates-toolbar-right">
+            <label className="templates-search">
+              <Search size={16} aria-hidden="true" />
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm template theo tên')} aria-label={tr('Tìm template theo tên')} />
+            </label>
+            <label className="templates-sort">
+              <ArrowUpDown size={15} aria-hidden="true" />
+              <span className="sr-only">{tr('Sắp xếp template')}</span>
+              <select value={sort} onChange={(event) => setSort(event.target.value)}>
+                {availableSortOptions.map((option) => <option value={option.value} key={option.value}>{tr(option.label)}</option>)}
+              </select>
+            </label>
+          </div>
         </div>
+
+        {activeSource === 'mine' && (
+          <div
+            className={`templates-dropzone${dragActive ? ' active' : ''}${uploading ? ' disabled' : ''}`}
+            onDragEnter={(event) => { event.preventDefault(); if (!uploading) setDragActive(true); }}
+            onDragOver={(event) => event.preventDefault()}
+            onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragActive(false); }}
+            onDrop={handleDrop}
+          >
+            <UploadCloud size={18} />
+            <span>{tr('Kéo thả PPTX hoặc POTX vào đây để tải lên')}</span>
+            <label>{tr('Chọn tệp')}<input type="file" accept={TEMPLATE_ACCEPT} multiple onChange={handleUpload} disabled={uploading} hidden /></label>
+          </div>
+        )}
+
+        {uploadQueue.length > 0 && activeSource === 'mine' && (
+          <section className="templates-upload-queue" aria-label={tr('Hàng đợi tải lên')} aria-live="polite">
+            <header>
+              <strong>{tr('Hàng đợi tải lên')}</strong>
+              {!uploading && <button type="button" onClick={() => setUploadQueue([])} aria-label={tr('Đóng hàng đợi')} title={tr('Đóng')}><X size={15} /></button>}
+            </header>
+            {uploadQueue.map((item) => (
+              <div className={`templates-upload-item ${item.status}`} key={item.id}>
+                <span className="templates-upload-status">
+                  {item.status === 'uploading' && <Loader2 size={16} className="spin" />}
+                  {item.status === 'queued' && <Clock3 size={16} />}
+                  {item.status === 'done' && <CheckCircle2 size={16} />}
+                  {item.status === 'error' && <AlertCircle size={16} />}
+                </span>
+                <div className="templates-upload-copy">
+                  <div><strong title={item.file.name}>{item.file.name}</strong><span>{formatSize(item.file.size)}</span></div>
+                  <div className="templates-upload-progress"><span style={{ width: `${item.progress}%` }} /></div>
+                  {item.error && <small>{item.error}</small>}
+                </div>
+                {item.status === 'error' && <button type="button" onClick={() => void retryUpload(item)} disabled={uploading} title={tr('Thử lại')} aria-label={`${tr('Thử lại')}: ${item.file.name}`}><RefreshCw size={15} /></button>}
+              </div>
+            ))}
+          </section>
+        )}
 
         {activeSource === 'mine' && loading ? (
           <div className="templates-grid" aria-label={tr('Đang tải template...')}>
@@ -248,11 +374,11 @@ export default function TemplatesPage() {
             <span className="templates-empty-icon"><UploadCloud size={24} /></span>
             <h2>{search ? tr('Không tìm thấy template phù hợp') : tr('Chưa có template nào')}</h2>
             <p>{search ? tr('Thử tìm bằng tên khác.') : tr('Tải file PPTX hoặc POTX lên để dùng lại cho các bài trình chiếu sau.')}</p>
-            {!search && (
+            {!search && activeSource === 'mine' && (
               <label className={`btn btn-primary templates-empty-upload${uploading ? ' is-disabled' : ''}`}>
                 {uploading ? <Loader2 size={16} className="spin" /> : <UploadCloud size={16} />}
                 {tr('Tải template lên')}
-                <input type="file" accept=".pptx,.potx" onChange={handleUpload} disabled={uploading} hidden />
+                <input type="file" accept={TEMPLATE_ACCEPT} multiple onChange={handleUpload} disabled={uploading} hidden />
               </label>
             )}
           </div>
