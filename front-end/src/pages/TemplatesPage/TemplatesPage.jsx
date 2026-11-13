@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle, ArrowRight, ArrowUpDown, CheckCircle2, Clock3, Eye, Layers3,
@@ -21,6 +22,7 @@ export default function TemplatesPage() {
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const { tr, locale } = useI18n();
+  const detailDialogRef = useRef(null);
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -31,6 +33,7 @@ export default function TemplatesPage() {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('recommended');
   const [activeSource, setActiveSource] = useState('builtin');
+  const [detailTemplate, setDetailTemplate] = useState(null);
 
   const loadTemplates = async () => {
     setLoading(true);
@@ -66,6 +69,22 @@ export default function TemplatesPage() {
       active = false;
     };
   }, [addToast, tr]);
+
+  useEffect(() => {
+    if (!detailTemplate) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setDetailTemplate(null);
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', closeOnEscape);
+    const focusFrame = window.requestAnimationFrame(() => detailDialogRef.current?.focus());
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+      window.cancelAnimationFrame(focusFrame);
+    };
+  }, [detailTemplate]);
 
   const sourceTemplates = activeSource === 'builtin' ? BUILT_IN_TEMPLATES : templates;
   const filteredTemplates = useMemo(() => {
@@ -182,12 +201,24 @@ export default function TemplatesPage() {
     try {
       await templateService.deleteCustom(template.id);
       setTemplates((current) => current.filter((item) => item.id !== template.id));
+      if (detailTemplate?.template.id === template.id) setDetailTemplate(null);
       addToast(tr('Đã xóa template thành công'), 'success');
     } catch (error) {
       addToast(error.message || tr('Không thể xóa template'), 'error');
     } finally {
       setDeletingId(null);
     }
+  };
+
+  const applyTemplate = (template) => {
+    setDetailTemplate(null);
+    navigate('/generate', { state: { preSelectedTemplateId: template.id } });
+  };
+
+  const switchSource = (source) => {
+    setActiveSource(source);
+    setSearch('');
+    setSort('recommended');
   };
 
   const formatDate = (value) => {
@@ -234,20 +265,10 @@ export default function TemplatesPage() {
         <div className="templates-toolbar">
           <div className="templates-toolbar-left">
             <div className="templates-source-switch" role="group" aria-label={tr('Loại template')}>
-              <button
-                type="button"
-                aria-pressed={activeSource === 'builtin'}
-                className={activeSource === 'builtin' ? 'active' : ''}
-                onClick={() => { setActiveSource('builtin'); setSearch(''); }}
-              >
+              <button type="button" aria-pressed={activeSource === 'builtin'} className={activeSource === 'builtin' ? 'active' : ''} onClick={() => switchSource('builtin')}>
                 {tr('Có sẵn')} <span>{BUILT_IN_TEMPLATES.length}</span>
               </button>
-              <button
-                type="button"
-                aria-pressed={activeSource === 'mine'}
-                className={activeSource === 'mine' ? 'active' : ''}
-                onClick={() => { setActiveSource('mine'); setSearch(''); }}
-              >
+              <button type="button" aria-pressed={activeSource === 'mine'} className={activeSource === 'mine' ? 'active' : ''} onClick={() => switchSource('mine')}>
                 {tr('Của tôi')} <span>{loading ? '—' : templates.length}</span>
               </button>
             </div>
@@ -318,9 +339,7 @@ export default function TemplatesPage() {
           <div className="templates-empty">
             <PanelsTopLeft size={28} />
             <h2>{tr('Không thể tải template')}</h2>
-            <button type="button" className="btn btn-secondary" onClick={loadTemplates}>
-              <RefreshCw size={15} /> {tr('Thử tải lại')}
-            </button>
+            <button type="button" className="btn btn-secondary" onClick={loadTemplates}><RefreshCw size={15} /> {tr('Thử tải lại')}</button>
           </div>
         ) : filteredTemplates.length ? (
           <section className="templates-grid" aria-label={activeSource === 'builtin' ? tr('Template có sẵn') : tr('Template của tôi')}>
@@ -328,38 +347,23 @@ export default function TemplatesPage() {
               const isBuiltIn = activeSource === 'builtin';
               return (
                 <article className="template-card" key={template.id}>
-                  <TemplatePreview
-                    className="template-card-preview"
-                    theme={template.id}
-                    title={tr('Trí tuệ nhân tạo')}
-                    subtitle={tr('Tương lai của công nghệ và giáo dục')}
-                    fallback={isBuiltIn ? template.preview : (template.backgroundColor || '#ffffff')}
-                  />
+                  <button type="button" className="template-card-preview-button" onClick={() => setDetailTemplate({ template, isBuiltIn })} aria-label={`${tr('Xem chi tiết')} ${template.name || ''}`}>
+                    {renderPreview(template, isBuiltIn, 'template-card-preview')}
+                    <span className="template-preview-action"><Eye size={16} /> {tr('Xem chi tiết')}</span>
+                  </button>
                   <div className="template-card-content">
                     <div className="template-card-meta">
                       <div className="template-card-name" title={template.name}>{template.name || tr('Template chưa đặt tên')}</div>
-                      <span className="template-card-type">PPTX</span>
+                      <span className="template-card-type">{isBuiltIn ? 'LECGEN' : 'PPTX'}</span>
                     </div>
                     <div className="template-card-date">
                       <Clock3 size={13} /> {isBuiltIn ? tr('Template có sẵn trong LecGen') : (formatDate(template.createdAt) || tr('Đã lưu trong thư viện'))}
                     </div>
                     <div className="template-card-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary template-use-btn"
-                        onClick={() => navigate('/generate', { state: { preSelectedTemplateId: template.id } })}
-                      >
-                        {tr('Dùng template')} <ArrowRight size={15} />
-                      </button>
+                      <button type="button" className="btn btn-primary template-use-btn" onClick={() => applyTemplate(template)}>{tr('Dùng template')} <ArrowRight size={15} /></button>
+                      <button type="button" className="template-icon-btn" onClick={() => setDetailTemplate({ template, isBuiltIn })} title={tr('Xem chi tiết')} aria-label={`${tr('Xem chi tiết')} ${template.name || ''}`}><Eye size={16} /></button>
                       {!isBuiltIn && (
-                        <button
-                          type="button"
-                          className="template-delete-btn"
-                          onClick={() => handleDelete(template)}
-                          disabled={deletingId === template.id}
-                          title={tr('Xóa template')}
-                          aria-label={`${tr('Xóa template')} ${template.name || ''}`}
-                        >
+                        <button type="button" className="template-delete-btn" onClick={() => void handleDelete(template)} disabled={deletingId === template.id} title={tr('Xóa template')} aria-label={`${tr('Xóa template')} ${template.name || ''}`}>
                           {deletingId === template.id ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
                         </button>
                       )}
@@ -384,6 +388,57 @@ export default function TemplatesPage() {
           </div>
         )}
       </div>
+
+      {detailTemplate && createPortal(
+        <div className="template-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailTemplate(null); }}>
+          <section ref={detailDialogRef} className="template-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="template-detail-title" tabIndex={-1}>
+            <header>
+              <div className="template-detail-heading">
+                <span className="template-detail-icon"><PanelsTopLeft size={20} /></span>
+                <div>
+                  <small>{detailTemplate.isBuiltIn ? tr('Template có sẵn') : tr('Template của tôi')}</small>
+                  <h2 id="template-detail-title">{detailTemplate.template.name || tr('Template chưa đặt tên')}</h2>
+                </div>
+              </div>
+              <button className="template-detail-close" type="button" onClick={() => setDetailTemplate(null)} aria-label={tr('Đóng')} title={tr('Đóng')}><X size={18} /></button>
+            </header>
+            <div className="template-detail-body">
+              <div className="template-detail-preview-wrap">
+                {renderPreview(detailTemplate.template, detailTemplate.isBuiltIn, 'template-detail-preview')}
+                <span>{detailTemplate.isBuiltIn ? tr('Thiết kế LecGen') : tr('Template PowerPoint đã tải lên')}</span>
+              </div>
+              <div className="template-detail-info">
+                <dl className="template-detail-meta">
+                  <div><dt>{tr('Nguồn')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Có sẵn trong LecGen') : tr('Thư viện của bạn')}</dd></div>
+                  <div><dt>{tr('Định dạng')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Thiết kế LecGen') : 'PPTX / POTX'}</dd></div>
+                  <div><dt>{tr('Số bố cục')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Tự động') : (detailTemplate.template.numSlides || '—')}</dd></div>
+                  <div><dt>{tr('Trạng thái')}</dt><dd className="template-ready"><CheckCircle2 size={14} /> {tr('Sẵn sàng')}</dd></div>
+                  {!detailTemplate.isBuiltIn && <div><dt>{tr('Ngày tải')}</dt><dd>{formatDate(detailTemplate.template.createdAt) || '—'}</dd></div>}
+                </dl>
+                <div className="template-detail-colors">
+                  <div><Palette size={15} /><span>{tr('Màu template')}</span></div>
+                  <div className="template-color-swatches">
+                    <span title={tr('Màu chủ đạo')} style={{ background: detailTemplate.template.primaryColor || detailTemplate.template.colors?.primary || '#6c63ff' }} />
+                    <span title={tr('Màu nền')} style={{ background: detailTemplate.template.backgroundColor || (detailTemplate.isBuiltIn && detailTemplate.template.isLight ? '#ffffff' : '#171329') }} />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <footer>
+              {!detailTemplate.isBuiltIn ? (
+                <button type="button" className="template-detail-delete" onClick={() => void handleDelete(detailTemplate.template)} disabled={deletingId === detailTemplate.template.id}>
+                  {deletingId === detailTemplate.template.id ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}{tr('Xóa')}
+                </button>
+              ) : <span className="template-detail-included"><Layers3 size={15} /> {tr('Có sẵn trong tài khoản')}</span>}
+              <div className="template-detail-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => setDetailTemplate(null)}>{tr('Đóng')}</button>
+                <button type="button" className="btn btn-primary" onClick={() => applyTemplate(detailTemplate.template)}>{tr('Dùng template')} <ArrowRight size={16} /></button>
+              </div>
+            </footer>
+          </section>
+        </div>,
+        document.body,
+      )}
     </main>
   );
 }
