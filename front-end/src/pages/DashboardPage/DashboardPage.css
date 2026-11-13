@@ -442,6 +442,8 @@
   gap: 8px;
 }
 
+.pres-card-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+
 .pres-title-text {
   font-size: 0.875rem;
   font-weight: 600;
@@ -452,6 +454,7 @@
   overflow: hidden;
 }
 
+.pres-rename-btn,
 .pres-delete-btn {
   background: none;
   border: none;
@@ -463,7 +466,9 @@
   flex-shrink: 0;
   display: flex;
 }
+.pres-rename-btn:hover:not(:disabled) { color: #a89fff; background: rgba(108,99,255,.12); }
 .pres-delete-btn:hover:not(:disabled) { color: #f87171; background: rgba(239,68,68,0.1); }
+.pres-rename-btn:disabled,
 .pres-delete-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .pres-meta {
