@@ -13,6 +13,19 @@ export const PROJECT_SORT_OPTIONS = [
   { value: 'name:desc', label: 'Tên Z-A' },
 ];
 
+export const MAX_PROJECT_NAME_LENGTH = 120;
+
+export function normalizeProjectName(value) {
+  return String(value || '').trim().replace(/\s+/g, ' ');
+}
+
+export function projectNameError(value) {
+  const name = normalizeProjectName(value);
+  if (!name) return 'required';
+  if (name.length > MAX_PROJECT_NAME_LENGTH) return 'tooLong';
+  return null;
+}
+
 export function projectStatusGroup(project, progress) {
   const status = typeof project?.status === 'string' ? project.status.toUpperCase() : project?.status;
   const aiStatus = String(progress?.aiStatus || '').toLowerCase();

@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterProjectsByStatus, projectStatusGroup, sortProjects } from '../src/utils/projectLibrary.js';
+import {
+  filterProjectsByStatus,
+  MAX_PROJECT_NAME_LENGTH,
+  normalizeProjectName,
+  projectNameError,
+  projectStatusGroup,
+  sortProjects,
+} from '../src/utils/projectLibrary.js';
 
 const projects = [
   { id: 'a', name: 'Bài 10', status: 1, createdAt: '2026-01-02T00:00:00Z', updatedAt: '2026-04-02T00:00:00Z' },
@@ -29,4 +36,11 @@ test('project sorting supports dates and human-friendly names without mutation',
   assert.deepEqual(sortProjects(projects, 'createdAt:asc').map((project) => project.id), ['a', 'c', 'b']);
   assert.deepEqual(sortProjects(projects, 'name:asc').map((project) => project.id), ['b', 'a', 'c']);
   assert.deepEqual(projects.map((project) => project.id), ['a', 'b', 'c']);
+});
+
+test('project names are normalized and validated before saving', () => {
+  assert.equal(normalizeProjectName('  Bài   trình chiếu\n mới  '), 'Bài trình chiếu mới');
+  assert.equal(projectNameError('   '), 'required');
+  assert.equal(projectNameError('Tên hợp lệ'), null);
+  assert.equal(projectNameError('a'.repeat(MAX_PROJECT_NAME_LENGTH + 1)), 'tooLong');
 });
