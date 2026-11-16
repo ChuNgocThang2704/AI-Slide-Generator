@@ -252,6 +252,8 @@ public class AuthenticationService {
             throw new AppException(ErrorCode.USERNAME_OR_PASSWORD_INCORRECT);
         }
 
+        ensureNotDeactivated(userEntity);
+
         if (!userEntity.isEmailVerified()){
             throw new AppException(ErrorCode.USER_IS_NOT_ACTIVE);
         }
@@ -412,6 +414,7 @@ public class AuthenticationService {
         String userIdStr = signedJWT.getJWTClaimsSet().getSubject();
         UserEntity user = userRepository.findById(UUID.fromString(userIdStr))
                 .orElseThrow(() -> new AppException(ErrorCode.UNAUTHENTICATED));
+        ensureNotDeactivated(user);
         log.info("[user-service] cấp token mới cho userId: {}", userIdStr);
 
         return buildAuthenticationResponse(user);
@@ -545,6 +548,13 @@ public class AuthenticationService {
         redisTemplate.delete(verifiedKey);
 
         log.info("Đặt lại mật khẩu thành công cho email: {}", email);
+    }
+
+    /** Tài khoản bị quản trị viên khóa (status 3) không được đăng nhập hay làm mới token. */
+    private void ensureNotDeactivated(UserEntity user) {
+        if (user.getStatus() != null && user.getStatus() == Status.USER_STATUS.DEACTIVATED) {
+            throw new AppException(ErrorCode.ACCOUNT_DEACTIVATED);
+        }
     }
 
     private AuthenticationResponse buildAuthenticationResponse(UserEntity userEntity) {
