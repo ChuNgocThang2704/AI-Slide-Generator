@@ -13,7 +13,11 @@ import com.backend.documentservice.dto.response.ProjectProgressResponse;
 import com.backend.documentservice.dto.response.SlidePageResponse;
 import com.backend.documentservice.dto.response.SourceDocumentResponse;
 import com.backend.documentservice.dto.response.PageResponse;
+import com.backend.documentservice.service.ProjectImageProxyService;
 import com.backend.documentservice.service.ProjectService;
+import com.backend.documentservice.service.ProjectStatisticsService;
+import com.backend.documentservice.service.SlidePageService;
+import com.backend.documentservice.service.SlideRevisionService;
 import com.backend.documentservice.service.SourceDocumentService;
 import com.backend.documentservice.util.Constants;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -50,6 +54,10 @@ public class DocumentController {
             .generate(ReentrantLock::new).limit(64).toArray(ReentrantLock[]::new);
 
     private final ProjectService projectService;
+    private final ProjectImageProxyService projectImageProxyService;
+    private final ProjectStatisticsService projectStatisticsService;
+    private final SlidePageService slidePageService;
+    private final SlideRevisionService slideRevisionService;
     private final SourceDocumentService sourceDocumentService;
 
     private UUID currentUserId() {
@@ -155,9 +163,9 @@ public class DocumentController {
     public ApiResponse<ProjectResponse> reviseProjectSlides(
             @PathVariable UUID id,
             @RequestBody @Valid ProjectReviseRequest request) {
-        String sourceTaskId = projectService.getCurrentAiTaskId(id, currentUserId());
-        ProjectResponse response = projectService.requestSlideRevision(id, currentUserId(), request, currentUserRole());
-        projectService.reviseSlidesAsync(id, currentUserId(), sourceTaskId, request, currentUserRole());
+        String sourceTaskId = slideRevisionService.getCurrentAiTaskId(id, currentUserId());
+        ProjectResponse response = slideRevisionService.requestSlideRevision(id, currentUserId(), request, currentUserRole());
+        slideRevisionService.reviseSlidesAsync(id, currentUserId(), sourceTaskId, request, currentUserRole());
         return ApiResponse.<ProjectResponse>builder()
                 .data(response)
                 .build();
@@ -181,7 +189,7 @@ public class DocumentController {
     @GetMapping("/projects/{id}/pages")
     public ApiResponse<List<SlidePageResponse>> getSlidePages(@PathVariable UUID id) {
         return ApiResponse.<List<SlidePageResponse>>builder()
-                .data(projectService.getSlidePages(id, currentUserId()))
+                .data(slidePageService.getSlidePages(id, currentUserId()))
                 .build();
     }
 
@@ -191,7 +199,7 @@ public class DocumentController {
             @PathVariable UUID pageId,
             @RequestBody SlidePageUpdateRequest request) {
         return ApiResponse.<SlidePageResponse>builder()
-                .data(projectService.updateSlidePage(projectId, pageId, currentUserId(), request))
+                .data(slidePageService.updateSlidePage(projectId, pageId, currentUserId(), request))
                 .build();
     }
 
@@ -200,7 +208,7 @@ public class DocumentController {
             @PathVariable UUID id,
             @RequestBody List<SlidePageUpdateRequest> requests) {
         return ApiResponse.<List<SlidePageResponse>>builder()
-                .data(projectService.syncSlidePages(id, currentUserId(), requests))
+                .data(slidePageService.syncSlidePages(id, currentUserId(), requests))
                 .build();
     }
 
@@ -256,7 +264,7 @@ public class DocumentController {
 
     @GetMapping("/projects/{id}/image-proxy")
     public ResponseEntity<byte[]> proxyProjectImage(@PathVariable UUID id, @RequestParam String url) {
-        ProjectService.ProxiedImage image = projectService.proxyProjectImage(id, currentUserId(), url);
+        ProjectImageProxyService.ProxiedImage image = projectImageProxyService.proxyProjectImage(id, currentUserId(), url);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .contentType(image.contentType())
@@ -288,7 +296,7 @@ public class DocumentController {
         Instant start = Instant.parse(startDateStr);
         Instant end = Instant.parse(endDateStr);
         return ApiResponse.<Map<String, Object>>builder()
-                .data(projectService.getProjectDashboardStats(start, end, year, topUsersLimit))
+                .data(projectStatisticsService.getProjectDashboardStats(start, end, year, topUsersLimit))
                 .build();
     }
 
@@ -298,7 +306,7 @@ public class DocumentController {
             @RequestParam("startDate") String startDateStr,
             @RequestParam("endDate") String endDateStr) {
         return ApiResponse.<Map<String, Object>>builder()
-                .data(projectService.getUserProjectStats(userId, Instant.parse(startDateStr), Instant.parse(endDateStr)))
+                .data(projectStatisticsService.getUserProjectStats(userId, Instant.parse(startDateStr), Instant.parse(endDateStr)))
                 .build();
     }
 }

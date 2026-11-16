@@ -24,7 +24,8 @@ public enum ErrorCode {
     RESET_SESSION_NOT_VERIFIED(1514, "Reset password session not verified", HttpStatus.BAD_REQUEST),
     CURRENT_PASSWORD_INCORRECT(1515, "Current password incorrect", HttpStatus.BAD_REQUEST),
     INVALID_AVATAR(1516, "Avatar must be a JPG, PNG or WebP image up to 2MB", HttpStatus.BAD_REQUEST),
-    AVATAR_UPLOAD_FAILED(1517, "Could not save the avatar", HttpStatus.INTERNAL_SERVER_ERROR);
+    AVATAR_UPLOAD_FAILED(1517, "Could not save the avatar", HttpStatus.INTERNAL_SERVER_ERROR),
+    ACCOUNT_DEACTIVATED(1518, "Account has been deactivated", HttpStatus.FORBIDDEN);
 
     ErrorCode(int code, String message, HttpStatusCode statusCode) {
         this.code = code;
