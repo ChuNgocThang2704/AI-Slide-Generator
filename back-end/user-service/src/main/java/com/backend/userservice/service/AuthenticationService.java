@@ -345,6 +345,8 @@ public class AuthenticationService {
             return savedUser;
         }
 
+        ensureNotDeactivated(user);
+
         user.setGoogleId(googleUserInfo.getSub());
         user.setEmail(googleUserInfo.getEmail());
         user.setEmailVerified(true);

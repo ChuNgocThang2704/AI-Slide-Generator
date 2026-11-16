@@ -3,6 +3,7 @@ package com.backend.userservice.service;
 import com.backend.userservice.dto.request.AuthenticationRequest;
 import com.backend.userservice.dto.request.CheckTokenRequest;
 import com.backend.userservice.dto.response.AuthenticationResponse;
+import com.backend.userservice.dto.response.GoogleUserInfoResponse;
 import com.backend.userservice.entity.UserEntity;
 import com.backend.userservice.exception.AppException;
 import com.backend.userservice.exception.ErrorCode;
@@ -135,5 +136,22 @@ class AuthenticationServiceDeactivatedTest {
         AuthenticationResponse response = service.refreshToken(refresh);
 
         assertNotNull(response.getToken());
+    }
+
+    @Test
+    void aDeactivatedAccountCannotLogInWithGoogle() {
+        user.setStatus(DEACTIVATED);
+        user.setGoogleId("g-1");
+        when(userRepository.findByGoogleId("g-1")).thenReturn(Optional.of(user));
+        GoogleUserInfoResponse info = GoogleUserInfoResponse.builder()
+                .sub("g-1").email("me@x.com").name("Tên Mới").build();
+
+        AppException error = assertThrows(AppException.class,
+                () -> ReflectionTestUtils.invokeMethod(service, "upsertGoogleUser", info));
+
+        assertEquals(ErrorCode.ACCOUNT_DEACTIVATED, error.getErrorCode());
+        // Không ghi đè thông tin của tài khoản đã bị khóa.
+        assertEquals("Người Dùng", user.getProfile().getFullName());
+        verify(userRepository, never()).save(any());
     }
 }
