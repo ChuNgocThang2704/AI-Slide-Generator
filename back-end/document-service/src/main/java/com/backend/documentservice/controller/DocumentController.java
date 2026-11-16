@@ -8,7 +8,6 @@ import com.backend.documentservice.dto.request.ProjectUpdateRequest;
 import com.backend.documentservice.dto.request.SlidePageUpdateRequest;
 import com.backend.documentservice.dto.response.ApiResponse;
 import com.backend.documentservice.dto.response.AITaskLogResponse;
-import com.backend.documentservice.dto.response.ProjectExportResponse;
 import com.backend.documentservice.dto.response.ProjectResponse;
 import com.backend.documentservice.dto.response.ProjectProgressResponse;
 import com.backend.documentservice.dto.response.SlidePageResponse;
@@ -209,13 +208,6 @@ public class DocumentController {
     public ApiResponse<List<AITaskLogResponse>> getProjectTaskLogs(@PathVariable UUID id) {
         return ApiResponse.<List<AITaskLogResponse>>builder()
                 .data(projectService.getTaskLogs(id, currentUserId()))
-                .build();
-    }
-
-    @GetMapping("/projects/{id}/exports")
-    public ApiResponse<List<ProjectExportResponse>> getProjectExports(@PathVariable UUID id) {
-        return ApiResponse.<List<ProjectExportResponse>>builder()
-                .data(projectService.getExports(id, currentUserId()))
                 .build();
     }
 
