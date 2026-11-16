@@ -230,10 +230,13 @@ public class DocumentController {
     public ApiResponse<PageResponse<SourceDocumentResponse>> getAllDocuments(
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDirection
     ) {
         return ApiResponse.<PageResponse<SourceDocumentResponse>>builder()
-                .data(sourceDocumentService.getDocumentsByUser(currentUserId(), search, page, size))
+                .data(sourceDocumentService.getDocumentsByUser(
+                        currentUserId(), search, page, size, sortBy, sortDirection))
                 .build();
     }
 

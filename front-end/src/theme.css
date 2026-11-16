@@ -180,6 +180,7 @@ html[data-theme='light'] .doc-name-text { color: #202b40; }
 html[data-theme='light'] .docs-row { border-bottom-color: rgba(47, 58, 78, 0.09); }
 html[data-theme='light'] .docs-table-header { background: #f2f4f9; border-bottom-color: var(--app-border); }
 html[data-theme='light'] .docs-row:hover { background: rgba(108, 99, 255, 0.045); }
+html[data-theme='light'] .pres-rename-btn,
 html[data-theme='light'] .pres-delete-btn { color: #78839a; }
 html[data-theme='light'] .pres-card:hover {
   border-color: rgba(91, 82, 218, .28);

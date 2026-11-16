@@ -1,7 +1,7 @@
 import React from 'react';
+import { ThemeContext } from './themeContext';
 
 const STORAGE_KEY = 'lecgen.theme';
-const ThemeContext = React.createContext(null);
 
 function readInitialTheme() {
   try {
@@ -30,10 +30,4 @@ export function ThemeProvider({ children }) {
 
   const value = React.useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
-}
-
-export function useTheme() {
-  const context = React.useContext(ThemeContext);
-  if (!context) throw new Error('useTheme must be used inside ThemeProvider');
-  return context;
 }

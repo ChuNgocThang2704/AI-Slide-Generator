@@ -9,7 +9,7 @@ import {
 import { useUIStore } from '../../store';
 import { adminService } from '../../services/adminService';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme } from '../../theme/ThemeContext';
+import { useTheme } from '../../theme/themeContext';
 import { useDateRange } from './useDateRange.js';
 import AdminPageFrame from './AdminPageFrame.jsx';
 import DateFilterBar from './DateFilterBar.jsx';

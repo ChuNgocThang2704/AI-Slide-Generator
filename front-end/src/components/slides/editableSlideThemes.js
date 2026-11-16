@@ -1,0 +1,96 @@
+import { withGeneratedThemes } from '../../utils/generatedTheme';
+
+export const BASE_THEMES = {
+  'soft-blue': {
+    id: 'soft-blue',
+    bg: '#f8fbff', bgGrad: 'linear-gradient(160deg, #f0f7ff 0%, #ffffff 55%, #e8f4fd 100%)',
+    primary: '#0d5099', accent: '#3b96d2', accentAlt: '#7ec8e3',
+    text: '#0b2e4a', textSub: '#4a6a85',
+    surface: '#eaf4fc', surfaceAlt: '#ffffff', surfaceBorder: 'rgba(59, 150, 210, 0.2)',
+    accentGrad: 'linear-gradient(135deg, #0d5099 0%, #3b96d2 60%, #7ec8e3 100%)',
+    panelBg: 'linear-gradient(160deg, #0d5099 0%, #1a72b8 100%)',
+    fontTitle: "'Nunito', sans-serif", fontBody: "'Inter', sans-serif", isLight: true,
+  },
+  'royal-purple': {
+    id: 'royal-purple',
+    bg: '#0b0518', bgGrad: 'linear-gradient(135deg, #0b0518, #1a0f30)',
+    primary: '#9948FF', accent: '#ED7D31', text: '#ffffff', textSub: '#c0a8e0',
+    surface: 'rgba(153, 72, 255, 0.08)', surfaceBorder: 'rgba(153, 72, 255, 0.25)',
+    accentGrad: 'linear-gradient(135deg, #9948FF, #ED7D31)',
+    fontTitle: "'Playfair Display', serif", fontBody: "'Inter', sans-serif", isLight: false,
+  },
+  'clean-white': {
+    id: 'clean-white', bg: '#ffffff', bgGrad: '#ffffff',
+    primary: '#2d2d2d', accent: '#4f46e5', text: '#1a1a1a', textSub: '#555555',
+    surface: '#f5f5f5', surfaceBorder: '#e0e0e0',
+    accentGrad: 'linear-gradient(135deg,#4f46e5,#7c3aed)',
+    fontTitle: "'Playfair Display', serif", fontBody: "'Inter', sans-serif", isLight: true,
+  },
+  'modern-dark': {
+    id: 'modern-dark', bg: '#0d0d1a', bgGrad: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)',
+    primary: '#6c63ff', accent: '#ff6584', text: '#ffffff', textSub: 'rgba(255,255,255,0.65)',
+    surface: 'rgba(255,255,255,0.06)', surfaceBorder: 'rgba(108,99,255,0.3)',
+    accentGrad: 'linear-gradient(135deg,#6c63ff,#ff6584)',
+    fontTitle: "'Space Grotesk', sans-serif", fontBody: "'Inter', sans-serif", isLight: false,
+  },
+  'playful-yellow': {
+    id: 'playful-yellow', bg: '#fffcf0', bgGrad: 'linear-gradient(135deg,#fffbeb,#fef9e7)',
+    primary: '#f59e0b', accent: '#8b5cf6', text: '#2e1e0a', textSub: 'rgba(46,30,10,0.72)',
+    surface: 'rgba(245,158,11,0.08)', surfaceBorder: 'rgba(245,158,11,0.25)',
+    accentGrad: 'linear-gradient(135deg,#f59e0b,#8b5cf6)',
+    fontTitle: "'Baloo 2', cursive", fontBody: "'Inter', sans-serif", isLight: true,
+  },
+  'gradient-border': {
+    id: 'gradient-border', bg: '#f8fafc', bgGrad: 'linear-gradient(160deg,#f8fafc 0%,#eff6ff 100%)',
+    primary: '#6c63ff', accent: '#38bdf8', text: '#0f172a', textSub: '#475569',
+    surface: '#f1f5f9', surfaceBorder: 'rgba(108,99,255,0.15)',
+    accentGrad: 'linear-gradient(135deg,#6c63ff,#38bdf8)',
+    fontTitle: "'Plus Jakarta Sans', sans-serif", fontBody: "'Inter', sans-serif", isLight: true,
+  },
+  'blue-planet': {
+    id: 'blue-planet', bg: '#02001a', bgGrad: 'linear-gradient(145deg, #02001a, #04022a, #0b0754)',
+    primary: '#00f2fe', accent: '#4facfe', text: '#ffffff', textSub: 'rgba(255,255,255,0.65)',
+    surface: 'rgba(255,255,255,0.05)', surfaceBorder: 'rgba(0,242,254,0.3)',
+    accentGrad: 'linear-gradient(135deg,#00f2fe,#4facfe)',
+    fontTitle: "'Exo 2', sans-serif", fontBody: "'Inter', sans-serif", isLight: false,
+  },
+  'nature-green': {
+    id: 'nature-green', bg: '#0a2318', bgGrad: 'linear-gradient(135deg,#0a2318,#0f3426)',
+    primary: '#27ae60', accent: '#2ecc71', text: '#e8f5e2', textSub: 'rgba(232,245,226,0.75)',
+    surface: 'rgba(255,255,255,0.07)', surfaceBorder: 'rgba(39,174,96,0.35)',
+    accentGrad: 'linear-gradient(135deg,#27ae60,#2ecc71)',
+    fontTitle: "'Merriweather', serif", fontBody: "'Inter', sans-serif", isLight: false,
+  },
+  'tech-purple': {
+    id: 'tech-purple', bg: '#0a0015', bgGrad: 'linear-gradient(135deg,#0a0015,#160026)',
+    primary: '#9b59b6', accent: '#e056fd', text: '#ffffff', textSub: 'rgba(255,255,255,0.65)',
+    surface: 'rgba(255,255,255,0.06)', surfaceBorder: 'rgba(224,86,253,0.35)',
+    accentGrad: 'linear-gradient(135deg,#9b59b6,#e056fd)',
+    fontTitle: "'Saira', sans-serif", fontBody: "'Inter', sans-serif", isLight: false,
+  },
+  'ocean-teal': {
+    id: 'ocean-teal', bg: '#f0fdfa', bgGrad: 'linear-gradient(160deg, #ecfeff 0%, #ffffff 55%, #d9f6f3 100%)',
+    primary: '#0f766e', accent: '#14b8a6', accentAlt: '#5eead4',
+    text: '#083344', textSub: '#3f6b73',
+    surface: '#e6f7f5', surfaceAlt: '#ffffff', surfaceBorder: 'rgba(20, 184, 166, 0.28)',
+    accentGrad: 'linear-gradient(135deg, #0f766e 0%, #14b8a6 60%, #5eead4 100%)',
+    panelBg: 'linear-gradient(160deg, #0f766e 0%, #14b8a6 100%)',
+    fontTitle: "'Nunito', sans-serif", fontBody: "'Inter', sans-serif", isLight: true,
+  },
+  'editorial-paper': {
+    id: 'editorial-paper', bg: '#f6efe3', bgGrad: 'linear-gradient(160deg, #f9f2e6 0%, #f3e9d8 100%)',
+    primary: '#7c2d12', accent: '#c2410c', text: '#2b1d12', textSub: '#6b5646',
+    surface: '#efe4d0', surfaceAlt: '#fbf6ec', surfaceBorder: 'rgba(124, 45, 18, 0.22)',
+    accentGrad: 'linear-gradient(135deg, #7c2d12, #c2410c)',
+    fontTitle: "'Merriweather', serif", fontBody: "'Inter', sans-serif", isLight: true,
+  },
+  'midnight-gold': {
+    id: 'midnight-gold', bg: '#0b0f1a', bgGrad: 'linear-gradient(145deg, #0a0e19 0%, #121a2f 100%)',
+    primary: '#d4a72c', accent: '#f5c542', text: '#f8f5e6', textSub: 'rgba(248,245,230,0.72)',
+    surface: 'rgba(245,197,66,0.07)', surfaceBorder: 'rgba(245,197,66,0.3)',
+    accentGrad: 'linear-gradient(135deg, #d4a72c, #f5c542)',
+    fontTitle: "'Playfair Display', serif", fontBody: "'Inter', sans-serif", isLight: false,
+  },
+};
+
+export const THEMES = withGeneratedThemes(BASE_THEMES, (built) => built.theme);

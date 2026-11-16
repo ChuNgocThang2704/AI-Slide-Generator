@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { confirmDialog } from '../../services/dialogService';
+import { confirmDialog, promptDialog } from '../../services/dialogService';
 import { useAuthStore, useProjectStore, useUIStore } from '../../store';
 import { projectService } from '../../services/documentService';
 import { isCustomTemplateId, templateService } from '../../services/templateService';
@@ -8,14 +8,25 @@ import ElementCanvas from '../../components/slides/ElementCanvas';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme } from '../../theme/ThemeContext';
+import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
-  Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud
+  Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud,
+  ArrowUpDown, Check, ListFilter, Pencil, X,
 } from 'lucide-react';
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
+import {
+  filterProjectsByStatus,
+  MAX_PROJECT_NAME_LENGTH,
+  normalizeProjectName,
+  PROJECT_SORT_OPTIONS,
+  PROJECT_STATUS_FILTERS,
+  projectNameError,
+  projectStatusGroup,
+  sortProjects,
+} from '../../utils/projectLibrary';
 
 const PLAN_INFO = {
   free: { label: 'Free', color: '#6c63ff', desc: '3 bài trình chiếu/ngày', price: 'Miễn phí' },
@@ -54,8 +65,11 @@ const looksLikePromptName = (value) => {
 
 const projectDisplayName = (project, previewSlide) => {
   const coverTitle = String(previewSlide?.title || '').trim();
-  if (coverTitle && looksLikePromptName(project?.name)) return coverTitle;
-  return project?.name || coverTitle || 'Bài trình chiếu';
+  const storedName = String(project?.name || '').trim();
+  const initialPrompt = String(project?.initialPrompt || '').trim();
+  if (storedName && (!initialPrompt || storedName !== initialPrompt)) return storedName;
+  if (coverTitle && looksLikePromptName(storedName)) return coverTitle;
+  return storedName || coverTitle || 'Bài trình chiếu';
 };
 
 function ProjectSlideThumbnail({ slides, theme, isActive }) {
@@ -136,7 +150,7 @@ const OPEN_PPTX_ENABLED = false;
 
 export default function DashboardPage() {
   const { user } = useAuthStore();
-  const { projects, setProjects, updateProject, deleteProject } = useProjectStore();
+  const { projects, setProjects, updateProject, deleteProject, deleteMultipleProjects } = useProjectStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const { tr, locale } = useI18n();
@@ -145,8 +159,13 @@ export default function DashboardPage() {
 
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sort, setSort] = useState('updatedAt:desc');
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(null);
+  const [renamingId, setRenamingId] = useState(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
   const [activePreviewId, setActivePreviewId] = useState(null);
@@ -155,12 +174,7 @@ export default function DashboardPage() {
   const [totalElements, setTotalElements] = useState(0);
   const [importing, setImporting] = useState(false);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => loadProjects(), search ? 300 : 0);
-    return () => window.clearTimeout(timer);
-  }, [page, search]);
-
-  const loadProjects = async ({ silent = false } = {}) => {
+  const loadProjects = useCallback(async ({ silent = false } = {}) => {
     try {
       if (!silent) {
         setLoading(true);
@@ -217,7 +231,12 @@ export default function DashboardPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  };
+  }, [addToast, page, search, setProjects]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadProjects(), search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadProjects, search]);
 
   const hasProcessingProjects = projects.some((project) => {
     const status = typeof project.status === 'string' ? project.status.toUpperCase() : project.status;
@@ -253,13 +272,12 @@ export default function DashboardPage() {
         });
         return next;
       });
-      loadProjects({ silent: true });
     };
-    refreshProcessing();
+    void refreshProcessing();
     const intervalId = window.setInterval(refreshProcessing, 3000);
 
     return () => window.clearInterval(intervalId);
-  }, [hasProcessingProjects, projects.length]);
+  }, [hasProcessingProjects, projects, updateProject]);
 
   useEffect(() => {
     let cancelled = false;
@@ -295,11 +313,35 @@ export default function DashboardPage() {
     return () => { cancelled = true; };
   }, [projects, previewById]);
 
-  const filtered = projects
-    .sort((a, b) => activeTab === 'recent'
-      ? new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0)
-      : 0)
-    .slice(0, activeTab === 'recent' ? 8 : undefined);
+  const filtered = useMemo(() => {
+    const matching = filterProjectsByStatus(projects, statusFilter, progressById);
+    const sorted = sortProjects(matching, activeTab === 'recent' ? 'updatedAt:desc' : sort, locale);
+    return activeTab === 'recent' ? sorted.slice(0, 8) : sorted;
+  }, [activeTab, locale, progressById, projects, sort, statusFilter]);
+
+  const visibleIds = useMemo(() => filtered.map((project) => project.id), [filtered]);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+
+  const toggleSelected = (id, event) => {
+    event?.stopPropagation();
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllVisible = () => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      visibleIds.forEach((id) => {
+        if (allVisibleSelected) next.delete(id);
+        else next.add(id);
+      });
+      return next;
+    });
+  };
 
   const planInfo = PLAN_INFO[user?.plan || 'free'];
   const upgradeInfo = user?.plan === 'ultra'
@@ -312,12 +354,15 @@ export default function DashboardPage() {
   // there). It is not in the user's template picker, so once its deck is gone nothing else
   // can reach it — remove it too, best effort. A template that IS in the picker is a real
   // custom template the user may still want, and is left alone.
-  const discardImportedTemplate = async (templateId) => {
-    if (!isCustomTemplateId(templateId)) return;
+  const discardImportedTemplates = async (templateIds) => {
+    const customIds = [...new Set(templateIds.filter(isCustomTemplateId))];
+    if (!customIds.length) return;
     try {
       const visible = await templateService.getAll();
-      if (visible.some((template) => template.id === templateId)) return;
-      await templateService.deleteCustom(templateId);
+      const visibleIds = new Set(visible.map((template) => template.id));
+      await Promise.allSettled(customIds
+        .filter((templateId) => !visibleIds.has(templateId))
+        .map((templateId) => templateService.deleteCustom(templateId)));
     } catch {
       // Leftover storage only; never worth failing the delete the user asked for.
     }
@@ -326,26 +371,103 @@ export default function DashboardPage() {
   const handleDelete = async (id, e) => {
     e.stopPropagation();
     const project = projects.find((item) => item.id === id);
-    const isGenerating = [0, 'CREATE', 'PROCESSING'].includes(project?.status);
+    const isGenerating = projectStatusGroup(project, progressById[id]) === 'processing';
     const confirmation = isGenerating
-      ? 'Bài trình chiếu đang được tạo. Bạn có muốn hủy tác vụ và xóa bài này?'
-      : 'Bạn có chắc muốn xóa bài trình chiếu này?';
-    if (!(await confirmDialog({ title: 'Xóa bài trình chiếu', message: confirmation, confirmLabel: isGenerating ? 'Hủy và xóa' : 'Xóa', danger: true }))) return;
+      ? tr('Bài trình chiếu đang được tạo. Bạn có muốn hủy tác vụ và xóa bài này?')
+      : tr('Bạn có chắc muốn xóa bài trình chiếu này?');
+    if (!(await confirmDialog({ title: tr('Xóa bài trình chiếu'), message: confirmation, confirmLabel: isGenerating ? tr('Hủy và xóa') : tr('Xóa'), danger: true }))) return;
     try {
       setDeleting(id);
       await projectService.deleteMultiple([id]);
       deleteProject(id);
-      discardImportedTemplate(project?.templateId);
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      void discardImportedTemplates([project?.templateId]);
       if (projects.length === 1 && page > 0) {
         setPage((current) => current - 1);
       } else {
-        loadProjects();
+        void loadProjects({ silent: true });
       }
-      addToast('Đã xóa thành công', 'success');
+      addToast(tr('Đã xóa thành công'), 'success');
     } catch (err) {
-      addToast(err.message || 'Xóa thất bại', 'error');
+      addToast(err.message || tr('Xóa thất bại'), 'error');
     } finally {
       setDeleting(null);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = [...selectedIds];
+    if (!ids.length || bulkDeleting) return;
+    const selectedProjects = projects.filter((project) => selectedIds.has(project.id));
+    const processingCount = selectedProjects.filter((project) => (
+      projectStatusGroup(project, progressById[project.id]) === 'processing'
+    )).length;
+    const message = processingCount > 0
+      ? tr('Bạn có chắc muốn xóa {{count}} bài trình chiếu? Có {{processing}} bài đang được tạo và tác vụ cũng sẽ bị hủy.', { count: ids.length, processing: processingCount })
+      : tr('Bạn có chắc muốn xóa {{count}} bài trình chiếu?', { count: ids.length });
+    const confirmed = await confirmDialog({
+      title: tr('Xóa các bài đã chọn'),
+      message,
+      confirmLabel: tr('Xóa {{count}} bài', { count: ids.length }),
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    setBulkDeleting(true);
+    try {
+      await projectService.deleteMultiple(ids);
+      deleteMultipleProjects(ids);
+      setSelectedIds(new Set());
+      void discardImportedTemplates(selectedProjects.map((project) => project.templateId));
+      if (selectedProjects.length === projects.length && page > 0) {
+        setPage((current) => current - 1);
+      } else {
+        await loadProjects({ silent: true });
+      }
+      addToast(tr('Đã xóa {{count}} bài trình chiếu', { count: ids.length }), 'success');
+    } catch (err) {
+      addToast(err.message || tr('Không thể xóa các bài đã chọn'), 'error');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const handleRename = async (project, displayName, event) => {
+    event.stopPropagation();
+    const value = await promptDialog({
+      title: tr('Đổi tên bài trình chiếu'),
+      message: tr('Tên mới sẽ được hiển thị trong thư viện bài trình chiếu.'),
+      defaultValue: project.name || displayName,
+      placeholder: tr('Nhập tên bài trình chiếu'),
+      confirmLabel: tr('Lưu tên'),
+    });
+    if (value === null) return;
+
+    const error = projectNameError(value);
+    if (error === 'required') {
+      addToast(tr('Tên bài trình chiếu không được để trống'), 'error');
+      return;
+    }
+    if (error === 'tooLong') {
+      addToast(tr('Tên bài trình chiếu tối đa {{count}} ký tự', { count: MAX_PROJECT_NAME_LENGTH }), 'error');
+      return;
+    }
+
+    const name = normalizeProjectName(value);
+    if (name === project.name) return;
+    setRenamingId(project.id);
+    try {
+      const updated = await projectService.update(project.id, { name });
+      updateProject(project.id, { ...updated, name: updated?.name || name });
+      addToast(tr('Đã đổi tên bài trình chiếu'), 'success');
+    } catch (errorResponse) {
+      addToast(errorResponse.message || tr('Không thể đổi tên bài trình chiếu'), 'error');
+    } finally {
+      setRenamingId(null);
     }
   };
 
@@ -464,17 +586,60 @@ export default function DashboardPage() {
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(0);
+                setSelectedIds(new Set());
               }}
             />
-          </div>
-          <div className="dash-tabs">
-            {['all', 'recent'].map((t) => (
-              <button key={t} className={`chip ${activeTab === t ? 'active' : ''}`} onClick={() => setActiveTab(t)}>
-                {t === 'all' ? tr('Tất cả') : tr('Gần đây')}
+            {search && (
+              <button type="button" className="dash-search-clear" onClick={() => { setSearch(''); setPage(0); setSelectedIds(new Set()); }} title={tr('Xóa tìm kiếm')} aria-label={tr('Xóa tìm kiếm')}>
+                <X size={14} />
               </button>
-            ))}
+            )}
+          </div>
+          <div className="dash-toolbar-controls">
+            <div className="dash-tabs">
+              {['all', 'recent'].map((t) => (
+                <button key={t} className={`chip ${activeTab === t ? 'active' : ''}`} onClick={() => { setActiveTab(t); setSelectedIds(new Set()); }}>
+                  {t === 'all' ? tr('Tất cả') : tr('Gần đây')}
+                </button>
+              ))}
+            </div>
+            <label className="dash-select-control">
+              <ListFilter size={15} />
+              <span className="sr-only">{tr('Lọc theo trạng thái')}</span>
+              <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(0); setSelectedIds(new Set()); }}>
+                {PROJECT_STATUS_FILTERS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
+              </select>
+            </label>
+            <label className="dash-select-control">
+              <ArrowUpDown size={15} />
+              <span className="sr-only">{tr('Sắp xếp bài trình chiếu')}</span>
+              <select value={sort} onChange={(event) => setSort(event.target.value)} disabled={activeTab === 'recent'}>
+                {PROJECT_SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
+              </select>
+            </label>
           </div>
         </div>
+
+        {!loading && filtered.length > 0 && (
+          <div className={`dash-selection-bar${selectedIds.size ? ' active' : ''}`}>
+            <label className="dash-select-all">
+              <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} />
+              <span>{allVisibleSelected ? tr('Bỏ chọn bài trên trang') : tr('Chọn tất cả bài trên trang')}</span>
+            </label>
+            {selectedIds.size > 0 && (
+              <div className="dash-selection-actions">
+                <strong>{tr('Đã chọn {{count}} bài', { count: selectedIds.size })}</strong>
+                <button type="button" className="dash-clear-selection" onClick={() => setSelectedIds(new Set())} title={tr('Bỏ chọn tất cả')} aria-label={tr('Bỏ chọn tất cả')}>
+                  <X size={15} />
+                </button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => void handleBulkDelete()} disabled={bulkDeleting}>
+                  {bulkDeleting ? <Loader2 size={15} className="spin" /> : <Trash2 size={15} />}
+                  {tr('Xóa mục đã chọn')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ── Content ── */}
         {loading ? (
@@ -485,13 +650,23 @@ export default function DashboardPage() {
         ) : filtered.length === 0 ? (
           <div className="dash-empty">
             <div className="empty-icon"><Palette size={44} strokeWidth={1.4} /></div>
-            <h3>{tr('Chưa có bài thuyết trình nào')}</h3>
-            <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.9rem', marginTop: 8, marginBottom: 24 }}>
-              {tr('Bắt đầu tạo slide AI đầu tiên của bạn ngay nào!')}
-            </p>
-            <button className="btn btn-primary btn-lg" onClick={() => navigate('/generate')}>
-              <Sparkles size={18} /> {tr('Tạo slide đầu tiên')}
-            </button>
+            {search.trim() || statusFilter !== 'all' ? (
+              <>
+                <h3>{tr('Không có bài trình chiếu phù hợp')}</h3>
+                <p className="dash-empty-copy">{tr('Thử đổi từ khóa hoặc bộ lọc trạng thái.')}</p>
+                <button type="button" className="btn btn-ghost" onClick={() => { setSearch(''); setStatusFilter('all'); setPage(0); setSelectedIds(new Set()); }}>
+                  <X size={16} /> {tr('Xóa bộ lọc')}
+                </button>
+              </>
+            ) : (
+              <>
+                <h3>{tr('Chưa có bài thuyết trình nào')}</h3>
+                <p className="dash-empty-copy">{tr('Bắt đầu tạo slide AI đầu tiên của bạn ngay nào!')}</p>
+                <button className="btn btn-primary btn-lg" onClick={() => navigate('/generate')}>
+                  <Sparkles size={18} /> {tr('Tạo slide đầu tiên')}
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="pres-grid">
@@ -501,15 +676,15 @@ export default function DashboardPage() {
               const previewSlides = previewById[pres.id];
               const previewSlide = Array.isArray(previewSlides) ? previewSlides[0] : previewSlides;
               const displayName = projectDisplayName(pres, previewSlide);
-              const statusKey = typeof pres.status === 'string' ? pres.status.toUpperCase() : pres.status;
-              const isCompleted = statusKey === 1 || statusKey === 'DONE' || statusKey === 'COMPLETED';
+              const statusGroup = projectStatusGroup(pres, taskProgress);
+              const isCompleted = statusGroup === 'completed';
               const isPreviewLoading = isCompleted && typeof previewSlide === 'undefined';
-              const isGenerating = progressPercent < 100
-                && (statusKey === 0 || statusKey === 'CREATE' || statusKey === 'PROCESSING');
+              const isGenerating = statusGroup === 'processing';
+              const selected = selectedIds.has(pres.id);
               return (
                 <div
                   key={pres.id}
-                  className="pres-card"
+                  className={`pres-card${selected ? ' selected' : ''}`}
                   onClick={() => handleOpen(pres)}
                   onMouseEnter={() => setActivePreviewId(pres.id)}
                   onMouseLeave={() => setActivePreviewId((current) => current === pres.id ? null : current)}
@@ -517,6 +692,15 @@ export default function DashboardPage() {
                   <div className="pres-thumb" style={{
                     background: 'linear-gradient(135deg,#0d0d1a,#1c1c3a)'
                   }}>
+                    <button
+                      type="button"
+                      className="pres-select-btn"
+                      aria-pressed={selected}
+                      aria-label={tr('Chọn bài trình chiếu {{name}}', { name: displayName })}
+                      onClick={(event) => toggleSelected(pres.id, event)}
+                    >
+                      <Check size={16} />
+                    </button>
                     {isPreviewLoading ? (
                       <div className="pres-thumb-loading" aria-label={tr('Đang tải ảnh xem trước')}>
                         <span />
@@ -548,18 +732,18 @@ export default function DashboardPage() {
                   <div className="pres-info">
                     <div className="pres-info-top">
                       <h4 className="pres-title-text">{displayName}</h4>
-                      <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id}>
-                        <Trash2 size={14} />
-                      </button>
+                      <div className="pres-card-actions">
+                        <button className="pres-rename-btn" onClick={(event) => void handleRename(pres, displayName, event)} title={tr('Đổi tên')} aria-label={tr('Đổi tên {{name}}', { name: displayName })} disabled={renamingId === pres.id}>
+                          {renamingId === pres.id ? <Loader2 size={14} className="spin" /> : <Pencil size={14} />}
+                        </button>
+                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id}>
+                          {deleting === pres.id ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                        </button>
+                      </div>
                     </div>
                     <div className="pres-meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                       {(() => {
-                        const effectiveStatus = progressPercent >= 100
-                          || taskProgress?.projectStatus === 1
-                          || String(taskProgress?.aiStatus || '').toLowerCase() === 'completed'
-                          ? 1
-                          : pres.status;
-                        const badge = getStatusBadge(effectiveStatus, tr);
+                        const badge = getStatusBadge(statusGroup, tr);
                         return (
                           <span className="pres-template-tag" style={{ color: ink(badge.color), background: badge.bg }}>
                             {badge.label}
@@ -593,7 +777,7 @@ export default function DashboardPage() {
             <button
               type="button"
               className="dash-page-btn dash-page-arrow"
-              onClick={() => setPage((current) => Math.max(0, current - 1))}
+              onClick={() => { setSelectedIds(new Set()); setPage((current) => Math.max(0, current - 1)); }}
               disabled={page === 0}
               title={tr('Trang trước')}
             >
@@ -607,7 +791,7 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     className={`dash-page-btn ${index === page ? 'active' : ''}`}
-                    onClick={() => setPage(index)}
+                    onClick={() => { setSelectedIds(new Set()); setPage(index); }}
                     aria-current={index === page ? 'page' : undefined}
                   >
                     {index + 1}
@@ -617,7 +801,7 @@ export default function DashboardPage() {
             <button
               type="button"
               className="dash-page-btn dash-page-arrow"
-              onClick={() => setPage((current) => Math.min(totalPages - 1, current + 1))}
+              onClick={() => { setSelectedIds(new Set()); setPage((current) => Math.min(totalPages - 1, current + 1)); }}
               disabled={page >= totalPages - 1}
               title={tr('Trang sau')}
             >
