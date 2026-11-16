@@ -13,6 +13,7 @@ import com.backend.documentservice.dto.response.ProjectProgressResponse;
 import com.backend.documentservice.dto.response.SlidePageResponse;
 import com.backend.documentservice.dto.response.SourceDocumentResponse;
 import com.backend.documentservice.dto.response.PageResponse;
+import com.backend.documentservice.service.ProjectImageProxyService;
 import com.backend.documentservice.service.ProjectService;
 import com.backend.documentservice.service.ProjectStatisticsService;
 import com.backend.documentservice.service.SourceDocumentService;
@@ -51,6 +52,7 @@ public class DocumentController {
             .generate(ReentrantLock::new).limit(64).toArray(ReentrantLock[]::new);
 
     private final ProjectService projectService;
+    private final ProjectImageProxyService projectImageProxyService;
     private final ProjectStatisticsService projectStatisticsService;
     private final SourceDocumentService sourceDocumentService;
 
@@ -258,7 +260,7 @@ public class DocumentController {
 
     @GetMapping("/projects/{id}/image-proxy")
     public ResponseEntity<byte[]> proxyProjectImage(@PathVariable UUID id, @RequestParam String url) {
-        ProjectService.ProxiedImage image = projectService.proxyProjectImage(id, currentUserId(), url);
+        ProjectImageProxyService.ProxiedImage image = projectImageProxyService.proxyProjectImage(id, currentUserId(), url);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .contentType(image.contentType())
