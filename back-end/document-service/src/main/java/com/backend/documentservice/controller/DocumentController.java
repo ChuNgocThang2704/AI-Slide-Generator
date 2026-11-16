@@ -16,6 +16,7 @@ import com.backend.documentservice.dto.response.PageResponse;
 import com.backend.documentservice.service.ProjectImageProxyService;
 import com.backend.documentservice.service.ProjectService;
 import com.backend.documentservice.service.ProjectStatisticsService;
+import com.backend.documentservice.service.SlidePageService;
 import com.backend.documentservice.service.SourceDocumentService;
 import com.backend.documentservice.util.Constants;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -54,6 +55,7 @@ public class DocumentController {
     private final ProjectService projectService;
     private final ProjectImageProxyService projectImageProxyService;
     private final ProjectStatisticsService projectStatisticsService;
+    private final SlidePageService slidePageService;
     private final SourceDocumentService sourceDocumentService;
 
     private UUID currentUserId() {
@@ -185,7 +187,7 @@ public class DocumentController {
     @GetMapping("/projects/{id}/pages")
     public ApiResponse<List<SlidePageResponse>> getSlidePages(@PathVariable UUID id) {
         return ApiResponse.<List<SlidePageResponse>>builder()
-                .data(projectService.getSlidePages(id, currentUserId()))
+                .data(slidePageService.getSlidePages(id, currentUserId()))
                 .build();
     }
 
@@ -195,7 +197,7 @@ public class DocumentController {
             @PathVariable UUID pageId,
             @RequestBody SlidePageUpdateRequest request) {
         return ApiResponse.<SlidePageResponse>builder()
-                .data(projectService.updateSlidePage(projectId, pageId, currentUserId(), request))
+                .data(slidePageService.updateSlidePage(projectId, pageId, currentUserId(), request))
                 .build();
     }
 
@@ -204,7 +206,7 @@ public class DocumentController {
             @PathVariable UUID id,
             @RequestBody List<SlidePageUpdateRequest> requests) {
         return ApiResponse.<List<SlidePageResponse>>builder()
-                .data(projectService.syncSlidePages(id, currentUserId(), requests))
+                .data(slidePageService.syncSlidePages(id, currentUserId(), requests))
                 .build();
     }
 
