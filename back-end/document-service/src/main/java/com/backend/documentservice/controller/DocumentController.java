@@ -17,6 +17,7 @@ import com.backend.documentservice.service.ProjectImageProxyService;
 import com.backend.documentservice.service.ProjectService;
 import com.backend.documentservice.service.ProjectStatisticsService;
 import com.backend.documentservice.service.SlidePageService;
+import com.backend.documentservice.service.SlideRevisionService;
 import com.backend.documentservice.service.SourceDocumentService;
 import com.backend.documentservice.util.Constants;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -56,6 +57,7 @@ public class DocumentController {
     private final ProjectImageProxyService projectImageProxyService;
     private final ProjectStatisticsService projectStatisticsService;
     private final SlidePageService slidePageService;
+    private final SlideRevisionService slideRevisionService;
     private final SourceDocumentService sourceDocumentService;
 
     private UUID currentUserId() {
@@ -161,9 +163,9 @@ public class DocumentController {
     public ApiResponse<ProjectResponse> reviseProjectSlides(
             @PathVariable UUID id,
             @RequestBody @Valid ProjectReviseRequest request) {
-        String sourceTaskId = projectService.getCurrentAiTaskId(id, currentUserId());
-        ProjectResponse response = projectService.requestSlideRevision(id, currentUserId(), request, currentUserRole());
-        projectService.reviseSlidesAsync(id, currentUserId(), sourceTaskId, request, currentUserRole());
+        String sourceTaskId = slideRevisionService.getCurrentAiTaskId(id, currentUserId());
+        ProjectResponse response = slideRevisionService.requestSlideRevision(id, currentUserId(), request, currentUserRole());
+        slideRevisionService.reviseSlidesAsync(id, currentUserId(), sourceTaskId, request, currentUserRole());
         return ApiResponse.<ProjectResponse>builder()
                 .data(response)
                 .build();
