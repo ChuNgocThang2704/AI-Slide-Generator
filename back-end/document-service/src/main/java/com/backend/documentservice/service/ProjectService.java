@@ -13,14 +13,12 @@ import com.backend.documentservice.entity.SourceDocument;
 import com.backend.documentservice.exception.AppException;
 import com.backend.documentservice.exception.ErrorCode;
 import com.backend.documentservice.dto.response.AITaskLogResponse;
-import com.backend.documentservice.dto.response.ProjectExportResponse;
 import com.backend.documentservice.entity.AITaskLog;
 import com.backend.documentservice.dto.request.SlidePageUpdateRequest;
 import com.backend.documentservice.dto.response.SlidePageResponse;
 import com.backend.documentservice.entity.SlidePage;
 import com.backend.documentservice.repository.SlidePageRepository;
 import com.backend.documentservice.repository.AITaskLogRepository;
-import com.backend.documentservice.repository.ProjectExportRepository;
 import com.backend.documentservice.client.SubscriptionClient;
 import com.backend.documentservice.dto.request.InternalQuotaRequest;
 import com.backend.documentservice.dto.response.ApiResponse;
@@ -80,7 +78,6 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final SourceDocumentRepository sourceDocumentRepository;
     private final AITaskLogRepository aiTaskLogRepository;
-    private final ProjectExportRepository projectExportRepository;
     private final SlidePageRepository slidePageRepository;
     private final ProjectMapper projectMapper;
     private final AiService aiService;
@@ -1844,19 +1841,6 @@ public class ProjectService {
                 .startedAt(logEntity.getStartedAt())
                 .completedAt(logEntity.getCompletedAt())
                 .createdAt(logEntity.getCreatedAt())
-                .build()).collect(Collectors.toList());
-    }
-
-    public List<ProjectExportResponse> getExports(UUID id, UUID userId) {
-        log.info("[document-service] lấy danh sách export của project id: {} cho user: {}", id, userId);
-        getProjectDetail(id, userId);
-        
-        return projectExportRepository.findByProjectId(id).stream().map(export -> ProjectExportResponse.builder()
-                .id(export.getId())
-                .projectId(export.getProjectId())
-                .exportType(export.getExportType())
-                .s3Url(export.getS3Url())
-                .createdAt(export.getCreatedAt())
                 .build()).collect(Collectors.toList());
     }
 

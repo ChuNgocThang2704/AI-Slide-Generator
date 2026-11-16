@@ -37,7 +37,6 @@ Dịch vụ điều phối quy trình sinh slide qua các bước:
 - **`projects`**: Lưu trữ dự án (id, name, owner_id, source_doc_id, template_id, initial_prompt, slide_url, status, ai_task_id, các cột audit).
 - **`slide_pages`**: Nội dung slide chi tiết (id, project_id, page_index, title, bullets, notes, chart, table_data, rich_text, elements, image_url, layout, primary_visual, likely_multi_pptx_slides, các cột audit).
 - **`ai_task_logs`**: Lịch sử chạy tác vụ AI (id, project_id, task_type, status, error_message, started_at, completed_at, các cột audit).
-- **`project_exports`**: Lịch sử xuất bản slide ra file cứng (id, project_id, export_type, s3_url, các cột audit).
 
 ---
 

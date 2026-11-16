@@ -158,12 +158,6 @@ export const projectService = {
     return normalizeApiResponse(response.data);
   },
 
-  // Lấy danh sách exports (PDF, PPTX...)
-  async getExports(projectId) {
-    const response = await apiClient.get(`/document/projects/${projectId}/exports`);
-    return normalizeApiResponse(response.data);
-  },
-
   // Lấy tiến độ xử lý của project
   async getProgress(id) {
     const response = await apiClient.get(`/document/projects/${id}/progress`);
