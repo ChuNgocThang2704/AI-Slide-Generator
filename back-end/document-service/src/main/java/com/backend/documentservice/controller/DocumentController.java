@@ -14,6 +14,7 @@ import com.backend.documentservice.dto.response.SlidePageResponse;
 import com.backend.documentservice.dto.response.SourceDocumentResponse;
 import com.backend.documentservice.dto.response.PageResponse;
 import com.backend.documentservice.service.ProjectService;
+import com.backend.documentservice.service.ProjectStatisticsService;
 import com.backend.documentservice.service.SourceDocumentService;
 import com.backend.documentservice.util.Constants;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -50,6 +51,7 @@ public class DocumentController {
             .generate(ReentrantLock::new).limit(64).toArray(ReentrantLock[]::new);
 
     private final ProjectService projectService;
+    private final ProjectStatisticsService projectStatisticsService;
     private final SourceDocumentService sourceDocumentService;
 
     private UUID currentUserId() {
@@ -288,7 +290,7 @@ public class DocumentController {
         Instant start = Instant.parse(startDateStr);
         Instant end = Instant.parse(endDateStr);
         return ApiResponse.<Map<String, Object>>builder()
-                .data(projectService.getProjectDashboardStats(start, end, year, topUsersLimit))
+                .data(projectStatisticsService.getProjectDashboardStats(start, end, year, topUsersLimit))
                 .build();
     }
 
@@ -298,7 +300,7 @@ public class DocumentController {
             @RequestParam("startDate") String startDateStr,
             @RequestParam("endDate") String endDateStr) {
         return ApiResponse.<Map<String, Object>>builder()
-                .data(projectService.getUserProjectStats(userId, Instant.parse(startDateStr), Instant.parse(endDateStr)))
+                .data(projectStatisticsService.getUserProjectStats(userId, Instant.parse(startDateStr), Instant.parse(endDateStr)))
                 .build();
     }
 }
