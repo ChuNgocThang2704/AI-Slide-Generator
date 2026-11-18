@@ -36,19 +36,9 @@ Mỗi loại thư là một bean `EmailStrategy` đặt theo tên của `type`:
 Nếu `type` không khớp loại nào, thông điệp bị bỏ qua và chỉ ghi cảnh báo. Muốn thêm loại thư mới, tạo một lớp `@Component("TÊN_LOẠI")` cài đặt `EmailStrategy` và một mẫu HTML trong `src/main/resources/templates/`.
 
 ### 3.3. Gửi thư
-`MailService` dựng nội dung từ mẫu Thymeleaf (UTF-8), đặt người gửi là địa chỉ `MAIL_USERNAME` với tên hiển thị `MAIL_FROM_NAME`, rồi gửi qua `smtp.gmail.com:587` (STARTTLS).
+`MailService` dựng nội dung từ mẫu Thymeleaf (UTF-8), đặt người gửi là địa chỉ `MAIL_USERNAME` với tên hiển thị `MAIL_FROM_NAME`, rồi gửi qua `smtp.gmail.com:587`.
 
----
-
-## 4. Lưu ý và hạn chế hiện tại
-- Chưa có cơ chế gửi lại có kiểm soát. Lỗi dựng hoặc đóng gói thư (`MessagingException`) chỉ được ghi log và thông điệp coi như đã xử lý xong, nên email đó mất. Lỗi khi gửi qua SMTP (`MailException`) không được bắt, nên với cấu hình mặc định của Spring AMQP thông điệp có thể bị đưa lại hàng đợi và thử lại liên tục cho tới khi SMTP hoạt động. Chưa cấu hình giới hạn số lần thử hay hàng đợi lỗi (dead-letter).
-- Hai mẫu thư đều hiển thị biến `username`, nhưng user-service hiện chỉ gửi `email` và `code`, nên lời chào có thể để trống.
-- Tên thương hiệu trong tiêu đề hai loại thư chưa thống nhất (`LecGen` và `PSlideAI`).
-- Dịch vụ chưa có loại thư cho hóa đơn hay cảnh báo hạn mức.
-
----
-
-## 5. Cấu hình & biến môi trường
+## 4. Cấu hình & biến môi trường
 
 Cấu hình ở `src/main/resources/application.yaml`. Không ghi mật khẩu vào mã nguồn.
 

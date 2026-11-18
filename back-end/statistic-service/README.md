@@ -20,11 +20,6 @@ Statistic Service tổng hợp số liệu cho trang quản trị và trang cá 
 | user-service | `POST /internal/users/dashboard-stats` | Số người dùng mới, tổng, email chưa xác thực, email theo id |
 | document-service | `GET /internal/projects/dashboard-stats`, `/internal/projects/user-stats` | Số bài, số slide, hoạt động người dùng, lượt chạy AI |
 
-Cách xử lý khi một service nguồn lỗi:
-- Màn doanh thu: báo lỗi nếu `subscription-service` không trả lời.
-- Màn hoạt động người dùng: báo lỗi nếu `document-service` lỗi. Nếu `user-service` hoặc `subscription-service` lỗi thì chỉ ghi log và phần số liệu đó mang giá trị 0 để trang vẫn hiển thị.
-- Trang cá nhân (`/dashboard/me`): báo lỗi nếu `document-service` lỗi.
-
 ---
 
 ## 4. API
@@ -74,7 +69,7 @@ Các đường dẫn `/internal/**` không cần JWT nhưng Gateway chặn chún
 - `daily_projects_chart`: mảng theo ngày.
 
 ### 5.4. `/dashboard/export`
-Trả file `.xlsx` (Content-Disposition `attachment`). `report=users` cho báo cáo hoạt động (`bao-cao-hoat-dong_...xlsx`), giá trị khác cho báo cáo doanh thu (`bao-cao-doanh-thu_...xlsx`). Mỗi báo cáo có nhiều sheet (ví dụ "Tổng quan", "Phân bổ gói", "Giao dịch").
+Trả file `.xlsx` (Content-Disposition `attachment`). `report=users` cho báo cáo hoạt động, giá trị khác cho báo cáo doanh thu. Mỗi báo cáo có nhiều sheet (ví dụ "Tổng quan", "Phân bổ gói", "Giao dịch").
 
 ---
 
@@ -83,7 +78,7 @@ Trả file `.xlsx` (Content-Disposition `attachment`). `report=users` cho báo c
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `STATISTIC_SERVICE_PORT` | `8086` | Cổng |
-| `JWT_SIGNER_KEY` | (xem `application.yml`) | Khóa ký JWT, trùng với các service khác |
+| `JWT_SIGNER_KEY` | | Khóa ký JWT, trùng với các service khác |
 | `USER_SERVICE_URL` | `http://localhost:8081` | Địa chỉ user-service |
 | `SUBSCRIPTION_SERVICE_URL` | `http://localhost:8084` | Địa chỉ subscription-service (không kèm `context-path`) |
 | `DOCUMENT_SERVICE_URL` | `http://localhost:8082` | Địa chỉ document-service |

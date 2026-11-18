@@ -91,11 +91,11 @@ Các đường dẫn `/public/**` và `/actuator/**` không cần JWT; Gateway c
 ## 6. Cấu hình & biến môi trường
 
 | Biến | Mặc định | Ý nghĩa |
-|---|---|---|
+|---|--|---|
 | `TEMPLATE_SERVICE_PORT` | `8083` | Cổng |
-| `TEMPLATE_DB_URL` (hoặc `DB_URL`) | `jdbc:mysql://localhost:3307/template_service_db?createDatabaseIfNotExist=true` | MySQL |
-| `TEMPLATE_DB_USERNAME`, `TEMPLATE_DB_PASSWORD` | (xem `application.yml`) | Tài khoản CSDL |
-| `JWT_SIGNER_KEY` | (xem `application.yml`) | Khóa ký JWT, trùng với các service khác |
+| `TEMPLATE_DB_URL` | `template_service_db` | MySQL |
+| `TEMPLATE_DB_USERNAME`, `TEMPLATE_DB_PASSWORD` | | Tài khoản CSDL |
+| `JWT_SIGNER_KEY` | | Khóa ký JWT, trùng với các service khác |
 | `AWS_ACCESS_KEY`, `AWS_SECRET_KEY` | không có | **Bắt buộc** (không có giá trị mặc định), khóa truy cập S3 |
 | `AWS_REGION` | `ap-southeast-1` | Vùng của bucket |
 | `AWS_S3_BUCKET` | không có | **Bắt buộc**, tên bucket |
