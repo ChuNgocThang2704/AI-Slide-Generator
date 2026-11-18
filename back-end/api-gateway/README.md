@@ -1,7 +1,7 @@
 # API Gateway Service - Cổng vào duy nhất của hệ thống
 
 ## 1. Giới thiệu
-API Gateway là điểm vào duy nhất (Single Entry Point) của hệ thống Tạo Slide bằng AI. Mọi yêu cầu từ trình duyệt đều đi qua đây trước khi được chuyển tới các microservice nghiệp vụ trong mạng nội bộ. Gateway làm bốn việc: định tuyến, xác thực token, giới hạn tải cho nhóm `/api/auth/**` và ghi log.
+API Gateway là điểm vào duy nhất (Single Entry Point) của hệ thống Tạo Slide bằng AI. Mọi yêu cầu từ trình duyệt đều đi qua đây trước khi được chuyển tới các microservice nghiệp vụ trong mạng nội bộ. Gateway làm bốn việc: Định tuyến, xác thực token, giới hạn tải và ghi log.
 
 ---
 
@@ -17,21 +17,20 @@ API Gateway là điểm vào duy nhất (Single Entry Point) của hệ thống 
 ## 3. Chức năng chính
 
 ### 3.1. Định tuyến
-| Đường dẫn ngoài | Service đích | Xử lý prefix |
-|---|---|---|
-| `/api/auth/**` | user-service | Bỏ 1 cấp (`/api`), service nhận `/auth/...` |
-| `/api/users/**` | user-service | Bỏ 1 cấp |
-| `/api/roles/**`, `/api/permissions/**` | user-service | Bỏ 1 cấp |
-| `/api/document/**` | document-service | Giữ nguyên |
-| `/api/template/**` | template-service | Giữ nguyên |
-| `/api/subscription/**` | subscription-service | Giữ nguyên |
-| `/api/payment/**` | payment-service | Giữ nguyên |
-| `/api/statistic/**` | statistic-service | Giữ nguyên |
+| Đường dẫn ngoài | Service đích |
+|---|---|
+| `/api/auth/**` | user-service |
+| `/api/users/**` | user-service |
+| `/api/roles/**`, `/api/permissions/**` | user-service |
+| `/api/document/**` | document-service |
+| `/api/template/**` | template-service |
+| `/api/subscription/**` | subscription-service |
+| `/api/payment/**` | payment-service |
+| `/api/statistic/**` | statistic-service |
 
-Các service document, template, subscription, payment và statistic cấu hình sẵn `context-path` dạng `/api/<tên>`, nên gateway không cần bỏ prefix. User-service không có `context-path`, vì vậy gateway bỏ `/api` trước khi chuyển tiếp. Notification-service không có route nào ra ngoài. Địa chỉ đích đọc từ biến môi trường (xem mục 4). Hệ thống hiện chưa có route nào cho WebSocket.
 
 ### 3.2. Xác thực token (`AuthenticationFilter`)
-Bộ lọc toàn cục (`GlobalFilter`, thứ tự `-1`) xử lý theo thứ tự sau:
+Bộ lọc toàn cục xử lý theo thứ tự sau:
 1. Đường dẫn chứa `/internal/` bị từ chối ngay với `404`. Các API nội bộ chỉ để service gọi nhau trực tiếp.
 2. Đường dẫn công khai đi thẳng, không cần token: các endpoint đăng nhập, đăng ký, xác thực mã, quên và đặt lại mật khẩu, làm mới token, đăng nhập Google (`/api/auth/...`), webhook thanh toán (`/api/payment/webhook/`), ảnh mẫu công khai (`/api/template/public/assets/`) và ảnh đại diện công khai (`/api/users/public/avatars/`).
 3. Các đường dẫn còn lại phải có `Authorization: Bearer <token>`. Gateway kiểm tra chữ ký (HS256, khóa `JWT_SIGNER_KEY`) và thời hạn.
@@ -43,7 +42,6 @@ Lỗi trả về luôn có dạng JSON `{"code": <mã HTTP>, "message": "..."}`.
 - Chỉ áp dụng cho route `auth-route` (`/api/auth/**`), nhằm chống dò mật khẩu và spam đăng nhập.
 - `replenishRate = 10` token mỗi giây, `burstCapacity = 20`.
 - Khóa phân biệt là địa chỉ IP của client (`ipKeyResolver`).
-- Các route khác hiện không bị giới hạn ở gateway.
 
 ### 3.4. Ghi log và xử lý lỗi
 - `LoggingFilter` ghi phương thức, đường dẫn, mã trạng thái và thời gian xử lý của mỗi yêu cầu.

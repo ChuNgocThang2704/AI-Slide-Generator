@@ -19,17 +19,17 @@ User Service quản lý tài khoản của hệ thống tạo slide bằng AI: �
 
 ### 3.1. Đăng ký và xác thực email
 1. `POST /auth/register` tạo tài khoản với vai trò `USER_FREE` và trạng thái 0 (mới tạo).
-2. Hệ thống sinh mã xác thực 8 chữ số, lưu Redis 15 phút (khóa `VERIFY_ACCOUNT_<userId>_<mã>`) và gửi thông điệp loại `REGISTRATION_VERIFY` vào `notification_queue`.
+2. Hệ thống sinh mã xác thực 8 chữ số, lưu Redis 15 phút và gửi thông điệp loại `REGISTRATION_VERIFY` vào `notification_queue`.
 3. `POST /auth/verify-code` xác nhận mã, đặt `email_verified = true`. `POST /auth/resend-verification` gửi lại mã.
 4. Tài khoản chưa xác thực email không đăng nhập được.
 
 ### 3.2. Đăng nhập, token và đăng xuất
 - **Đăng nhập email/mật khẩu** (`POST /auth/login`): mật khẩu mã hóa BCrypt. Trả về cặp `token` (access) và `refreshToken`.
-- **Đăng nhập Google**: `GET /auth/google/login` trả địa chỉ xác thực của Google; sau đó `POST /auth/google/redirect` nhận `code`, đổi lấy thông tin người dùng, tạo mới hoặc liên kết tài khoản (theo `google_id` hoặc email) rồi cấp token.
-- **Token** là JWT HS256 ký bằng `JWT_SIGNER_KEY`, có `sub` (id người dùng), `email`, `scope` (các vai trò dạng `ROLE_<tên>`), `token_type` (`access` hoặc `refresh`), `jti`. Mặc định access có hiệu lực 3600 giây và refresh 36000 giây. Token **không** được lưu trong CSDL.
+- **Đăng nhập Google**: `GET /auth/google/login` trả địa chỉ xác thực của Google; sau đó `POST /auth/google/redirect` nhận `code`, đổi lấy thông tin người dùng, tạo mới hoặc liên kết tài khoản rồi cấp token.
+- **Token** là JWT HS256 ký bằng `JWT_SIGNER_KEY`, có `sub`, `email`, `scope`, `token_type`, `jti`. Mặc định access có hiệu lực theo cấu hình. Token **không** được lưu trong CSDL.
 - **Làm mới token** (`POST /auth/refresh`): kiểm tra refresh token, đưa token cũ vào blacklist rồi cấp cặp mới.
-- **Đăng xuất** (`POST /auth/logout`): đưa `jti` của access token (và refresh token nếu gửi kèm) vào blacklist Redis với thời gian sống bằng thời hạn còn lại. API Gateway tra blacklist này ở mỗi yêu cầu.
-- **Tài khoản bị khóa** (trạng thái 3): không thể đăng nhập (kể cả Google) hay làm mới token; trả `403` mã `1518`. Token access đã cấp vẫn dùng được tới khi hết hạn.
+- **Đăng xuất** (`POST /auth/logout`): đưa `jti` của access token vào blacklist Redis với thời gian sống bằng thời hạn còn lại. API Gateway tra blacklist này ở mỗi yêu cầu.
+- **Tài khoản bị khóa**: không thể đăng nhập (kể cả Google) hay làm mới token; trả `403` mã `1518`. Token access đã cấp vẫn dùng được tới khi hết hạn.
 
 ### 3.3. Quên và đặt lại mật khẩu
 1. `POST /auth/forgot-password`: gửi OTP qua email (`RESET_PASSWORD`), lưu Redis 15 phút.
@@ -37,20 +37,17 @@ User Service quản lý tài khoản của hệ thống tạo slide bằng AI: �
 3. `POST /auth/reset-password`: đặt mật khẩu mới trong thời hạn phiên.
 
 ### 3.4. Phân quyền (RBAC)
-- Vai trò hệ thống, được tạo sẵn khi khởi động (`ApplicationInitConfig`): `ADMIN`, `USER_FREE`, `USER_PRO`, `USER_ULTRA`.
+- Vai trò hệ thống, được tạo sẵn khi khởi động: `ADMIN`, `USER_FREE`, `USER_PRO`, `USER_ULTRA`.
 - Mỗi người dùng có một vai trò gói cước, có thể thêm `ADMIN`. Hạn mức sử dụng theo gói (số slide mỗi ngày, số lần chỉnh sửa AI...) do subscription-service quản lý; vai trò trong JWT chủ yếu dùng để phân quyền truy cập API.
-- Quyền hạn chi tiết mẫu gán cho vai trò: `GENERATE_SLIDE_BASIC/PRO/ULTRA`, `GENERATE_IMAGE_SD/HD/ULTRA`, `EXPORT_PDF`, `CUSTOM_TEMPLATE`, `VIEW_HISTORY`.
 - Các API được bảo vệ bằng `@PreAuthorize` (ví dụ `hasRole('ADMIN')`), dựa trên `scope` trong JWT.
 - Tài khoản quản trị mẫu tạo sẵn khi CSDL trống: email `admin@aislide.com`. Mật khẩu mặc định được ghi cứng trong `ApplicationInitConfig` để dùng khi phát triển; **phải đổi ngay** khi triển khai thật.
 
 ### 3.5. Quản lý thành viên (quản trị viên)
-Tạo, xem, tìm kiếm có phân trang (theo tên/email, trạng thái, vai trò), sửa và xóa mềm tài khoản. Khi tạo mật khẩu tối thiểu 6 ký tự, email không trùng, vai trò mặc định `USER_FREE`. Khi bật hoặc tắt `ADMIN`, vai trò gói cước hiện tại được giữ nguyên.
-
-Trạng thái tài khoản (`status`): 0 mới tạo, 1 đã xác thực, 2 hoạt động, 3 dừng sử dụng.
+Tạo, xem, tìm kiếm có phân trang, sửa và xóa mềm tài khoản. Khi tạo mật khẩu tối thiểu 6 ký tự, email không trùng, vai trò mặc định `USER_FREE`. Khi bật hoặc tắt `ADMIN`, vai trò gói cước hiện tại được giữ nguyên.
 
 ### 3.6. Hồ sơ và ảnh đại diện
 - Người dùng tự cập nhật họ tên, ngày sinh, số điện thoại, ảnh đại diện và mật khẩu. Đổi mật khẩu của chính mình cần nhập đúng mật khẩu hiện tại (trừ tài khoản Google chưa từng đặt mật khẩu). Chỉ quản trị viên mới được đổi vai trò.
-- Ảnh đại diện: tải lên JPG, PNG hoặc WebP, tối đa 2MB (kiểm tra theo chữ ký tệp), lưu tại `avatars/<userId>/<tên ngẫu nhiên>` trên S3 và phát lại qua `GET /users/public/avatars/{userId}/{file}` (công khai, cache 30 ngày).
+- Ảnh đại diện: tải lên JPG, PNG hoặc WebP, tối đa 2MB (kiểm tra theo chữ ký tệp),lưu trên S3.
 
 ### 3.7. API nội bộ
 `POST /internal/users/dashboard-stats` cung cấp số liệu người dùng cho statistic-service. Gateway chặn mọi đường dẫn `/internal/` nên chỉ gọi được trực tiếp giữa các service.
@@ -65,8 +62,8 @@ Trạng thái tài khoản (`status`): 0 mới tạo, 1 đã xác thực, 2 ho�
 | `user_profiles` | user_id, full_name, avatar_url, date_of_birth, phone_number |
 | `roles` | name, description |
 | `permissions` | name, description |
-| `user_roles` | user_id, role_name (bảng nối) |
-| `role_permission` | role_name, permission_name (bảng nối) |
+| `user_roles` | user_id, role_name |
+| `role_permission` | role_name, permission_name|
 
 Mọi bảng đều có `created_at`, `updated_at`, `created_by`, `updated_by` và `is_active` (xóa mềm).
 
@@ -76,31 +73,31 @@ Mọi bảng đều có `created_at`, `updated_at`, `created_by`, `updated_by` v
 
 Đường dẫn dưới đây là đường dẫn trong service. Qua Gateway thêm tiền tố `/api` (ví dụ `/api/auth/login`).
 
-| Phương thức | Đường dẫn | Xác thực | Mô tả |
-|---|---|---|---|
-| POST | `/auth/register` | Không | Đăng ký |
-| POST | `/auth/verify-code` | Không | Xác thực email bằng mã |
-| POST | `/auth/resend-verification` | Không | Gửi lại mã xác thực |
-| POST | `/auth/login` | Không | Đăng nhập |
-| POST | `/auth/refresh` | Không | Làm mới token |
-| POST | `/auth/logout` | Tùy chọn | Đăng xuất, thu hồi token |
-| GET | `/auth/google/login` | Không | Lấy địa chỉ đăng nhập Google |
-| POST | `/auth/google/redirect` | Không | Đăng nhập Google bằng `code` |
-| POST | `/auth/forgot-password` | Không | Gửi OTP quên mật khẩu |
-| POST | `/auth/verify-reset-code` | Không | Xác nhận OTP |
-| POST | `/auth/reset-password` | Không | Đặt mật khẩu mới |
-| GET | `/users/my-info` | Có | Thông tin của tôi |
-| POST | `/users/{userId}` | Chủ tài khoản hoặc ADMIN | Cập nhật hồ sơ, mật khẩu |
-| GET | `/users/{userId}` | Chủ tài khoản hoặc ADMIN | Xem một người dùng |
-| POST | `/users/me/avatar` | Có | Tải ảnh đại diện (multipart, trường `file`) |
-| GET | `/users/public/avatars/{userId}/{file}` | Không | Ảnh đại diện |
-| GET | `/users` | ADMIN | Danh sách, tìm kiếm, phân trang |
-| POST | `/users/admin` | ADMIN | Tạo tài khoản |
-| GET | `/users/admin/{userId}` | ADMIN | Xem tài khoản |
-| PUT | `/users/admin/{userId}` | ADMIN | Sửa tài khoản |
-| DELETE | `/users/{userId}` | ADMIN | Xóa mềm tài khoản |
-| GET/POST | `/roles`, DELETE `/roles/{role}` | ADMIN | Quản lý vai trò |
-| GET/POST | `/permissions`, DELETE `/permissions/{permission}` | ADMIN | Quản lý quyền |
+| Phương thức | Đường dẫn                                          | Mô tả                        |
+|---|----------------------------------------------------|------------------------------|
+| POST | `/auth/register`                                   | Đăng ký                      |
+| POST | `/auth/verify-code`                                | Xác thực email bằng mã       |
+| POST | `/auth/resend-verification`                        | Gửi lại mã xác thực          |
+| POST | `/auth/login`                                      | Đăng nhập                    |
+| POST | `/auth/refresh`                                    | Làm mới token                |
+| POST | `/auth/logout`                                     | Đăng xuất, thu hồi token     |
+| GET | `/auth/google/login`                               | Lấy địa chỉ đăng nhập Google |
+| POST | `/auth/google/redirect`                            | Đăng nhập Google bằng `code` |
+| POST | `/auth/forgot-password`                            | Gửi OTP quên mật khẩu        |
+| POST | `/auth/verify-reset-code`                          | Xác nhận OTP                 |
+| POST | `/auth/reset-password`                             | Đặt mật khẩu mới             |
+| GET | `/users/my-info`                                   | Thông tin của tôi            |
+| POST | `/users/{userId}`                                  | Cập nhật hồ sơ, mật khẩu |
+| GET | `/users/{userId}`                                  | Xem một người dùng |
+| POST | `/users/me/avatar`                                 | Tải ảnh đại diện (multipart, trường `file`) |
+| GET | `/users/public/avatars/{userId}/{file}`            | Ảnh đại diện                 |
+| GET | `/users`                                           | Danh sách, tìm kiếm, phân trang |
+| POST | `/users/admin`                                     | Tạo tài khoản |
+| GET | `/users/admin/{userId}`                            | Xem tài khoản |
+| PUT | `/users/admin/{userId}`                            | Sửa tài khoản |
+| DELETE | `/users/{userId}`                                  | Xóa mềm tài khoản |
+| GET/POST | `/roles`, DELETE `/roles/{role}`                   | Quản lý vai trò |
+| GET/POST | `/permissions`, DELETE `/permissions/{permission}` | Quản lý quyền |
 
 ---
 
@@ -111,13 +108,13 @@ Cấu hình ở `src/main/resources/application.yml`, nạp từ biến môi tr�
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `USER_SERVICE_PORT` | `8081` | Cổng |
-| `USER_DB_URL` (hoặc `DB_URL`) | `jdbc:postgresql://localhost:5432/user_service_db` | Kết nối PostgreSQL |
-| `USER_DB_USERNAME`, `USER_DB_PASSWORD` | (xem `application.yml`) | Tài khoản CSDL |
+| `USER_DB_URL`| `user_service_db` | Kết nối PostgreSQL |
+| `USER_DB_USERNAME`, `USER_DB_PASSWORD` | | Tài khoản CSDL |
 | `REDIS_URL` | `redis://localhost:6379` | Redis |
 | `RABBIT_HOST`, `RABBIT_PORT`, `RABBIT_USER`, `RABBIT_PASS`, `RABBIT_VHOST` | không có | **Bắt buộc**, kết nối RabbitMQ |
 | `RABBIT_SSL_ENABLED` | `true` | Bật SSL cho RabbitMQ (đặt `false` khi chạy local) |
 | `RABBIT_QUEUE` | `notification_queue` | Tên hàng đợi gửi email |
-| `JWT_SIGNER_KEY` | (xem `application.yml`) | Khóa ký JWT, **phải trùng** với API Gateway |
+| `JWT_SIGNER_KEY` | | Khóa ký JWT, **phải trùng** với API Gateway |
 | `JWT_VALID_DURATION` | `3600` | Thời hạn access token (giây) |
 | `JWT_REFRESH_DURATION` | `36000` | Thời hạn refresh token (giây) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_SECRET`, `GOOGLE_REDIRECT_URL` | rỗng | Đăng nhập Google |

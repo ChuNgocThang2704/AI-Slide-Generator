@@ -17,19 +17,19 @@ Payment Service là cầu nối giữa hệ thống và hai cổng thanh toán: 
 
 ### 3.1. Tạo link thanh toán (`POST /create`)
 Do subscription-service gọi khi người dùng nâng cấp gói (không gọi trực tiếp từ trình duyệt).
-- **Stripe**: tạo Checkout Session một lần (`mode = payment`), kèm `orderCode` trong metadata. Đơn vị tiền lấy từ `STRIPE_CURRENCY` (mặc định `usd`); với USD số tiền được nhân 100 (cent). Trả về `paymentUrl` và `clientSecret`.
-- **PayOS**: tạo Payment Link với `orderCode`, số tiền và mô tả, trả về địa chỉ trang thanh toán của PayOS (`checkoutUrl`), trang này hiển thị mã VietQR.
+- **Stripe**: Tạo Checkout Session một lần (`mode = payment`), kèm `orderCode` trong metadata. Đơn vị tiền lấy từ `STRIPE_CURRENCY` (mặc định `usd`); với USD số tiền được nhân 100 (cent). Trả về `paymentUrl` và `clientSecret`.
+- **PayOS**: Tạo Payment Link với `orderCode`, số tiền và mô tả, trả về địa chỉ trang thanh toán của PayOS (`checkoutUrl`), trang này hiển thị mã VietQR.
 - Link Stripe thành công sẽ quay về địa chỉ `returnUrl` kèm `session_id` và `paymentCode`.
 
 ### 3.2. Webhook
-- `POST /webhook/stripe`: kiểm tra chữ ký bằng header `Stripe-Signature` và `STRIPE_WEBHOOK_SECRET`. Chỉ các sự kiện `checkout.session.completed` và `payment_intent.succeeded` được coi là thanh toán thành công.
+- `POST /webhook/stripe`: Kiểm tra chữ ký bằng header `Stripe-Signature` và `STRIPE_WEBHOOK_SECRET`. Chỉ các sự kiện `checkout.session.completed` và `payment_intent.succeeded` được coi là thanh toán thành công.
 - `POST /webhook/payos`: SDK PayOS kiểm tra chữ ký bằng `PAYOS_CHECKSUM_KEY`. Chỉ xử lý khi mã kết quả là `00` hoặc mô tả là `SUCCESS`.
 - Chữ ký sai trả lỗi `INVALID_WEBHOOK_SIGNATURE`.
 - Khi hợp lệ, service gọi `POST /internal/payment-callback?orderCode=...` của subscription-service, kèm header `X-Payment-Callback-Secret`. Nếu gọi thất bại, lỗi chỉ được ghi log và webhook vẫn trả thành công; đơn đó sẽ được subscription-service đối soát lại theo lịch hằng ngày.
 
 ### 3.3. Tra cứu và hủy
-- `GET /internal/{paymentCode}?provider=STRIPE|PAYOS`: lấy trạng thái đơn tại cổng (trạng thái, số tiền, loại tiền). Subscription-service dùng để đối soát khi mất webhook. Yêu cầu header `X-Payment-Callback-Secret`.
-- `POST /cancel`: hủy đơn. Service thử Stripe trước, nếu lỗi thì thử PayOS.
+- `GET /internal/{paymentCode}?provider=STRIPE|PAYOS`: Lấy trạng thái đơn tại cổng (trạng thái, số tiền, loại tiền). Subscription-service dùng để đối soát khi mất webhook. Yêu cầu header `X-Payment-Callback-Secret`.
+- `POST /cancel`: Hủy đơn. Service thử Stripe trước, nếu lỗi thì thử PayOS.
 
 ---
 
@@ -54,15 +54,15 @@ Lưu ý bảo mật: `/create` không đòi JWT ở mức service vì chỉ đư
 Cấu hình ở `src/main/resources/application.yml`. Không ghi giá trị bí mật vào mã nguồn; chỉ dùng khóa thử nghiệm khi phát triển.
 
 | Biến | Mặc định | Ý nghĩa |
-|---|---|---|
+|---|--|---|
 | `PORT` | `8085` | Cổng |
-| `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` | giá trị giả `mock_*` | Khóa PayOS. Nếu để mặc định thì không tạo được link thật |
-| `STRIPE_SECRET_KEY` | (không có) | Khóa bí mật Stripe |
+| `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` | | Khóa PayOS |
+| `STRIPE_SECRET_KEY` | | Khóa bí mật Stripe |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_mock_webhook_secret` | Bí mật ký webhook Stripe |
-| `STRIPE_CURRENCY` | `usd` | Loại tiền của Stripe (`usd` hoặc `vnd`) |
-| `JWT_SIGNER_KEY` | (xem `application.yml`) | Khóa ký JWT, trùng với các service khác |
-| `PAYMENT_CALLBACK_SECRET` | không có | Bí mật dùng chung với subscription-service. Docker Compose đặt mặc định `change-this-in-production`, **phải đổi** khi triển khai thật |
-| `APP_SUBSCRIPTION_SERVICE_URL` | `http://localhost:8084/api/subscription` | Địa chỉ subscription-service (đã gồm `context-path`) |
+| `STRIPE_CURRENCY` | `usd` | Loại tiền của Stripe |
+| `JWT_SIGNER_KEY` | | Khóa ký JWT |
+| `PAYMENT_CALLBACK_SECRET` | không có | Bí mật dùng chung với subscription-service. |
+| `APP_SUBSCRIPTION_SERVICE_URL` | | Địa chỉ subscription-service |
 
 ---
 
