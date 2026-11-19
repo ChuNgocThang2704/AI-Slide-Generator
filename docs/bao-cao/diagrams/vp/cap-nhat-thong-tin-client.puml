@@ -12,11 +12,11 @@ P --> U : display
 deactivate P
 U -> P : edit information, click "Save changes"
 activate P
-P -> P : handleSubmit()
+P -> P : handleSubmit(event)
 activate P
 P -> S : call
 activate S
-S -> S : updateProfile()
+S -> S : updateProfile(userId, updates)
 activate S
 S -> SV : call
 activate SV
@@ -27,7 +27,7 @@ S --> P : return
 deactivate S
 P -> ST : call
 activate ST
-ST -> ST : updateUser()
+ST -> ST : updateUser(updated)
 activate ST
 deactivate ST
 ST --> P : return

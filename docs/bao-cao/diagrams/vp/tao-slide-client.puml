@@ -15,11 +15,11 @@ D -> P : call
 activate P
 P -> P : handleApproveOutline()
 activate P
-P -> P : handleCreate()
+P -> P : handleCreate(reviewedOutline)
 activate P
 P -> S : call
 activate S
-S -> S : create()
+S -> S : create(title, templateId, prompt, fileUrl, fileName, fileSize, sourceDocId, presentationMode, reviewedOutline)
 activate S
 S -> SV : call
 activate SV
@@ -31,7 +31,7 @@ deactivate S
 opt no template chosen
   P -> S : call
   activate S
-  S -> S : themeBrief()
+  S -> S : themeBrief(subject)
   activate S
   S -> SV : call
   activate SV
@@ -42,7 +42,7 @@ opt no template chosen
   deactivate S
   P -> S : call
   activate S
-  S -> S : update()
+  S -> S : update(id, updates)
   activate S
   S -> SV : call
   activate SV
@@ -55,7 +55,7 @@ end
 loop until generation completes
   P -> S : call
   activate S
-  S -> S : getProgress()
+  S -> S : getProgress(id)
   activate S
   S -> SV : call
   activate SV
@@ -67,28 +67,31 @@ loop until generation completes
 end
 P -> E : call
 activate E
-E -> S : call
-activate S
-S -> S : getById()
-activate S
-S -> SV : call
-activate SV
-SV --> S : return json
-deactivate SV
-deactivate S
-S --> E : return
-deactivate S
-E -> S : call
-activate S
-S -> S : getSlidePages()
-activate S
-S -> SV : call
-activate SV
-SV --> S : return json
-deactivate SV
-deactivate S
-S --> E : return
-deactivate S
+E -> E : fetchSlides()
+activate E
+  E -> S : call
+  activate S
+  S -> S : getById(id)
+  activate S
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  deactivate S
+  S --> E : return
+  deactivate S
+  E -> S : call
+  activate S
+  S -> S : getSlidePages(projectId)
+  activate S
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  deactivate S
+  S --> E : return
+  deactivate S
+deactivate E
 E --> U : display
 deactivate E
 deactivate P

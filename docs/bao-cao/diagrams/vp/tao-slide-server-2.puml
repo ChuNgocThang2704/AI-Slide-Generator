@@ -1,242 +1,22 @@
 @startuml tao-slide-server-2
 !include _style.iuml
-participant "Client" as C
-control "Gateway" as G
 box "Document-service" #FFFFFF
 control "DocumentController" as DC
 control "ProjectService" as PS
-control "SlidePageService" as SPS
-control "AiService" as AS
 control "ProjectRepository" as PR
-control "SlidePageRepository" as SPR
-control "AITaskLogRepository" as ATR
+control "SourceDocumentRepository" as SDR
 entity "Project" as PJE
-entity "AITaskLog" as ATE
-entity "SlidePage" as SPE
+entity "SourceDocument" as SDE
+control "SubscriptionClient" as SUB_CL
 end box
-participant "AI-service" as AI
-opt no template chosen
-  C -> G : get theme brief
-  activate C
-  activate G
-  G -> G : call document-service
-  activate G
-  G -> DC : call
-  activate DC
-  DC -> DC : themeBrief()
-  activate DC
-  DC -> PS : call
-  activate PS
-  PS -> PS : requestThemeBrief()
-  activate PS
-  PS -> AS : call
-  activate AS
-  AS -> AS : themeBrief()
-  activate AS
-  AS -> AI : call
-  activate AI
-  AI -> AI : pick a theme (call LLM)
-  activate AI
-  deactivate AI
-  AI --> AS : return json
-  deactivate AI
-  deactivate AS
-  AS --> PS : return
-  deactivate AS
-  deactivate PS
-  PS --> DC : return
-  deactivate PS
-  deactivate DC
-  DC --> G : return
-  deactivate DC
-  deactivate G
-  G --> C : return
-  deactivate G
-  deactivate C
-  C -> G : update project template
-  activate C
-  activate G
-  G -> G : call document-service
-  activate G
-  G -> DC : call
-  activate DC
-  DC -> DC : updateProject()
-  activate DC
-  DC -> PS : call
-  activate PS
-  PS -> PS : updateProject()
-  activate PS
-  PS -> PR : call
-  activate PR
-  PR -> PR : findById()
-  activate PR
-  PR -> PJE : call
-  activate PJE
-  PJE -> PJE : Project()
-  activate PJE
-  deactivate PJE
-  PJE --> PR : return
-  deactivate PJE
-  deactivate PR
-  PR --> PS : return
-  deactivate PR
-  PS -> PR : call
-  activate PR
-  PR -> PR : save()
-  activate PR
-  PR -> PJE : call
-  activate PJE
-  PJE -> PJE : Project()
-  activate PJE
-  deactivate PJE
-  PJE --> PR : return
-  deactivate PJE
-  deactivate PR
-  PR --> PS : return
-  deactivate PR
-  deactivate PS
-  PS --> DC : return
-  deactivate PS
-  deactivate DC
-  DC --> G : return
-  deactivate DC
-  deactivate G
-  G --> C : return
-  deactivate G
-  deactivate C
-end
-== Client polls progress ==
-loop until generation completes
-  C -> G : get progress
-  activate C
-  activate G
-  G -> G : call document-service
-  activate G
-  G -> DC : call
-  activate DC
-  DC -> DC : getProjectProgress()
-  activate DC
-  DC -> PS : call
-  activate PS
-  PS -> PS : getProjectProgress()
-  activate PS
-  PS -> PR : call
-  activate PR
-  PR -> PR : findById()
-  activate PR
-  PR -> PJE : call
-  activate PJE
-  PJE -> PJE : Project()
-  activate PJE
-  deactivate PJE
-  PJE --> PR : return
-  deactivate PJE
-  deactivate PR
-  PR --> PS : return
-  deactivate PR
-  alt project is DONE
-    PS -> ATR : call
-    activate ATR
-    ATR -> ATR : findByProjectIdOrderByStartedAtDesc()
-    activate ATR
-    ATR -> ATE : call
-    activate ATE
-    ATE -> ATE : AITaskLog()
-    activate ATE
-    deactivate ATE
-    ATE --> ATR : return
-    deactivate ATE
-    deactivate ATR
-    ATR --> PS : return
-    deactivate ATR
-  else project is still generating
-    PS -> AS : call
-    activate AS
-    AS -> AS : checkAiTaskStatus()
-    activate AS
-    AS -> AI : call
-    activate AI
-    AI -> AI : get task status
-    activate AI
-    deactivate AI
-    AI --> AS : return json
-    deactivate AI
-    deactivate AS
-    AS --> PS : return
-    deactivate AS
-    PS -> ATR : call
-    activate ATR
-    ATR -> ATR : findByProjectIdOrderByStartedAtDesc()
-    activate ATR
-    ATR -> ATE : call
-    activate ATE
-    ATE -> ATE : AITaskLog()
-    activate ATE
-    deactivate ATE
-    ATE --> ATR : return
-    deactivate ATE
-    deactivate ATR
-    ATR --> PS : return
-    deactivate ATR
-    PS -> ATR : call
-    activate ATR
-    ATR -> ATR : save()
-    activate ATR
-    ATR -> ATE : call
-    activate ATE
-    ATE -> ATE : AITaskLog()
-    activate ATE
-    deactivate ATE
-    ATE --> ATR : return
-    deactivate ATE
-    deactivate ATR
-    ATR --> PS : return
-    deactivate ATR
-    opt AI task failed
-      PS -> PR : call
-      activate PR
-      PR -> PR : save() (status FAILED)
-      activate PR
-      PR -> PJE : call
-      activate PJE
-      PJE -> PJE : Project()
-      activate PJE
-      deactivate PJE
-      PJE --> PR : return
-      deactivate PJE
-      deactivate PR
-      PR --> PS : return
-      deactivate PR
-    end
-  end
-  deactivate PS
-  PS --> DC : return
-  deactivate PS
-  deactivate DC
-  DC --> G : return
-  deactivate DC
-  deactivate G
-  G --> C : return
-  deactivate G
-  deactivate C
-end
-== Client opens the editor ==
-C -> G : get project
-activate C
-activate G
-G -> G : call document-service
-activate G
-G -> DC : call
-activate DC
-DC -> DC : getProjectById()
-activate DC
-DC -> PS : call
+participant "Subscription-service" as SUB
+DC ->> PS : call
 activate PS
-PS -> PS : getProjectDetail()
+PS -> PS : generateSlidesAsync(projectId, userRole, presentationMode, outlineTaskId, outlineJson)
 activate PS
 PS -> PR : call
 activate PR
-PR -> PR : findById()
+PR -> PR : findById(id)
 activate PR
 PR -> PJE : call
 activate PJE
@@ -248,72 +28,31 @@ deactivate PJE
 deactivate PR
 PR --> PS : return
 deactivate PR
-deactivate PS
-PS --> DC : return
-deactivate PS
-deactivate DC
-DC --> G : return
-deactivate DC
-deactivate G
-G --> C : return
-deactivate G
-deactivate C
-C -> G : get slide pages
-activate C
-activate G
-G -> G : call document-service
-activate G
-G -> DC : call
-activate DC
-DC -> DC : getSlidePages()
-activate DC
-DC -> SPS : call
-activate SPS
-SPS -> SPS : getSlidePages()
-activate SPS
-SPS -> PS : call
-activate PS
-PS -> PS : getProjectDetail()
-activate PS
-PS -> PR : call
-activate PR
-PR -> PR : findById()
-activate PR
-PR -> PJE : call
-activate PJE
-PJE -> PJE : Project()
-activate PJE
-deactivate PJE
-PJE --> PR : return
-deactivate PJE
-deactivate PR
-PR --> PS : return
-deactivate PR
-deactivate PS
-PS --> SPS : return
-deactivate PS
-SPS -> SPR : call
-activate SPR
-SPR -> SPR : findByProjectIdOrderByPageIndexAsc()
-activate SPR
-SPR -> SPE : call
-activate SPE
-SPE -> SPE : SlidePage()
-activate SPE
-deactivate SPE
-SPE --> SPR : return
-deactivate SPE
-deactivate SPR
-SPR --> SPS : return
-deactivate SPR
-deactivate SPS
-SPS --> DC : return
-deactivate SPS
-deactivate DC
-DC --> G : return
-deactivate DC
-deactivate G
-G --> C : return
-deactivate G
-deactivate C
+PS -> SUB_CL : call
+activate SUB_CL
+SUB_CL -> SUB_CL : getUserStatus(userId)
+activate SUB_CL
+SUB_CL -> SUB : call
+activate SUB
+SUB --> SUB_CL : return
+deactivate SUB
+deactivate SUB_CL
+SUB_CL --> PS : return
+deactivate SUB_CL
+opt project has a source document
+  PS -> SDR : call
+  activate SDR
+  SDR -> SDR : findById(id)
+  activate SDR
+  SDR -> SDE : call
+  activate SDE
+  SDE -> SDE : SourceDocument()
+  activate SDE
+  deactivate SDE
+  SDE --> SDR : return
+  deactivate SDE
+  deactivate SDR
+  SDR --> PS : return
+  deactivate SDR
+end
 @enduml

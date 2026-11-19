@@ -8,7 +8,9 @@ control "ProjectService" as PS
 control "AiService" as AS
 control "ProjectRepository" as PR
 control "SourceDocumentRepository" as SDR
+entity "Project" as PJE
 entity "SourceDocument" as SDE
+control "SubscriptionClient" as SUB_CL
 end box
 participant "Subscription-service" as SUB
 participant "AI-service" as AI
@@ -19,30 +21,43 @@ G -> G : call document-service
 activate G
 G -> DC : call
 activate DC
-DC -> DC : planOutline()
+DC -> DC : planOutline(request)
 activate DC
 DC -> PS : call
 activate PS
-PS -> PS : planOutline()
+PS -> PS : planOutline(request, userRole)
 activate PS
-PS -> SUB : call
-activate SUB
-SUB -> SUB : checkQuota()
-activate SUB
-deactivate SUB
-SUB --> PS : return
-deactivate SUB
 PS -> PR : call
 activate PR
-PR -> PR : countByOwnerIdAndStatusAndCreatedAtAfter()
+PR -> PR : countByOwnerIdAndStatusAndCreatedAtAfter(ownerId, status, createdAfter)
 activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
 deactivate PR
 PR --> PS : return
 deactivate PR
+loop for each deck limit: per day, account total
+  PS -> SUB_CL : call
+  activate SUB_CL
+  SUB_CL -> SUB_CL : checkQuota(userId, featureKey)
+  activate SUB_CL
+  SUB_CL -> SUB : call
+  activate SUB
+  SUB --> SUB_CL : return
+  deactivate SUB
+  deactivate SUB_CL
+  SUB_CL --> PS : return
+  deactivate SUB_CL
+end
 opt request has sourceDocId
   PS -> SDR : call
   activate SDR
-  SDR -> SDR : findById()
+  SDR -> SDR : findById(id)
   activate SDR
   SDR -> SDE : call
   activate SDE
@@ -55,16 +70,20 @@ opt request has sourceDocId
   SDR --> PS : return
   deactivate SDR
 end
-PS -> SUB : call
+PS -> SUB_CL : call
+activate SUB_CL
+SUB_CL -> SUB_CL : getUserStatus(userId)
+activate SUB_CL
+SUB_CL -> SUB : call
 activate SUB
-SUB -> SUB : getUserStatus()
-activate SUB
+SUB --> SUB_CL : return
 deactivate SUB
-SUB --> PS : return
-deactivate SUB
+deactivate SUB_CL
+SUB_CL --> PS : return
+deactivate SUB_CL
 PS -> AS : call
 activate AS
-AS -> AS : planOutline()
+AS -> AS : planOutline(prompt, documentUrl, fileName, userRole, presentationMode)
 activate AS
 AS -> AI : call
 activate AI
@@ -94,15 +113,15 @@ loop until outline is ready
   activate G
   G -> DC : call
   activate DC
-  DC -> DC : getOutline()
+  DC -> DC : getOutline(taskId)
   activate DC
   DC -> PS : call
   activate PS
-  PS -> PS : getOutlineStatus()
+  PS -> PS : getOutlineStatus(taskId, ownerId)
   activate PS
   PS -> AS : call
   activate AS
-  AS -> AS : checkAiTaskStatus()
+  AS -> AS : checkAiTaskStatus(taskId)
   activate AS
   AS -> AI : call
   activate AI
@@ -133,22 +152,26 @@ opt AI revises outline
   activate G
   G -> DC : call
   activate DC
-  DC -> DC : reviseOutline()
+  DC -> DC : reviseOutline(taskId, request)
   activate DC
   DC -> PS : call
   activate PS
-  PS -> PS : reviseOutline()
+  PS -> PS : reviseOutline(taskId, ownerId, request, userRole)
   activate PS
-  PS -> SUB : call
+  PS -> SUB_CL : call
+  activate SUB_CL
+  SUB_CL -> SUB_CL : getUserStatus(userId)
+  activate SUB_CL
+  SUB_CL -> SUB : call
   activate SUB
-  SUB -> SUB : getUserStatus()
-  activate SUB
+  SUB --> SUB_CL : return
   deactivate SUB
-  SUB --> PS : return
-  deactivate SUB
+  deactivate SUB_CL
+  SUB_CL --> PS : return
+  deactivate SUB_CL
   PS -> AS : call
   activate AS
-  AS -> AS : reviseOutline()
+  AS -> AS : reviseOutline(outlineTaskId, outlineJson, instruction, userRole)
   activate AS
   AS -> AI : call
   activate AI
