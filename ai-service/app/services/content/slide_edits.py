@@ -27,6 +27,7 @@ class SlideEditsMixin:
     # FINAL SPEC: Expand + Grouping
     # -----------------------------
 
+    """Nhóm phương thức của ContentExtractor về hoàn thiện bản cuối: mở rộng, gom nhóm và chỉnh nội dung slide theo lời dặn của người dùng."""
     def _user_instruction_block(self) -> str:
         """Trả về khối hướng dẫn của người dùng để inject vào system prompt nếu có."""
         instruction = getattr(self, "_user_instruction", None)

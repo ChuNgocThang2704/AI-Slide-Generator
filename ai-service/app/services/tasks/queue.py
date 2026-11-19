@@ -5,8 +5,9 @@ RedisQueue chỉ lưu và đọc dữ liệu, không chạy bài. Việc chạy 
 của tiến trình.
 """
 import json
-import os
 from typing import Any, Dict, Optional
+
+from core.config import REDIS_TASK_TTL_SECONDS, REDIS_URL
 
 
 def exc_to_error_message(exc: BaseException) -> str:
@@ -17,7 +18,7 @@ def exc_to_error_message(exc: BaseException) -> str:
     if name == "ReadTimeout":
         base = (
             "ReadTimeout: vLLM không kịp trả hết response (sinh slide/JSON lâu, queue server, hoặc mạng chậm). "
-            "Đặt VLLM_TIMEOUT_SEC cao hơn (ví dụ 900), hoặc giảm tải GPU / max-num-seqs trên vLLM."
+            "Tăng LLM_PRIMARY_TIMEOUT_SEC trong core/config.py (ví dụ 900), hoặc giảm tải GPU / max-num-seqs trên vLLM."
         )
         return f"{base} Chi tiết: {s}" if s else base
 
@@ -41,10 +42,7 @@ def exc_to_error_message(exc: BaseException) -> str:
 
 
 # Keep completed specs long enough for users to revise older presentations.
-_TASK_TTL = max(
-    14_400,
-    int(os.getenv("REDIS_TASK_TTL_SECONDS", str(30 * 24 * 60 * 60))),
-)
+_TASK_TTL = REDIS_TASK_TTL_SECONDS
 
 
 class RedisQueue:
@@ -61,7 +59,7 @@ class RedisQueue:
     def __init__(self, redis_url: str = None):
         """Kết nối Redis; không có Redis thì dùng bộ nhớ trong tiến trình để thử nghiệm."""
         if redis_url is None:
-            redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+            redis_url = REDIS_URL
 
         self.redis_client = None  # redis.asyncio client, None nếu không có Redis
         self.memory_queue: Dict[str, Any] = {}

@@ -18,6 +18,7 @@ def _unit(value: Any, default: float = 0.5) -> float:
 
 @dataclass(frozen=True)
 class SourceRef:
+    """Một nguồn của một phần nội dung: đoạn (chunk) và các trang của tài liệu."""
     chunk_index: int
     page_numbers: Tuple[int, ...] = ()
 
@@ -28,6 +29,7 @@ class SourceRef:
 
 @dataclass(frozen=True)
 class ContentSection:
+    """Một phần nội dung của tài liệu dài: chủ đề, tóm tắt, độ quan trọng, độ phức tạp, nguồn và số slide đề xuất."""
     id: str
     topic: str
     summary: str = field(default="", repr=False)
@@ -70,6 +72,7 @@ class ContentSection:
 
 @dataclass(frozen=True)
 class ContentPlan:
+    """Kế hoạch nội dung của tài liệu dài: mục tiêu bài, số slide, số slide dành cho bìa và kết, và các phần nội dung."""
     deck_goal: str
     target_slides: int
     reserved_boundary_slides: int

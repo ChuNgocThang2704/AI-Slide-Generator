@@ -54,14 +54,18 @@ Gateway: `http://localhost:8080`.
 
 ### 2. AI Service
 
-Tạo `ai-service/.env` và `ai-service/app/.env` theo môi trường. Các biến quan trọng:
+Chép `ai-service/app/.env.example` thành `ai-service/app/.env` (file `.env` duy nhất của AI service) rồi điền khoá và
+địa chỉ máy chủ. Các biến quan trọng:
 
 ```env
 REDIS_URL=redis://redis:6379/0
-LLM_MODEL=Qwen3-VL-8B
-VLLM_API_BASE_URL=http://<vllm-host>:<port>
+LLM_PRIMARY_BASE_URL=http://<vllm-host>:<port>
+LLM_PRIMARY_MODEL=Qwen3.5-9B
+GEMINI_API_KEY=<khoá Gemini>
 IMAGE_GEN_API_BASE_URL=http://<flux-host>:<port>
 ```
+
+Mọi thông số khác (thời gian chờ, ngưỡng chất lượng, giới hạn gói...) là hằng số cố định trong `ai-service/app/core/config.py`.
 
 ```bash
 cd ai-service

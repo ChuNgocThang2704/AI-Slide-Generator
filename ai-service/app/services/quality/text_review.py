@@ -4,23 +4,29 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-import os
 import re
 import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.config import (
+    SPEAKER_NOTES_MAX_WORDS,
+    SPEAKER_NOTES_MIN_WORDS,
+    SPEAKER_NOTES_REVIEW_BATCH_SIZE,
+    TEXT_GEMINI_REVIEW_ENABLE,
+    TEXT_GEMINI_REVIEW_MAX_SLIDES,
+)
 from services.llm.json_utils import parse_json_response
 from services.quality.slide_text import visible_slide_characters
 from services.quality.title_case import sentence_case_deck_titles
 from services.deck.writing_style import style_rule
 
 _DEBUG_DIR = Path("outputs") / "debug"
-_GEMINI_REVIEW_ENABLE = os.getenv("TEXT_GEMINI_REVIEW_ENABLE", "true").lower() in ("1", "true", "yes")
-_GEMINI_REVIEW_MAX_SLIDES = int(os.getenv("TEXT_GEMINI_REVIEW_MAX_SLIDES", "8"))
-_SPEAKER_NOTES_REVIEW_BATCH_SIZE = int(os.getenv("SPEAKER_NOTES_REVIEW_BATCH_SIZE", "4"))
-_SPEAKER_NOTES_MIN_WORDS = int(os.getenv("SPEAKER_NOTES_MIN_WORDS", "85"))
-_SPEAKER_NOTES_MAX_WORDS = int(os.getenv("SPEAKER_NOTES_MAX_WORDS", "140"))
+_GEMINI_REVIEW_ENABLE = TEXT_GEMINI_REVIEW_ENABLE
+_GEMINI_REVIEW_MAX_SLIDES = TEXT_GEMINI_REVIEW_MAX_SLIDES
+_SPEAKER_NOTES_REVIEW_BATCH_SIZE = SPEAKER_NOTES_REVIEW_BATCH_SIZE
+_SPEAKER_NOTES_MIN_WORDS = SPEAKER_NOTES_MIN_WORDS
+_SPEAKER_NOTES_MAX_WORDS = SPEAKER_NOTES_MAX_WORDS
 # Slide kiểm tra, bài tập, ví dụ có lời giải mang cả đáp án hoặc lời giải trong ghi chú, nên được dài hơn:
 # nếu ép về 140 từ, lượt viết lại sẽ cắt mất đáp án.
 _ANSWER_ROLES = {"knowledge_check", "practice", "worked_example"}
@@ -616,9 +622,8 @@ def _speaker_note_issues(slide: Dict[str, Any], idx: int = 0) -> List[str]:
     return issues
 
 
-def _ground_and_trim_speaker_notes(
+def _trim_speaker_notes(
     notes: str,
-    source: str,
     max_words: int = _SPEAKER_NOTES_MAX_WORDS,
     idx: int = 0,
 ) -> str:
@@ -636,30 +641,12 @@ def _ground_and_trim_speaker_notes(
             notes,
             flags=re.IGNORECASE,
         )
-    source_folded = unicodedata.normalize("NFKD", str(source or ""))
-    source_folded = "".join(ch for ch in source_folded if not unicodedata.combining(ch)).lower()
-    speculative_patterns = (
-        r"\bchung toi tin\b",
-        r"\btrong tuong lai\b",
-        r"\bse tiep tuc mang lai\b",
-        r"\bhua hen\b",
-        r"\bben vung\b",
-        r"\bwe believe\b",
-        r"\bin the future\b",
-        r"\bwill continue to deliver\b",
-        r"\bpromises to\b",
-        r"\bsustainable\b",
-    )
     sentences = re.split(r"(?<=[.!?])\s+", _sanitize_inline_markup(notes))
     kept: List[str] = []
     word_count = 0
     for sentence in sentences:
         sentence = sentence.strip()
         if not sentence:
-            continue
-        folded = unicodedata.normalize("NFKD", sentence)
-        folded = "".join(ch for ch in folded if not unicodedata.combining(ch)).lower()
-        if any(re.search(pattern, folded) and not re.search(pattern, source_folded) for pattern in speculative_patterns):
             continue
         sentence_words = len(_words(sentence))
         if kept and word_count + sentence_words > max_words:
@@ -825,7 +812,7 @@ async def _review_speaker_notes_batch(
                 str(improved_slides[idx].get("notes") or ""),
             ]
         )
-        notes = _ground_and_trim_speaker_notes(item.get("notes") or "", source, max_words=max_words, idx=idx)
+        notes = _trim_speaker_notes(item.get("notes") or "", max_words=max_words, idx=idx)
         if (
             len(_words(notes)) < _SPEAKER_NOTES_MIN_WORDS
             or len(_words(notes)) > max_words

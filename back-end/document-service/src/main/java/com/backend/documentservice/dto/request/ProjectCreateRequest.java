@@ -26,9 +26,6 @@ public class ProjectCreateRequest {
 
     private UUID ownerId;
 
-    /** A quick draft: the AI skips its longest steps (see ai-service "fast"). */
-    private Boolean fastMode;
-
     /** "lecture" or "presentation" picked on the create form; empty or "auto" lets the AI decide. */
     private String presentationMode;
 

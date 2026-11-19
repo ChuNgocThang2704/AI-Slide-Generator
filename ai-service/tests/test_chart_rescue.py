@@ -45,3 +45,20 @@ def test_a_slide_planned_as_chart_gets_one_from_the_ai_when_no_rule_could_read_t
     assert reader.asked == ["Đánh giá thực nghiệm thời gian chạy"]
     assert charts[1]["chart_type"] == "line"
     assert len(charts[1]["labels"]) == 4
+
+
+def test_a_rescued_chart_with_the_same_data_as_another_slide_is_not_drawn_twice():
+    deck = {"slides": [
+        {"title": "Bìa", "layout": "intro", "bullets": []},
+        {"title": "Thời gian chạy", "layout": "text_chart", "bullets": ["Nổi bọt chậm hơn hẳn khi mảng lớn"],
+         "chart": {"title": "Thời gian chạy (ms)", "chart_type": "bar", "labels": ["10", "100", "1000", "10000"],
+                   "series": [{"name": "Nổi bọt", "values": [0.01, 0.9, 85, 8500]},
+                              {"name": "Sắp xếp nhanh", "values": [0.01, 0.1, 1.2, 15]}]}},
+        {"title": "Đánh giá thực nghiệm thời gian chạy", "layout": "text_only",
+         "bullets": ["Nổi bọt tăng rất nhanh khi mảng lớn", "Sắp xếp nhanh tăng chậm"]},
+        {"title": "Tổng kết", "layout": "thankyou", "bullets": []},
+    ]}
+    charts = asyncio.run(build_chart_specs_for_slides(
+        ChartReader(), deck, raw_content=REQUEST, visual_plan={0: "none", 1: "chart", 2: "chart", 3: "none"},
+    ))
+    assert 1 in charts and 2 not in charts

@@ -74,7 +74,6 @@ class GenerationRequest:
     source_file_path: Optional[str]   # file PDF gốc, để lấy hình có sẵn làm ảnh minh hoạ
     slide_count_notice: Optional[str]
     slide_theme: Optional[str]
-    fast: bool
     mode: str                         # "lecture", "presentation" hoặc "" (AI tự đoán)
     outline_only: bool
     approved_outline: Optional[Dict[str, Any]]
@@ -100,7 +99,6 @@ class GenerationRequest:
             source_file_path=data.get("source_file_path"),
             slide_count_notice=data.get("slide_count_notice"),
             slide_theme=data.get("slide_theme"),
-            fast=bool(data.get("fast")),
             mode=str(data.get("mode") or ""),
             outline_only=bool(data.get("outline_only")),
             approved_outline=data.get("approved_outline"),
@@ -134,12 +132,12 @@ class GenerationJob:
     """Các bước của một task tạo bài; dùng chung một ContentExtractor riêng và một thanh tiến độ."""
 
     def __init__(self, queue: RedisQueue, request: GenerationRequest):
+        """Dựng một ContentExtractor riêng cho task và cấu hình nó theo yêu cầu (chế độ, chỉ lập dàn ý, dàn ý đã duyệt)."""
         self.queue = queue
         self.request = request
         self.progress = StageProgress(self._write_progress)
         self.progress.shown = 10
         self.extractor = new_task_extractor(request.task_id)
-        self.extractor._fast_draft = request.fast              # bản nháp nhanh: bỏ bước viết trước và soát ghi chú
         self.extractor._chosen_mode = request.mode
         self.extractor._outline_only = request.outline_only     # dừng sau khi lập dàn ý để người dùng duyệt
         self.extractor._approved_outline = request.approved_outline
@@ -151,6 +149,7 @@ class GenerationJob:
         return await self.queue.is_task_cancelled(self.request.task_id)
 
     async def _write_progress(self, value: int, result: Optional[Dict[str, Any]] = None) -> None:
+        """Ghi phần trăm tiến độ (và kết quả tạm nếu có) vào trạng thái của task."""
         await self.queue.update_task_status(self.request.task_id, "processing", progress=value, result=result)
 
     async def _save_preview(self, preview: Dict[str, Any]) -> None:
@@ -264,6 +263,7 @@ class GenerationJob:
         visuals.charts = await build_chart_specs_for_slides(
             self.extractor, deck, task_id=self.request.task_id, should_stop=self.cancelled,
             table_indices=set(visuals.tables), raw_content=context, visual_plan=visuals.plan,
+            values_from_source=True,
         )
         apply_explicit_chart_type_targets(visuals.charts, visuals.requested_chart_types)
         _attach_visuals_to_slides(deck, visuals)
@@ -286,6 +286,7 @@ class GenerationJob:
         await self.progress.set(72, result={"images": {"done": 0, "total": 0}})
 
         async def on_image(done: int, total: int) -> None:
+            """Cập nhật tiến độ theo số ảnh đã làm xong: chặng từ 72% tới 90%."""
             await self.progress.set(72 + int(18 * done / total) if total > 0 else 72,
                                     result={"images": {"done": done, "total": total}})
 

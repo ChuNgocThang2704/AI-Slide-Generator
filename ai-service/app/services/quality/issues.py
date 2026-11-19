@@ -10,6 +10,7 @@ from typing import Any, Mapping, Optional, Sequence, Tuple
 
 
 class IssueSeverity(str, Enum):
+    """Mức nghiêm trọng của một lỗi chất lượng: cao, trung bình, thấp."""
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"
@@ -52,6 +53,7 @@ ALLOWED_TARGET_FIELDS = frozenset({
 
 @dataclass(frozen=True)
 class QualityIssue:
+    """Một lỗi chất lượng ở một slide: loại lỗi, mức nghiêm trọng, yêu cầu sửa, trường cần sửa và bằng chứng."""
     slide_index: int
     issue_type: str
     severity: IssueSeverity

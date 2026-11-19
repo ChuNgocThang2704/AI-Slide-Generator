@@ -5,10 +5,29 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from core.config import (
-    IMAGE_PROMPT_SUFFIX,
-    IMAGE_STYLE_LOCKED,
+# Negative: cấm chữ/diagram/infographic + style không phù hợp (cartoon/horror/isometric)
+IMAGE_NEGATIVE_PROMPT = (
+    "text, typography, letters, words, writing, caption, label, watermark, logo, signature, "
+    "infographic, chart, graph, bar chart, pie chart, line chart, flowchart, flowchart boxes, "
+    "diagram, decision tree, mindmap, UI, user interface, dashboard, "
+    "screenshot, mockup, powerpoint, slide, slide layout, split panels, grid layout, "
+    "whiteboard, chalkboard, blackboard, sign with text, poster with text, banner, billboard, "
+    "sticky notes, notebook with writing, paper with text, screen showing text, document, "
+    "cartoon, anime, isometric art, flat icon collage, logo collage, game art, "
+    "monster, creature, zombie, horror, dark fantasy, robot, mecha, "
+    "chaotic clutter, overwhelming mess, too many objects, "
+    "blurry, low quality, distorted, ugly, bad anatomy, nsfw"
 )
+
+# Style khóa chung cả deck — dùng STOCK PHOTO để thoát prior infographic của model.
+IMAGE_STYLE_LOCKED = (
+    "professional stock photography, shallow depth of field, soft natural light, "
+    "clean commercial look, sharp focus on subject, high quality"
+)
+
+# Hậu tố ngắn — chỉ cấm chữ/biển (không nhồi thêm style, tránh loãng token)
+IMAGE_PROMPT_SUFFIX = ", no text, no signs, no screens with writing, no whiteboard, no diagrams"
+
 from .semantics import (
     _ACTION_DETAIL_MAP,
     _DOMAIN_OBJECT_HINTS,
@@ -91,8 +110,6 @@ def _sanitize_scene(scene: str) -> str:
     if not t:
         return ""
     t = re.sub(r"\b(with|around|on|in|at)\s+a\s+(?=,|\.|$)", " ", t)
-    t = re.sub(r"\ba\s+(discussing|reviewing|showing|using)\b", r"people \1", t)
-    t = re.sub(r"\bwith\s+a\s+filled\s+with\b", "with", t)
     t = re.sub(r"\s+,", ",", t)
     t = re.sub(r",\s*,+", ", ", t)
     for k, v in _SOFT_REPLACEMENTS.items():
@@ -423,8 +440,6 @@ def _build_prompt(
 
 _SCENE_BAD_PATTERNS = [
     re.compile(r"\b(?:with|around|on|in|at|to|near|by)\s+a\s*(?:,|\.|$)", re.IGNORECASE),
-    re.compile(r"\b(?:a|the)\s+(?:discussing|reviewing|showing|using|holding|examining)\b", re.IGNORECASE),
-    re.compile(r"\bwith\s+a\s+filled\s+with\b", re.IGNORECASE),
     re.compile(r",\s*,", re.IGNORECASE),
 ]
 

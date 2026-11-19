@@ -26,9 +26,7 @@ from core.config import (
     IMAGE_GEN_CONCURRENCY,
     IMAGE_MODEL_TYPE,
     IMAGE_SENSITIVE_ALLOW_FLUX,
-    IMAGE_NEGATIVE_PROMPT,
     IMAGE_STEPS,
-    IMAGE_STYLE_LOCKED,
     IMAGE_WIDTH,
 )
 from .semantics import (
@@ -38,6 +36,8 @@ from .semantics import (
     _slide_type,
 )
 from .prompts import (
+    IMAGE_NEGATIVE_PROMPT,
+    IMAGE_STYLE_LOCKED,
     _DEFAULT_NEGATIVE,
     _ILLUSTRATION_NEGATIVE,
     _merge_negative_prompt,
@@ -319,6 +319,7 @@ class _SlideImageJob:
 
     def __init__(self, *, idx, client, extractor, structured, slides, table_specs, chart_specs, deck_title,
                  task_id, base, headers, negative, url, should_stop, plan_tier, force_requested, requested_instruction):
+        """Nhận ngữ cảnh của cả bài (client HTTP, extractor, slide, bảng, biểu đồ, dấu huỷ) cho slide `idx`; kết quả và lỗi của lượt làm ảnh ghi vào `self.record`."""
         self.idx = idx
         self.client = client
         self.extractor = extractor
@@ -371,10 +372,12 @@ class _SlideImageJob:
         return self.image_path, self.record
 
     async def _check_stop(self) -> None:
+        """Ném `_Stopped` nếu người dùng đã huỷ task."""
         if self.should_stop is not None and await self.should_stop():
             raise _Stopped()
 
     def _keep_last_error(self) -> None:
+        """Ghi lỗi gần nhất vào nhật ký của lượt làm ảnh, nếu nhật ký chưa có lỗi nào."""
         if self.last_error and not self.record.get("error"):
             self.record["error"] = self.last_error
 
@@ -439,6 +442,7 @@ class _SlideImageJob:
     def _stock_judge(self, min_relevance: float, remember: bool = True):
         """Hàm cho quy trình ảnh kho gọi với từng ảnh tìm được: AI chấm ảnh, trả đạt hay không."""
         async def judge(image_bytes: bytes, meta: Dict[str, Any]) -> bool:
+            """Nhờ AI chấm một ảnh kho: ghi kết quả vào `meta`, nhớ ảnh bị loại để cứu về sau, trả True nếu ảnh đạt."""
             verdict = await _vlm_judge_image(
                 self.client, image_bytes=image_bytes, prompt=self.prompt, slide=self.slide,
                 semantic=self.semantic, min_relevance=min_relevance, is_stock_photo=True,

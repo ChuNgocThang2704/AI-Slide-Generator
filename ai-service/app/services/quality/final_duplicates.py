@@ -62,6 +62,7 @@ def _suspect_pairs(
 
 
 def _brief(slide: Dict[str, Any]) -> Dict[str, Any]:
+    """Rút gọn một slide (tiêu đề, tối đa 8 ý, bảng) để đưa cho AI so sánh."""
     return {
         "title": str(slide.get("title") or ""),
         "bullets": [str(value) for value in (slide.get("bullets") or []) if str(value).strip()][:8],
@@ -70,6 +71,7 @@ def _brief(slide: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _repeats(content_extractor, earlier: Dict[str, Any], later: Dict[str, Any]) -> bool:
+    """Hỏi AI xem slide sau có nhắc lại đúng nội dung của slide trước không."""
     raw = await content_extractor._llm_completion_plain_text(
         [
             {"role": "system", "content": _SAME_CONTENT_QUESTION},
@@ -84,6 +86,7 @@ async def _repeats(content_extractor, earlier: Dict[str, Any], later: Dict[str, 
 
 
 def _purpose(deck: Dict[str, Any], index: int) -> str:
+    """Mục đích của slide ở vị trí `index` trong dàn ý đã khoá (hoặc tiêu đề của nó); rỗng nếu không có."""
     outline = deck.get("locked_outline") or []
     if 0 <= index < len(outline) and isinstance(outline[index], dict):
         return str(outline[index].get("purpose") or outline[index].get("title") or "").strip()

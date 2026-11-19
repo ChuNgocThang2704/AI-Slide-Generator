@@ -105,33 +105,6 @@ def _table_from_pair_lines(slide: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     if keyword_hits < 1 and len(rows) < 3 and not has_vs_row:
         return None
-    comparison_rows: List[List[str]] = []
-    for key, value in rows:
-        text_value = str(value or "")
-        if ";" not in text_value:
-            comparison_rows = []
-            break
-        parts = [p.strip(" .;:-") for p in text_value.split(";") if p.strip(" .;:-")]
-        left = ""
-        right = ""
-        for part in parts:
-            folded_part = fold_text(part)
-            if "thu cong" in folded_part:
-                left = re.sub(r"^(?:thủ công|thu cong)\s*[-:]\s*", "", part, flags=re.IGNORECASE).strip()
-            elif "thong minh" in folded_part:
-                right = re.sub(r"^(?:thông minh|thong minh)\s*[-:]\s*", "", part, flags=re.IGNORECASE).strip()
-        if not left or not right:
-            comparison_rows = []
-            break
-        comparison_rows.append([key, left, right])
-    if len(comparison_rows) >= 2:
-        return normalize_table_spec(
-            {
-                "title": str(slide.get("title") or "So sánh phương án"),
-                "headers": ["Tiêu chí", "Quản lý thủ công", "Hệ thống thông minh"],
-                "rows": comparison_rows,
-            }
-        )
     return normalize_table_spec(
         {
             "title": str(slide.get("title") or ""),

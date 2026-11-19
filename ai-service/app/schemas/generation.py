@@ -12,7 +12,7 @@ class GenerateSlideSpecRequest(BaseModel):
     - `plan`: gói của người dùng (free, pro, ultra), quyết định giới hạn ký tự, số slide, số ảnh.
     - `outline_only=true`: chỉ lập dàn ý để người dùng duyệt. Gửi lại kèm `outline_task_id` và `outline` (dàn ý đã
       sửa, JSON) thì bài được viết theo đúng dàn ý đó.
-    - Các ô bật/tắt (`generate_images`, `fast`, `outline_only`) nhận "true"/"false" như form đang gửi.
+    - Các ô bật/tắt (`generate_images`, `outline_only`) nhận "true"/"false" như form đang gửi.
     """
 
     text: Optional[str] = None
@@ -20,7 +20,6 @@ class GenerateSlideSpecRequest(BaseModel):
     slide_count: Optional[int] = None
     image_limit: Optional[int] = None
     generate_images: str = "true"
-    fast: str = "false"
     mode: str = "auto"
     outline_only: str = "false"
     outline_task_id: Optional[str] = None
@@ -34,7 +33,6 @@ class GenerateSlideSpecRequest(BaseModel):
         slide_count: Optional[int] = Form(None),
         image_limit: Optional[int] = Form(None),
         generate_images: str = Form("true"),
-        fast: str = Form("false"),
         mode: str = Form("auto"),
         outline_only: str = Form("false"),
         outline_task_id: Optional[str] = Form(None),
@@ -43,7 +41,7 @@ class GenerateSlideSpecRequest(BaseModel):
         """Đọc các ô form của request (ô để trống được hiểu là không có giá trị)."""
         return cls(
             text=text, plan=plan, slide_count=slide_count, image_limit=image_limit,
-            generate_images=generate_images, fast=fast, mode=mode, outline_only=outline_only,
+            generate_images=generate_images, mode=mode, outline_only=outline_only,
             outline_task_id=outline_task_id, outline=outline,
         )
 
@@ -64,6 +62,26 @@ class AdoptSlideSpecRequest(BaseModel):
     ) -> "AdoptSlideSpecRequest":
         """Đọc các ô form của request."""
         return cls(spec=spec, title=title, slide_theme=slide_theme)
+
+
+class ReviseOutlineRequest(BaseModel):
+    """Yêu cầu AI sửa dàn ý đang duyệt: `outline` là dàn ý đang hiển thị (gồm cả chỗ người dùng đã sửa tay)."""
+
+    outline_task_id: str
+    instruction: str
+    outline: str = ""
+    plan: str = "pro"
+
+    @classmethod
+    def as_form(
+        cls,
+        outline_task_id: str = Form(...),
+        instruction: str = Form(...),
+        outline: str = Form(""),
+        plan: str = Form("pro"),
+    ) -> "ReviseOutlineRequest":
+        """Đọc các ô form của request."""
+        return cls(outline_task_id=outline_task_id, instruction=instruction, outline=outline, plan=plan)
 
 
 class AdoptResult(BaseModel):

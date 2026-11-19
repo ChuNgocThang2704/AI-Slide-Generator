@@ -25,23 +25,13 @@ from services.deck.outline_first import (
     _valid_outline,
     merge_reviewed_outline,
 )
+from core.errors import OutlineExpired, OutlineRevisionFailed, OutlineTooLong, RevisionLimitReached, InvalidOutline
 from services.deck.outline_review import outline_view
 from services.llm.json_utils import parse_json_response
 
 _SOURCE_EXCERPT = 12000
 MAX_REVISIONS = 10
 
-
-class OutlineTooLong(ValueError):
-    """Dàn ý AI trả về vẫn vượt số slide tối đa của gói sau lần sửa lại."""
-
-    def __init__(self, max_slides: int):
-        super().__init__(f"the revised outline has more than {max_slides} slides")
-        self.max_slides = max_slides
-
-
-class RevisionLimitReached(Exception):
-    """Dàn ý này đã được AI sửa đủ `MAX_REVISIONS` lần."""
 
 _SYSTEM = (
     "You are a senior presentation architect revising an existing outline at the user's request. Apply exactly the "
@@ -62,6 +52,7 @@ _SYSTEM = (
 
 
 def _length_of(plan: Any) -> int:
+    """Số mục (dict) trong dàn ý; 0 nếu dàn ý sai dạng."""
     outline = plan.get("outline") if isinstance(plan, dict) else None
     return len([item for item in outline if isinstance(item, dict)]) if isinstance(outline, list) else 0
 
@@ -84,6 +75,7 @@ def _structure_problems(plan: Any, max_slides: int, language: str) -> List[str]:
 
 
 def _acceptable(plan: Any, max_slides: int) -> bool:
+    """Dàn ý dùng được: có từ 2 đến `max_slides` mục và đúng khuôn dàn ý thuyết trình."""
     length = _length_of(plan)
     return 2 <= length <= max_slides and _valid_outline(plan, length, "presentation", require_lecture_roles=False)
 
@@ -164,10 +156,10 @@ async def revise_outline(
         if not candidates:
             if _length_of(repaired) > max_slides:
                 raise OutlineTooLong(max_slides)
-            raise ValueError("the revised outline did not satisfy the outline structure contract")
+            raise OutlineRevisionFailed()
         revised = min(candidates, key=lambda entry: entry[:2])[2]
     elif not _acceptable(revised, max_slides):
-        raise ValueError("the revised outline did not satisfy the outline structure contract")
+        raise OutlineRevisionFailed()
 
     revised = _with_fixed_ends(revised)
     if not str(revised.get("deck_title") or "").strip():
@@ -179,19 +171,20 @@ async def revise_outline_task(queue: Any, extractor, outline_task_id: str, revie
                               *, max_slides: int) -> Dict[str, Any]:
     """Sửa dàn ý đã lưu của task lập dàn ý và lưu lại dàn ý mới; trả về dàn ý rút gọn để giao diện hiển thị.
 
-    Báo `LookupError` khi dàn ý đã hết hạn lưu, `RevisionLimitReached` khi đã sửa đủ số lần, `ValueError` khi dữ liệu gửi lên hoặc kết quả của AI không hợp lệ.
+    Báo `OutlineExpired` khi dàn ý đã hết hạn lưu, `RevisionLimitReached` khi đã sửa đủ số lần, `InvalidOutline` khi dàn ý
+    gửi lên không hợp lệ, `OutlineTooLong` / `OutlineRevisionFailed` khi kết quả của AI không dùng được (core/errors.py).
     """
     context = await queue.load_outline_context(outline_task_id)
     if not isinstance(context, dict) or not isinstance(context.get("plan"), dict):
-        raise LookupError("The outline has expired; plan it again.")
+        raise OutlineExpired()
     reviewed: List[Dict[str, Any]] = []
     if reviewed_json:
         try:
             reviewed = json.loads(reviewed_json)
         except (TypeError, ValueError) as error:
-            raise ValueError("The current outline is not valid JSON.") from error
+            raise InvalidOutline(message="Dàn ý đang hiển thị không đọc được (JSON không hợp lệ).") from error
         if not isinstance(reviewed, list):
-            raise ValueError("The current outline must be a list of slides.")
+            raise InvalidOutline(message="Dàn ý đang hiển thị phải là danh sách các slide.")
     used = int(context.get("revisions") or 0)
     if used >= MAX_REVISIONS:
         raise RevisionLimitReached()

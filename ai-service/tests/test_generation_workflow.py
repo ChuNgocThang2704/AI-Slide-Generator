@@ -1,4 +1,4 @@
-"""Kiểm tra thứ tự các bước: dàn ý đã khoá thì bỏ bước bám nguồn, bài theo quy trình cũ thì bám nguồn trước khi chốt."""
+"""Kiểm tra bước chung trước khi dựng hình: chốt bài rồi khoá cấu trúc."""
 
 import asyncio
 
@@ -14,18 +14,13 @@ class _Extractor:
         return {**deck, "forced_to": target}
 
 
-def test_locked_outline_skips_grounding(monkeypatch):
+def test_a_locked_outline_is_finalized_and_locked(monkeypatch):
     calls = []
-
-    async def grounding(*args, **kwargs):
-        calls.append("ground")
-        return args[1]
 
     async def finalize(_extractor, deck, **kwargs):
         calls.append("finalize")
         return {**deck, "_structure_locked": True, "_structure_signature": ["s1"]}
 
-    monkeypatch.setattr(workflow, "improve_deck_source_grounding", grounding)
     monkeypatch.setattr(workflow, "finalize_deck_for_visuals", finalize)
     monkeypatch.setattr(workflow, "assert_deck_structure_locked", lambda deck: tuple(deck["_structure_signature"]))
 
@@ -37,28 +32,3 @@ def test_locked_outline_skips_grounding(monkeypatch):
     assert calls == ["finalize"]
     assert signature == ("s1",)
     assert deck["_structure_locked"] is True
-
-
-def test_legacy_deck_is_grounded_before_it_is_finalized(monkeypatch):
-    calls = []
-
-    async def grounding(_extractor, deck, *_args, **_kwargs):
-        calls.append("ground")
-        return deck
-
-    async def finalize(_extractor, deck, **kwargs):
-        calls.append("finalize")
-        return {**deck, "_structure_locked": True, "_structure_signature": ["s1"]}
-
-    monkeypatch.setattr(workflow, "improve_deck_source_grounding", grounding)
-    monkeypatch.setattr(workflow, "finalize_deck_for_visuals", finalize)
-    monkeypatch.setattr(workflow, "assert_deck_structure_locked", lambda deck: tuple(deck["_structure_signature"]))
-    extractor = _Extractor()
-
-    asyncio.run(workflow.ground_finalize_and_lock(
-        extractor, {"slides": [{}]}, raw_content="source", user_instruction="request",
-        task_id="task", plan="pro", target_slides=1,
-    ))
-
-    assert calls == ["ground", "finalize"]
-    assert extractor.force_calls == 0

@@ -1,7 +1,19 @@
 """Request và response của việc chọn phong cách mẫu slide (/api/theme-brief)."""
 from typing import List, Optional
 
+from fastapi import Form
 from pydantic import BaseModel
+
+
+class ThemeBriefRequest(BaseModel):
+    """Chủ đề của bài, để AI chọn phong cách mẫu slide."""
+
+    subject: str
+
+    @classmethod
+    def as_form(cls, subject: str = Form(...)) -> "ThemeBriefRequest":
+        """Đọc các ô form của request."""
+        return cls(subject=subject)
 
 
 class ThemeBrief(BaseModel):

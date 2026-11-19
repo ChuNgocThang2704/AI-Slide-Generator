@@ -282,17 +282,6 @@ def _stock_photo_queries(
             queries.append(part.strip())
 
     # Ưu tiên 4: Các phương án dự phòng theo domain chung (an toàn tối đa)
-    # The place the slide is about, not the language it is written in.
-    is_vietnam = _remove_vietnamese_diacritics(str(semantic.get("region") or "")).strip().lower() in {
-        "vietnam", "viet nam",
-    }
-
-    if is_vietnam:
-        if content_type == "historical" or risk == "person_protected":
-            queries.extend(["Vietnam history", "old Vietnam", "Vietnam traditional", "Vietnam peasant"])
-        else:
-            queries.extend(["Vietnam workspace", "Vietnam school", "Vietnam"])
-    
     # Các truy vấn dự phòng theo domain chung
     domain = str(semantic.get("domain") or "general").strip().lower()
     if domain == "business":

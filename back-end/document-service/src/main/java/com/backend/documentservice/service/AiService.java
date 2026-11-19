@@ -66,7 +66,7 @@ public class AiService {
         this.restTemplate.getMessageConverters().add(0, new StringHttpMessageConverter(StandardCharsets.UTF_8));
     }
 
-    public JsonNode generateSlides(String prompt, String documentUrl, String fileName, String userRole, boolean fastMode,
+    public JsonNode generateSlides(String prompt, String documentUrl, String fileName, String userRole,
                                    String presentationMode, String outlineTaskId, String outlineJson,
                                    Consumer<String> taskIdConsumer) throws JsonProcessingException {
         Map<String, String> extraFields = new LinkedHashMap<>();
@@ -77,7 +77,7 @@ public class AiService {
                 extraFields.put("outline", outlineJson);
             }
         }
-        JsonNode submitResponse = submitGeneration(prompt, documentUrl, fileName, userRole, fastMode, presentationMode, extraFields);
+        JsonNode submitResponse = submitGeneration(prompt, documentUrl, fileName, userRole, presentationMode, extraFields);
         if (submitResponse.hasNonNull("deck")) {
             return submitResponse;
         }
@@ -105,7 +105,7 @@ public class AiService {
      */
     public String planOutline(String prompt, String documentUrl, String fileName, String userRole,
                               String presentationMode) throws JsonProcessingException {
-        JsonNode submitResponse = submitGeneration(prompt, documentUrl, fileName, userRole, false, presentationMode,
+        JsonNode submitResponse = submitGeneration(prompt, documentUrl, fileName, userRole, presentationMode,
                 Map.of("outline_only", "true"));
         String taskId = submitResponse.path("task_id").asText("");
         if (taskId.isBlank()) {
@@ -131,7 +131,7 @@ public class AiService {
         try {
             String response = restTemplate.postForObject(
                     buildAiUrl("/api/revise-outline"), new HttpEntity<>(body, headers), String.class);
-            return objectMapper.readTree(response);
+            return AiReply.data(objectMapper.readTree(response));
         } catch (HttpStatusCodeException e) {
             int status = e.getStatusCode().value();
             log.warn("[document-service] Outline revision failed ({}): {}", status, e.getResponseBodyAsString());
@@ -154,10 +154,14 @@ public class AiService {
         }
     }
 
-    /** The plan's slide limit from the AI's 409 reply ({"detail": {"max_slides": n}}), or "số" if it is missing. */
+    /**
+     * The plan's slide limit from the AI's 409 reply ({"code": "OUTLINE_TOO_LONG", "detail": "...", "data":
+     * {"max_slides": n}}), or "số" if it is missing. The older reply put it in {"detail": {"max_slides": n}}.
+     */
     private String maxSlidesOf(String body) {
         try {
-            int max = objectMapper.readTree(body).path("detail").path("max_slides").asInt(0);
+            JsonNode reply = objectMapper.readTree(body);
+            int max = reply.path("data").path("max_slides").asInt(reply.path("detail").path("max_slides").asInt(0));
             return max > 0 ? String.valueOf(max) : "số";
         } catch (Exception ignored) {
             return "số";
@@ -166,7 +170,7 @@ public class AiService {
 
     /** Sends one generation request (prompt, source file, plan, mode, extra fields) and returns the AI's reply. */
     private JsonNode submitGeneration(String prompt, String documentUrl, String fileName, String userRole,
-                                      boolean fastMode, String presentationMode, Map<String, String> extraFields)
+                                      String presentationMode, Map<String, String> extraFields)
             throws JsonProcessingException {
         String submitUrl = buildAiUrl("/api/generate-slide-spec");
         log.info("[document-service] Calling AI submit endpoint: {}", submitUrl);
@@ -185,7 +189,6 @@ public class AiService {
             body.add("text", prompt != null ? prompt : "");
             body.add("plan", resolveAiPlan(userRole));
             body.add("image_limit", null);
-            if (fastMode) body.add("fast", "true");
             if ("lecture".equals(presentationMode) || "presentation".equals(presentationMode)) {
                 body.add("mode", presentationMode);
             }
@@ -216,17 +219,13 @@ public class AiService {
 
             HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
             String responseStr = restTemplate.postForObject(submitUrl, requestEntity, String.class);
-            return objectMapper.readTree(responseStr);
+            return AiReply.data(objectMapper.readTree(responseStr));
         } catch (HttpStatusCodeException e) {
             String responseBody = e.getResponseBodyAsString();
             String errorMessage = null;
             try {
                 JsonNode errorNode = objectMapper.readTree(responseBody);
-                if (errorNode.hasNonNull("detail")) {
-                    errorMessage = errorNode.path("detail").asText();
-                } else if (errorNode.hasNonNull("message")) {
-                    errorMessage = errorNode.path("message").asText();
-                }
+                errorMessage = AiReply.errorMessage(errorNode);
             } catch (Exception jsonEx) {
                 // Ignore
             }
@@ -255,7 +254,7 @@ public class AiService {
             body.add("subject", subject);
             String response = restTemplate.postForObject(
                     buildAiUrl("/api/theme-brief"), new HttpEntity<>(body, headers), String.class);
-            return objectMapper.readTree(response);
+            return AiReply.data(objectMapper.readTree(response));
         } catch (Exception exception) {
             log.warn("[document-service] Theme brief failed: {}", exception.getMessage());
             return objectMapper.createObjectNode().put("ok", false);
@@ -308,7 +307,7 @@ public class AiService {
 
             HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
             String responseStr = restTemplate.postForObject(submitUrl, requestEntity, String.class);
-            JsonNode submitResponse = objectMapper.readTree(responseStr);
+            JsonNode submitResponse = AiReply.data(objectMapper.readTree(responseStr));
 
             String taskId = submitResponse.path("task_id").asText("");
             if (taskId.isBlank()) {
@@ -330,11 +329,7 @@ public class AiService {
             String errorMessage = null;
             try {
                 JsonNode errorNode = objectMapper.readTree(responseBody);
-                if (errorNode.hasNonNull("detail")) {
-                    errorMessage = errorNode.path("detail").asText();
-                } else if (errorNode.hasNonNull("message")) {
-                    errorMessage = errorNode.path("message").asText();
-                }
+                errorMessage = AiReply.errorMessage(errorNode);
             } catch (Exception jsonEx) {
                 // Ignore
             }
@@ -363,7 +358,7 @@ public class AiService {
 
         try {
             String responseStr = restTemplate.postForObject(adoptUrl, new HttpEntity<>(body, headers), String.class);
-            JsonNode response = objectMapper.readTree(responseStr);
+            JsonNode response = AiReply.data(objectMapper.readTree(responseStr));
             String taskId = response.path("task_id").asText("");
             if (taskId.isBlank()) {
                 throw new AppException(ErrorCode.AI_API_ERROR, "AI khong tra ve task_id khi nhan deck hien tai.");
@@ -384,7 +379,7 @@ public class AiService {
         while (System.currentTimeMillis() < deadline) {
             try {
                 String statusResponseStr = restTemplate.getForObject(statusUrl, String.class);
-                JsonNode statusResponse = objectMapper.readTree(statusResponseStr);
+                JsonNode statusResponse = AiReply.data(objectMapper.readTree(statusResponseStr));
                 String status = statusResponse.path("status").asText("");
                 int progress = statusResponse.path("progress").asInt(-1);
                 log.info("[document-service] AI task {} status={}, progress={}", taskId, status, progress);
@@ -415,11 +410,7 @@ public class AiService {
                 String errorMessage = null;
                 try {
                     JsonNode errorNode = objectMapper.readTree(responseBody);
-                    if (errorNode.hasNonNull("detail")) {
-                        errorMessage = errorNode.path("detail").asText();
-                    } else if (errorNode.hasNonNull("message")) {
-                        errorMessage = errorNode.path("message").asText();
-                    }
+                    errorMessage = AiReply.errorMessage(errorNode);
                 } catch (Exception jsonEx) {
                     // Ignore
                 }
@@ -523,7 +514,7 @@ public class AiService {
         log.info("[document-service] Checking AI task status: {}", statusUrl);
         try {
             String responseStr = restTemplate.getForObject(statusUrl, String.class);
-            return objectMapper.readTree(responseStr);
+            return AiReply.data(objectMapper.readTree(responseStr));
         } catch (Exception e) {
             log.error("[document-service] Error checking AI task status: {}", taskId, e);
             throw new RuntimeException("Lỗi kiểm tra trạng thái AI task: " + e.getMessage(), e);
@@ -538,7 +529,7 @@ public class AiService {
             headers.setContentType(MediaType.APPLICATION_JSON);
             HttpEntity<String> entity = new HttpEntity<>("{}", headers);
             String responseStr = restTemplate.postForObject(cancelUrl, entity, String.class);
-            return objectMapper.readTree(responseStr);
+            return AiReply.data(objectMapper.readTree(responseStr));
         } catch (Exception e) {
             log.error("[document-service] Error cancelling AI task: {}", taskId, e);
             throw new RuntimeException("Lỗi hủy AI task: " + e.getMessage(), e);
