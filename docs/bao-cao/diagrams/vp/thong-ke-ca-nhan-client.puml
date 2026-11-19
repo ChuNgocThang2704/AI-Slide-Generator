@@ -1,0 +1,57 @@
+@startuml thong-ke-ca-nhan-client
+!include _style.iuml
+actor "Người dùng" as U
+boundary "SettingsPage.jsx" as P
+boundary "MyStatistics.jsx" as M
+control "statisticService.js" as ST
+participant "Server" as SV
+activate U
+U -> P : click "Account"
+activate P
+P --> U : display
+deactivate P
+U -> P : click "Usage statistics" tab
+activate P
+P -> M : call
+activate M
+M -> M : useEffect() (last 30 days)
+activate M
+M -> ST : call
+activate ST
+ST -> ST : getMyDashboard()
+activate ST
+ST -> SV : call
+activate SV
+SV --> ST : return json
+deactivate SV
+deactivate ST
+ST --> M : return
+deactivate ST
+deactivate M
+M --> U : display
+deactivate M
+deactivate P
+opt Change the number of days
+  U -> M : choose 7, 30 or 90 days
+  activate M
+  M -> M : load()
+  activate M
+  M -> M : useEffect()
+  activate M
+  M -> ST : call
+  activate ST
+  ST -> ST : getMyDashboard()
+  activate ST
+  ST -> SV : call
+  activate SV
+  SV --> ST : return json
+  deactivate SV
+  deactivate ST
+  ST --> M : return
+  deactivate ST
+  deactivate M
+  deactivate M
+  M --> U : display
+  deactivate M
+end
+@enduml

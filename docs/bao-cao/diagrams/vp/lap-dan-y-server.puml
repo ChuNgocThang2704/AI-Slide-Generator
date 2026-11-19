@@ -1,0 +1,174 @@
+@startuml lap-dan-y-server
+!include _style.iuml
+participant "Client" as C
+control "Gateway" as G
+box "Document-service" #FFFFFF
+control "DocumentController" as DC
+control "ProjectService" as PS
+control "AiService" as AS
+control "ProjectRepository" as PR
+control "SourceDocumentRepository" as SDR
+entity "SourceDocument" as SDE
+end box
+participant "Subscription-service" as SUB
+participant "AI-service" as AI
+C -> G : plan outline
+activate C
+activate G
+G -> G : call document-service
+activate G
+G -> DC : call
+activate DC
+DC -> DC : planOutline()
+activate DC
+DC -> PS : call
+activate PS
+PS -> PS : planOutline()
+activate PS
+PS -> SUB : call
+activate SUB
+SUB -> SUB : checkQuota()
+activate SUB
+deactivate SUB
+SUB --> PS : return
+deactivate SUB
+PS -> PR : call
+activate PR
+PR -> PR : countByOwnerIdAndStatusAndCreatedAtAfter()
+activate PR
+deactivate PR
+PR --> PS : return
+deactivate PR
+opt request has sourceDocId
+  PS -> SDR : call
+  activate SDR
+  SDR -> SDR : findById()
+  activate SDR
+  SDR -> SDE : call
+  activate SDE
+  SDE -> SDE : SourceDocument()
+  activate SDE
+  deactivate SDE
+  SDE --> SDR : return
+  deactivate SDE
+  deactivate SDR
+  SDR --> PS : return
+  deactivate SDR
+end
+PS -> SUB : call
+activate SUB
+SUB -> SUB : getUserStatus()
+activate SUB
+deactivate SUB
+SUB --> PS : return
+deactivate SUB
+PS -> AS : call
+activate AS
+AS -> AS : planOutline()
+activate AS
+AS -> AI : call
+activate AI
+AI -> AI : create outline task, push to queue
+activate AI
+deactivate AI
+AI --> AS : return task_id
+deactivate AI
+deactivate AS
+AS --> PS : return
+deactivate AS
+deactivate PS
+PS --> DC : return
+deactivate PS
+deactivate DC
+DC --> G : return
+deactivate DC
+deactivate G
+G --> C : return
+deactivate G
+deactivate C
+loop until outline is ready
+  C -> G : get outline
+  activate C
+  activate G
+  G -> G : call document-service
+  activate G
+  G -> DC : call
+  activate DC
+  DC -> DC : getOutline()
+  activate DC
+  DC -> PS : call
+  activate PS
+  PS -> PS : getOutlineStatus()
+  activate PS
+  PS -> AS : call
+  activate AS
+  AS -> AS : checkAiTaskStatus()
+  activate AS
+  AS -> AI : call
+  activate AI
+  AI -> AI : get task status
+  activate AI
+  deactivate AI
+  AI --> AS : return json
+  deactivate AI
+  deactivate AS
+  AS --> PS : return
+  deactivate AS
+  deactivate PS
+  PS --> DC : return
+  deactivate PS
+  deactivate DC
+  DC --> G : return
+  deactivate DC
+  deactivate G
+  G --> C : return
+  deactivate G
+  deactivate C
+end
+opt AI revises outline
+  C -> G : revise outline
+  activate C
+  activate G
+  G -> G : call document-service
+  activate G
+  G -> DC : call
+  activate DC
+  DC -> DC : reviseOutline()
+  activate DC
+  DC -> PS : call
+  activate PS
+  PS -> PS : reviseOutline()
+  activate PS
+  PS -> SUB : call
+  activate SUB
+  SUB -> SUB : getUserStatus()
+  activate SUB
+  deactivate SUB
+  SUB --> PS : return
+  deactivate SUB
+  PS -> AS : call
+  activate AS
+  AS -> AS : reviseOutline()
+  activate AS
+  AS -> AI : call
+  activate AI
+  AI -> AI : revise outline (call LLM Qwen / Gemini)
+  activate AI
+  deactivate AI
+  AI --> AS : return json
+  deactivate AI
+  deactivate AS
+  AS --> PS : return
+  deactivate AS
+  deactivate PS
+  PS --> DC : return
+  deactivate PS
+  deactivate DC
+  DC --> G : return
+  deactivate DC
+  deactivate G
+  G --> C : return
+  deactivate G
+  deactivate C
+end
+@enduml

@@ -1,0 +1,68 @@
+@startuml lap-dan-y-client
+!include _style.iuml
+actor "Người dùng" as U
+boundary "GeneratePage.jsx" as P
+boundary "OutlineReview.jsx" as D
+control "documentService.js" as S
+participant "Server" as SV
+activate U
+U -> P : click "Create slides" on sidebar
+activate P
+P --> U : display
+deactivate P
+U -> P : enter topic and request, choose template, click "Plan the outline"
+activate P
+P -> P : handlePlanOutline()
+activate P
+P -> S : call
+activate S
+S -> S : planOutline()
+activate S
+S -> SV : call
+activate SV
+SV --> S : return taskId
+deactivate SV
+deactivate S
+S --> P : return
+deactivate S
+loop until outline is ready
+  P -> S : call
+  activate S
+  S -> S : getOutline()
+  activate S
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  deactivate S
+  S --> P : return
+  deactivate S
+end
+P -> D : call
+activate D
+D --> P : return
+deactivate D
+deactivate P
+P --> U : display
+deactivate P
+opt AI revises outline
+  U -> D : enter revision request, click "Send request"
+  activate D
+  D -> D : revise()
+  activate D
+  D -> S : call
+  activate S
+  S -> S : reviseOutline()
+  activate S
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  deactivate S
+  S --> D : return
+  deactivate S
+  deactivate D
+  D --> U : display
+  deactivate D
+end
+@enduml

@@ -1,0 +1,110 @@
+@startuml thong-ke-hoat-dong-server
+!include _style.iuml
+participant "Client" as C
+control "Gateway" as G
+box "Statistic-service" #FFFFFF
+control "StatisticController" as SC
+control "StatisticExportService" as EX
+control "StatisticService" as SS
+end box
+participant "Document-service" as DOC
+participant "User-service" as USR_S
+participant "Subscription-service" as SUB
+C -> G : get statistics
+activate C
+activate G
+G -> G : call statistic-service
+activate G
+G -> SC : call
+activate SC
+SC -> SC : getUsersDashboard()
+activate SC
+SC -> SS : call
+activate SS
+SS -> SS : getUsersDashboard()
+activate SS
+SS -> DOC : call
+activate DOC
+DOC -> DOC : getProjectDashboardStats()
+activate DOC
+deactivate DOC
+DOC --> SS : return
+deactivate DOC
+SS -> USR_S : call
+activate USR_S
+USR_S -> USR_S : getUserDashboardStats()
+activate USR_S
+deactivate USR_S
+USR_S --> SS : return
+deactivate USR_S
+SS -> SUB : call
+activate SUB
+SUB -> SUB : getSubscriptionDashboardStats()
+activate SUB
+deactivate SUB
+SUB --> SS : return
+deactivate SUB
+deactivate SS
+SS --> SC : return
+deactivate SS
+deactivate SC
+SC --> G : return
+deactivate SC
+deactivate G
+G --> C : return
+deactivate G
+deactivate C
+opt Export Excel
+  C -> G : export Excel
+  activate C
+  activate G
+  G -> G : call statistic-service
+  activate G
+  G -> SC : call
+  activate SC
+  SC -> SC : export()
+  activate SC
+  SC -> EX : call
+  activate EX
+  EX -> EX : export()
+  activate EX
+  EX -> SS : call
+  activate SS
+  SS -> SS : getUsersDashboard()
+  activate SS
+  SS -> DOC : call
+  activate DOC
+  DOC -> DOC : getProjectDashboardStats()
+  activate DOC
+  deactivate DOC
+  DOC --> SS : return
+  deactivate DOC
+  SS -> USR_S : call
+  activate USR_S
+  USR_S -> USR_S : getUserDashboardStats()
+  activate USR_S
+  deactivate USR_S
+  USR_S --> SS : return
+  deactivate USR_S
+  SS -> SUB : call
+  activate SUB
+  SUB -> SUB : getSubscriptionDashboardStats()
+  activate SUB
+  deactivate SUB
+  SUB --> SS : return
+  deactivate SUB
+  deactivate SS
+  SS --> EX : return
+  deactivate SS
+  deactivate EX
+  EX --> SC : return byte[]
+  deactivate EX
+  deactivate SC
+  SC --> G : return
+  deactivate SC
+  deactivate G
+  G --> C : return
+  deactivate G
+  deactivate C
+end
+@enduml
