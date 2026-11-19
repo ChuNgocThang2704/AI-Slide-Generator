@@ -19,7 +19,7 @@ const NAV_GROUPS = [
     label: 'Thống kê',
     items: [
       { to: '/admin/revenue', label: 'Doanh thu & Giao dịch', icon: TrendingUp },
-      { to: '/admin/activity', label: 'Hoạt động & AI Usage', icon: Activity },
+      { to: '/admin/activity', label: 'Hoạt động & sử dụng AI', icon: Activity },
     ],
   },
   {

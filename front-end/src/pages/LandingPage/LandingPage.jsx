@@ -44,8 +44,8 @@ function TemplateThumb({ theme }) {
 }
 
 const CAPABILITIES = [
-  { value: 'Prompt & tài liệu', label: 'Nguồn nội dung' },
-  { value: 'Text • Ảnh', label: 'Nội dung trực quan' },
+  { value: 'Lời nhắn & tài liệu', label: 'Nguồn nội dung' },
+  { value: 'Chữ • Ảnh', label: 'Nội dung trực quan' },
   { value: 'Bảng • Biểu đồ', label: 'Dữ liệu có cấu trúc' },
   { value: 'PPTX • PDF', label: 'Định dạng xuất' },
 ];
@@ -64,11 +64,11 @@ export default function LandingPage() {
           <div className="hero-content page-enter">
             <div className="hero-badge">
               <Sparkles size={13} />
-              <span>AI-Powered Presentation Generator</span>
+              <span>{tr('Tạo bài trình chiếu bằng AI')}</span>
             </div>
             <h1 className="hero-title">
-              {tr('Tạo Slide Thuyết Trình')}<br />
-              <span className="gradient-text">{tr('Chuyên Nghiệp Với AI')}</span>
+              {tr('Tạo slide thuyết trình')}<br />
+              <span className="gradient-text">{tr('chuyên nghiệp với AI')}</span>
             </h1>
             <p className="hero-desc">
               {tr('Nhập yêu cầu hoặc tải tài liệu, chọn template và để AI xây dựng nội dung slide. Bạn có thể chỉnh sửa, trình chiếu và xuất tệp ngay trên hệ thống.')}

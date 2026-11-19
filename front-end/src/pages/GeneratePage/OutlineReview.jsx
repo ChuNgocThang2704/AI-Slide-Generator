@@ -189,7 +189,7 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
                       maxLength={200}
                       aria-label={`${tr('Tiêu đề slide')} ${index + 1}`}
                     />
-                    {roleLabel && <span className="outline-role">{tr(roleLabel)}</span>}
+                    {roleLabel && <span className="outline-role" data-role={index === 0 ? 'cover' : slide.role}>{tr(roleLabel)}</span>}
                   </div>
                   <textarea
                     className="outline-purpose-input"
@@ -197,7 +197,7 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
                     onChange={(event) => update(index, 'purpose', event.target.value)}
                     placeholder={tr('Slide này trình bày gì')}
                     maxLength={600}
-                    rows={2}
+                    rows={1}
                     aria-label={`${tr('Nội dung chính của slide')} ${index + 1}`}
                   />
                 </div>

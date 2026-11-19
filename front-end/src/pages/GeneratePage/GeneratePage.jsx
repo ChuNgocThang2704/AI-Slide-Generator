@@ -445,7 +445,6 @@ export default function GeneratePage() {
         uploadedFileData?.fileName || null,
         uploadedFileData?.fileSize || null,
         uploadedFileData?.sourceDocId || null,
-        false,
         deckMode,
         reviewedOutline,
       );
@@ -747,7 +746,7 @@ export default function GeneratePage() {
           <div className="gen2-context-heading">
             <div className="gen2-context-title-wrap">
               <Palette size={17} />
-              <h2 id="gen-template-title">Template</h2>
+              <h2 id="gen-template-title">{tr('Mẫu slide')}</h2>
             </div>
             <Link to="/templates" className="gen2-context-link" title={tr('Thư viện template')} aria-label={tr('Thư viện template')}>
               <ArrowUpRight size={16} />
@@ -814,7 +813,7 @@ export default function GeneratePage() {
 
           <label className={`gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
             {templateUploading ? <Loader2 size={14} className="spin" /> : <UploadCloud size={14} />}
-            {templateUploading ? tr('Đang phân tích...') : tr('Upload template PPTX')}
+            {templateUploading ? tr('Đang phân tích...') : tr('Tải mẫu PPTX lên')}
             <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
           </label>
 
@@ -826,7 +825,7 @@ export default function GeneratePage() {
               </strong>
             </div>
             <div className="gen2-summary-row">
-              <span>{tr('Template')}</span>
+              <span>{tr('Mẫu slide')}</span>
               <strong title={selectedTemplate?.name || undefined}>
                 {selectedTemplate?.name || tr('Tự động theo chủ đề')}
               </strong>

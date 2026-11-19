@@ -100,9 +100,11 @@
   left: 14px;
   top: 50%;
   transform: translateY(-50%);
+  z-index: 1;
   color: rgba(255,255,255,0.35);
   pointer-events: none;
 }
+html[data-theme='light'] .search-icon { color: #8a90a2; }
 
 .search-input { padding-left: 40px !important; padding-right: 40px !important; }
 
@@ -135,33 +137,8 @@
 
 .dash-tabs { display: flex; gap: 8px; }
 
-.dash-select-control {
-  min-width: 164px;
-  height: 42px;
-  padding: 0 9px 0 12px;
-  border: 1px solid rgba(255,255,255,.11);
-  border-radius: 7px;
-  color: rgba(255,255,255,.58);
-  background: rgba(255,255,255,.035);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.dash-select-control select {
-  min-width: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  outline: 0;
-  color: rgba(255,255,255,.84);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-.dash-select-control select:disabled { cursor: not-allowed; opacity: .45; }
-.dash-select-control option { color: #1e293b; background: #fff; }
+/* The status and sort drop-downs are SelectMenu (components/common); only their width is set here. */
+.dash-select-control { min-width: 176px; }
 
 .dash-selection-bar {
   min-height: 46px;
@@ -543,12 +520,6 @@ html[data-theme='light'] .dash-search-clear,
 html[data-theme='light'] .dash-clear-selection { color: #6f7b91; }
 html[data-theme='light'] .dash-search-clear:hover,
 html[data-theme='light'] .dash-clear-selection:hover { color: #334155; background: #edf0f6; }
-html[data-theme='light'] .dash-select-control {
-  color: #6d7890;
-  background: #fff;
-  border-color: #cfd6e2;
-}
-html[data-theme='light'] .dash-select-control select { color: #3e4a61; }
 html[data-theme='light'] .dash-selection-bar {
   color: #667289;
   background: rgba(255,255,255,.72);
@@ -575,7 +546,11 @@ html[data-theme='light'] .pres-select-btn[aria-pressed='true'] { color: #fff; ba
 }
 @media (max-width: 640px)  {
   .pres-grid { grid-template-columns: 1fr; }
-  .dash-stats { grid-template-columns: 1fr; }
+  /* Two cards a row so the deck list is not pushed below the first screen. */
+  .dash-stats { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; margin-bottom: 24px; }
+  .dash-stat-card { padding: 12px; gap: 10px; flex-direction: column; align-items: flex-start; }
+  .dash-stat-card .dsc-icon { width: 32px; height: 32px; }
+  .dash-stat-card .dsc-value { font-size: 1.15rem; }
   .dash-toolbar-controls { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
   .dash-tabs { grid-column: 1 / -1; }
   .dash-select-control { min-width: 0; }

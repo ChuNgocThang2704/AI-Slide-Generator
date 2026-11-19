@@ -5,6 +5,7 @@ import { useAuthStore, useProjectStore, useUIStore } from '../../store';
 import { projectService } from '../../services/documentService';
 import { isCustomTemplateId, templateService } from '../../services/templateService';
 import ElementCanvas from '../../components/slides/ElementCanvas';
+import SelectMenu from '../../components/common/SelectMenu';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { useI18n } from '../../i18n/I18nContext';
@@ -546,8 +547,8 @@ export default function DashboardPage() {
               <FileText size={20} />
             </div>
             <div>
-              <div className="dsc-value">{loading ? '-' : projects.length}</div>
-              <div className="dsc-label">{tr('Bài trên trang này')}</div>
+              <div className="dsc-value">{loading ? '-' : projects.filter((project) => [0, 'CREATE', 'PROCESSING'].includes(typeof project.status === 'string' ? project.status.toUpperCase() : project.status)).length}</div>
+              <div className="dsc-label">{tr('Bài đang tạo')}</div>
             </div>
           </div>
           <div className="dash-stat-card">
@@ -603,20 +604,25 @@ export default function DashboardPage() {
                 </button>
               ))}
             </div>
-            <label className="dash-select-control">
-              <ListFilter size={15} />
-              <span className="sr-only">{tr('Lọc theo trạng thái')}</span>
-              <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(0); setSelectedIds(new Set()); }}>
-                {PROJECT_STATUS_FILTERS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
-            <label className="dash-select-control">
-              <ArrowUpDown size={15} />
-              <span className="sr-only">{tr('Sắp xếp bài trình chiếu')}</span>
-              <select value={sort} onChange={(event) => setSort(event.target.value)} disabled={activeTab === 'recent'}>
-                {PROJECT_SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
+            <SelectMenu
+              className="dash-select-control"
+              align="end"
+              icon={ListFilter}
+              ariaLabel={tr('Lọc theo trạng thái')}
+              value={statusFilter}
+              options={PROJECT_STATUS_FILTERS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+              onChange={(next) => { setStatusFilter(next); setPage(0); setSelectedIds(new Set()); }}
+            />
+            <SelectMenu
+              className="dash-select-control"
+              align="end"
+              icon={ArrowUpDown}
+              ariaLabel={tr('Sắp xếp bài trình chiếu')}
+              value={sort}
+              options={PROJECT_SORT_OPTIONS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+              onChange={setSort}
+              disabled={activeTab === 'recent'}
+            />
           </div>
         </div>
 

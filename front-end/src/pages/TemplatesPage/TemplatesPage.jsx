@@ -15,6 +15,7 @@ import { useUIStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
 import TemplatePreview from '../../components/slides/TemplatePreview';
 import './TemplatesPage.css';
+import SelectMenu from '../../components/common/SelectMenu';
 
 const TEMPLATE_ACCEPT = '.pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.template';
 
@@ -282,13 +283,12 @@ export default function TemplatesPage() {
               <Search size={16} aria-hidden="true" />
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm template theo tên')} aria-label={tr('Tìm template theo tên')} />
             </label>
-            <label className="templates-sort">
+            <div className="templates-sort">
               <ArrowUpDown size={15} aria-hidden="true" />
-              <span className="sr-only">{tr('Sắp xếp template')}</span>
-              <select value={sort} onChange={(event) => setSort(event.target.value)}>
-                {availableSortOptions.map((option) => <option value={option.value} key={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
+              <SelectMenu bare size="sm" align="end" ariaLabel={tr('Sắp xếp mẫu slide')} value={sort}
+                options={availableSortOptions.map((option) => ({ value: option.value, label: tr(option.label) }))}
+                onChange={setSort} />
+            </div>
           </div>
         </div>
 

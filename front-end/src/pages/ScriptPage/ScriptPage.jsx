@@ -14,6 +14,7 @@ import {
   rowsWithScript, safeFileName, SCRIPT_SET_SORT_OPTIONS, sheetNameFromFile, sortScriptSets, suggestedSetName, summarizeScriptSets, totalWords, translationStatus,
 } from '../../utils/lectureScript';
 import './ScriptPage.css';
+import SelectMenu from '../../components/common/SelectMenu';
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_FILES = 20;
@@ -737,13 +738,12 @@ export default function ScriptPage() {
                     <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm theo tên…')} aria-label={tr('Tìm bộ kịch bản')} />
                     {search && <button type="button" onClick={() => setSearch('')} title={tr('Xóa tìm kiếm')} aria-label={tr('Xóa tìm kiếm')}><X size={14} /></button>}
                   </label>
-                  <label className="sp-sort">
+                  <div className="sp-sort">
                     <ArrowUpDown size={14} aria-hidden="true" />
-                    <span className="sr-only">{tr('Sắp xếp bộ kịch bản')}</span>
-                    <select value={setSort} onChange={(event) => setSetSort(event.target.value)}>
-                      {SCRIPT_SET_SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-                    </select>
-                  </label>
+                    <SelectMenu bare size="sm" align="end" ariaLabel={tr('Sắp xếp bộ kịch bản')} value={setSort}
+                      options={SCRIPT_SET_SORT_OPTIONS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+                      onChange={setSetSort} />
+                  </div>
                 </div>
               )}
             </div>

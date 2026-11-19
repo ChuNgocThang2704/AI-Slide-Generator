@@ -29,7 +29,6 @@ export const projectService = {
     fileName = null,
     fileSize = null,
     sourceDocId = null,
-    fastMode = false,
     presentationMode = 'auto',
     // Writes the deck from the outline the user reviewed (see planOutline) instead of planning a new one.
     reviewedOutline = null
@@ -37,7 +36,6 @@ export const projectService = {
     const response = await apiClient.post('/document/projects', {
       prompt: prompt || title,
       templateId,
-      fastMode,
       presentationMode,
       sourceDocId,
       fileUrl: sourceDocId ? null : fileUrl,
