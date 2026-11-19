@@ -1,0 +1,46 @@
+@startuml doi-anh-dai-dien-client
+!include _style.iuml
+actor "Người dùng" as U
+boundary "SettingsPage.jsx" as P
+control "avatarImage.js" as IMG
+control "authService.js" as S
+control "useAuthStore" as ST
+participant "Server" as SV
+activate U
+U -> P : click "Account"
+activate P
+P --> U : display
+deactivate P
+U -> P : click "Upload picture", choose image
+activate P
+P -> P : handleAvatar()
+activate P
+P -> IMG : call
+activate IMG
+IMG -> IMG : toAvatarBlob()
+activate IMG
+deactivate IMG
+IMG --> P : return 256x256 JPEG
+deactivate IMG
+P -> S : call
+activate S
+S -> S : uploadAvatar()
+activate S
+S -> SV : call
+activate SV
+SV --> S : return json
+deactivate SV
+deactivate S
+S --> P : return
+deactivate S
+P -> ST : call
+activate ST
+ST -> ST : updateUser()
+activate ST
+deactivate ST
+ST --> P : return
+deactivate ST
+deactivate P
+P --> U : display
+deactivate P
+@enduml

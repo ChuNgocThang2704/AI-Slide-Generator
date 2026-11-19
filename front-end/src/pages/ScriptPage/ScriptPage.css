@@ -98,8 +98,6 @@ html[data-theme='light'] .sp-missing { background: #fffbeb; border-color: #fcd34
   background: var(--sp-input); border: 1px solid var(--sp-line); border-radius: 10px;
 }
 .sp-sort:focus-within { border-color: #8478ff; }
-.sp-sort select { min-width: 132px; padding-right: 4px; color: var(--sp-text); background: transparent; border: 0; outline: none; font-family: inherit; font-size: 0.82rem; font-weight: 500; cursor: pointer; }
-.sp-sort option { color: var(--app-text); background: var(--app-surface); }
 .sp-sets-empty { padding: 28px 8px; text-align: center; color: var(--sp-text-3); font-size: 0.9rem; }
 .sp-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .sp-set-card { position: relative; min-width: 0; }
@@ -278,8 +276,7 @@ html[data-theme='light'] .sp-missing { background: #fffbeb; border-color: #fcd34
   .sp-library-heading { width: 100%; justify-content: space-between; }
   .sp-library-controls { align-items: stretch; flex-direction: column; }
   .sp-search, .sp-sort { width: 100%; box-sizing: border-box; }
-  .sp-sort select { width: 100%; }
-}
+  }
 
 
 /* ── English subtitles ── */

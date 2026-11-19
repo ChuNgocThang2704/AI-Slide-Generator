@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 
 class InputProcessingMixin:
+    """Nhóm phương thức của ContentExtractor về đọc đầu vào của người dùng, ví dụ các khối [SLIDE n] do người dùng tự viết."""
     _EXPLICIT_SLIDE_RE = re.compile(
         r"^\s*\[?\s*(?:slide|trang|page)\s*0*(\d+)(?:\s*[:\-–—]\s*([^\]\n]+))?\s*\]?\s*$",
         re.IGNORECASE | re.MULTILINE,

@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
 import './FloatingTextToolbar.css';
+import SelectMenu from '../common/SelectMenu';
 
 // ── Icon Components ──────────────────────────────────────────────────────────
 const IconBold = () => (
@@ -75,6 +76,9 @@ const IconVerticalAlign = ({ position }) => {
 };
 
 // ── Font options ─────────────────────────────────────────────────────────────
+const LINE_HEIGHTS = [['1', '1.0'], ['1.15', '1.15'], ['1.2', '1.2'], ['1.35', '1.35'], ['1.5', '1.5'], ['1.55', '1.55'], ['1.75', '1.75'], ['2', '2.0']]
+  .map(([value, label]) => ({ value, label }));
+
 const FONT_OPTIONS = [
   { label: 'Font mặc định', value: '' },
   // Web fonts the app loads (index.html); every one has Vietnamese glyphs.
@@ -269,15 +273,15 @@ export default function FloatingTextToolbar({
       onMouseDown={handleMouseDown}
     >
       {/* ── Font Family ── */}
-      <select
-        className="ft-select"
+      <SelectMenu
+        className="ft-select on-dark"
+        size="xs"
+        keepFocus
+        ariaLabel={tr('Phông chữ')}
         value={fontFamily}
-        onChange={(e) => handleFontFamily(e.target.value)}
-      >
-        {FONT_OPTIONS.map((f) => (
-          <option key={f.value} value={f.value}>{tr(f.label)}</option>
-        ))}
-      </select>
+        options={FONT_OPTIONS.map((f) => ({ value: f.value, label: tr(f.label), style: f.value ? { fontFamily: f.value } : undefined }))}
+        onChange={handleFontFamily}
+      />
 
       {/* ── Font Size ── */}
       <div className="ft-size-control">
@@ -376,24 +380,16 @@ export default function FloatingTextToolbar({
 
       {onBoxStyleChange && (
         <>
-          <select
-            className="ft-select ft-line-height"
-            value={lineHeight}
-            onChange={(event) => {
-              onBoxStyleChange({ lineHeight: Number(event.target.value) });
-            }}
+          <SelectMenu
+            className="ft-select ft-line-height on-dark"
+            size="xs"
+            keepFocus
             title={tr('Khoảng cách dòng')}
-            aria-label={tr('Khoảng cách dòng')}
-          >
-            <option value="1">1.0</option>
-            <option value="1.15">1.15</option>
-            <option value="1.2">1.2</option>
-            <option value="1.35">1.35</option>
-            <option value="1.5">1.5</option>
-            <option value="1.55">1.55</option>
-            <option value="1.75">1.75</option>
-            <option value="2">2.0</option>
-          </select>
+            ariaLabel={tr('Khoảng cách dòng')}
+            value={String(lineHeight)}
+            options={LINE_HEIGHTS}
+            onChange={(v) => onBoxStyleChange({ lineHeight: Number(v) })}
+          />
           {['top', 'middle', 'bottom'].map((value) => (
             <button
               key={value}

@@ -206,23 +206,9 @@
   cursor: default;
 }
 
-.sv-data-actions select {
-  height:20px;
-  max-width:118px;
-  padding:0 18px 0 5px;
-  border:0;
-  border-radius:4px;
-  outline:none;
-  background:rgba(255,255,255,.1);
-  color:#fff;
-  font:600 9px/1 Inter, sans-serif;
-  cursor:pointer;
-}
-
-.sv-data-actions select option {
-  background:#171724;
-  color:#fff;
-}
+.sv-chart-type { max-width: 118px; }
+/* Beats `.sv-data-actions button` (24px square grid), which would stack the label over the chevron. */
+.sv-data-actions .sv-chart-type .select-menu-trigger { width: auto; min-width: 74px; height: 22px; display: inline-flex; padding: 0 4px 0 7px; gap: 4px; border: 0; border-radius: 4px; font: 600 10px/1 Inter, sans-serif; }
 
 .sv-data-actions .sv-action-kind {
   min-width:18px;

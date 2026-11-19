@@ -9,10 +9,12 @@ Kết quả có `_outline_locked = True`: các bước sau (soát lỗi, dựng 
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any, Dict, List, Optional
 
+from core.config import ROLE_FIELDS_ENABLE
 from services.llm.json_utils import parse_json_response
 from services.quality.grounding_policy import policy_for_extractor, unsupported_numeric_anchors
 from services.quality.text_review import _detect_language_issues
@@ -42,6 +44,7 @@ class OutlineReady(Exception):
     """
 
     def __init__(self, plan: Dict[str, Any], context: Dict[str, Any]):
+        """`plan` là dàn ý đã lập, `context` là ngữ cảnh để viết bài tiếp sau khi người dùng duyệt xong."""
         super().__init__("outline ready for review")
         self.plan = plan
         self.context = context
@@ -229,6 +232,170 @@ def _authored_deck_problems(
     return problems
 
 
+_RESULT_ROLES = {"worked_example", "demonstration"}
+_ANSWER_ROLES = {"knowledge_check", "practice"}
+
+_ROLE_FIELDS_RULE = (
+    "Every worked_example or demonstration slide also returns \"result\": the concrete result it reaches (the "
+    "numbers, values or program output), never a promise to show it later. Every knowledge_check or practice slide "
+    "also returns \"answers\": one concrete answer per question or task on that slide, in order. "
+)
+
+_FILL_ROLE_FIELD = (
+    "Complete one slide of a lecture. For a worked example or demonstration, reply {\"result\": string}: the "
+    "concrete result the slide reaches from its own data (the numbers, values or the program output). For a knowledge "
+    "check or practice slide, reply {\"answers\": [string]}: one concrete answer per question or task, in order. "
+    "Write in the language of the slide. Return strict JSON only."
+)
+
+
+# A number that is data rather than a step or question number: two or more digits, or a decimal ("24", "0.5").
+_DATA_NUMBER = re.compile(r"\d{2,}|\d+[.,]\d+")
+
+
+def _missing_role_field(slide: Any) -> str:
+    """Trường bắt buộc mà slide còn thiếu theo vai trò: "result", "answers" hoặc "" nếu đủ.
+
+    Một trường có chữ nhưng không mang thông tin cũng tính là thiếu, vì model nhỏ hay điền cho có:
+    - kết quả chỉ lặp lại chữ đã có trên slide ("Tổng hợp kết quả tính toán"), hoặc slide làm trên dữ liệu số mà kết
+      quả không có con số nào;
+    - đáp án chỉ lặp lại câu hỏi.
+    """
+    role = _role(slide)
+    shown = _folded_text(" ".join([str(slide.get("title") or "")] + [str(b) for b in slide.get("bullets") or []]))
+    if role in _RESULT_ROLES:
+        result = _folded_text(slide.get("result"))
+        data = " ".join([shown, _folded_text(slide.get("notes"))])
+        if not result or result in shown or (_DATA_NUMBER.search(data) and not re.search(r"\d", result)):
+            return "result"
+    if role in _ANSWER_ROLES:
+        answers = [_folded_text(a) for a in slide.get("answers") or [] if str(a or "").strip()] \
+            if isinstance(slide.get("answers"), list) else []
+        if not [answer for answer in answers if answer not in shown]:
+            return "answers"
+    return ""
+
+
+def _role_field_problems(deck: Any) -> List[str]:
+    """Các slide thiếu trường bắt buộc theo vai trò, bằng lời để gửi vào vòng sửa của bước viết bài."""
+    slides = deck.get("slides") if isinstance(deck, dict) else None
+    problems = []
+    for number, slide in enumerate(slides or [], start=1):
+        missing = _missing_role_field(slide)
+        if missing == "result":
+            problems.append(f"slide {number} is a worked example: give the concrete result it reaches in \"result\"")
+        elif missing == "answers":
+            problems.append(f"slide {number} is a check or practice slide: give one answer per question in \"answers\"")
+    return problems
+
+
+async def _fill_role_fields(content_extractor: Any, deck: Any, language: str) -> Any:
+    """Hỏi riêng từng slide còn thiếu trường bắt buộc (một lời gọi mỗi slide, chạy song song); slide vẫn thiếu thì để
+    nguyên và ghi log, không làm hỏng cả bài."""
+    slides = deck.get("slides") if isinstance(deck, dict) else None
+    targets = [(index, slide) for index, slide in enumerate(slides or []) if _missing_role_field(slide)]
+    if not targets:
+        return deck
+
+    async def fill(slide: Dict[str, Any]) -> Dict[str, Any]:
+        """Một lời gọi xin trường còn thiếu cho một slide."""
+        payload = {key: slide.get(key) for key in ("title", "bullets", "notes", "pedagogical_role")}
+        raw = await content_extractor._llm_completion_plain_text(
+            [{"role": "system", "content": _FILL_ROLE_FIELD},
+             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+            max_tokens=900,
+            temperature=0.0,
+            json_mode=True,
+        )
+        parsed = parse_json_response(raw)
+        return parsed if isinstance(parsed, dict) else {}
+
+    replies = await asyncio.gather(*(fill(slide) for _, slide in targets), return_exceptions=True)
+    still = []
+    for (index, slide), reply in zip(targets, replies):
+        if isinstance(reply, dict):
+            if _missing_role_field(slide) == "result" and str(reply.get("result") or "").strip():
+                slide["result"] = str(reply["result"]).strip()
+            elif _missing_role_field(slide) == "answers" and isinstance(reply.get("answers"), list):
+                slide["answers"] = [str(a).strip() for a in reply["answers"] if str(a or "").strip()]
+        if _missing_role_field(slide):
+            still.append(index + 1)
+    print(f"[outline_first] role fields filled for slides {[i + 1 for i, _ in targets if i + 1 not in still]}"
+          + (f"; still missing on slides {still}" if still else ""))
+    return deck
+
+
+def _folded_text(value: Any) -> str:
+    """Chữ thường, gộp khoảng trắng, để so một kết quả hay đáp án đã có trong chữ của slide chưa."""
+    return re.sub(r"\s+", " ", str(value or "")).strip().casefold()
+
+
+def _carries(text: str, value: str) -> bool:
+    """`text` đã mang `value` chưa: có đủ mọi con số của value (cách diễn đạt có thể khác), hoặc có nguyên văn value."""
+    numbers = re.findall(r"\d+(?:[.,]\d+)?", value)
+    if numbers:
+        return all(number in text for number in numbers)
+    return _folded_text(value) in _folded_text(text)
+
+
+def _place_role_fields(slide: Dict[str, Any], entry: Dict[str, Any]) -> bool:
+    """Đặt kết quả lên slide và đáp án vào ghi chú nếu chúng chưa có ở đó; trả True nếu có thêm gì."""
+    added = False
+    result = str(entry.get("result") or "").strip()
+    if result and _role(slide) in _RESULT_ROLES:
+        bullets = slide.get("bullets") if isinstance(slide.get("bullets"), list) else []
+        if not _carries(" ".join(map(str, bullets)), result):
+            slide["bullets"] = [*bullets, f"{entry['result_label']}: {result}"]
+            added = True
+    answers = [str(a).strip() for a in entry.get("answers") or [] if str(a or "").strip()]
+    if answers and _role(slide) in _ANSWER_ROLES:
+        notes = str(slide.get("notes") or "")
+        if sum(_carries(notes, answer) for answer in answers) * 2 < len(answers) or not any(_carries(notes, a) for a in answers):
+            key = " ".join(f"{number}) {answer}" for number, answer in enumerate(answers, start=1))
+            slide["notes"] = f"{notes.rstrip()}\n{entry['answers_label']}: {key}".strip()
+            added = True
+    return added
+
+
+def _show_role_fields(deck: Any, language: str) -> None:
+    """Đưa kết quả lên slide và đáp án vào ghi chú khi chúng chưa có ở đó, bỏ hai trường phụ khỏi slide, và ghi lại
+    chúng ở cấp bài (`_role_fields`) để `restore_role_fields` đặt lại nếu một lượt soát sau làm mất."""
+    slides = deck.get("slides") if isinstance(deck, dict) else None
+    titles = " ".join(str(slide.get("title") or "") for slide in slides or [] if isinstance(slide, dict))
+    vietnamese = language == "vi" or (language not in ("vi", "en") and bool(re.search(r"[À-ỹ]", titles)))
+    result_label, answers_label = ("Kết quả", "Đáp án") if vietnamese else ("Result", "Answers")
+    kept: Dict[str, Any] = {}
+    for index, slide in enumerate(slides or []):
+        if not isinstance(slide, dict):
+            continue
+        entry = {
+            "result": str(slide.pop("result", "") or "").strip(),
+            "answers": [str(a).strip() for a in slide.pop("answers", None) or [] if str(a or "").strip()],
+            "result_label": result_label,
+            "answers_label": answers_label,
+        }
+        if entry["result"] or entry["answers"]:
+            _place_role_fields(slide, entry)
+            kept[str(index)] = entry
+    if kept and isinstance(deck, dict):
+        deck["_role_fields"] = kept
+
+
+def restore_role_fields(deck: Any) -> Any:
+    """Sau mọi lượt soát và viết lại: kết quả và đáp án mà bước viết bài đã bảo đảm phải còn trên slide. Lượt nào
+    làm mất (ví dụ coi "Kết quả: ..." là lặp ý mà bỏ đi) thì đặt lại, vì đó là nội dung bắt buộc chứ không phải văn phong."""
+    entries = deck.get("_role_fields") if isinstance(deck, dict) else None
+    slides = deck.get("slides") if isinstance(deck, dict) else None
+    if not isinstance(entries, dict) or not isinstance(slides, list):
+        return deck
+    restored = [int(index) + 1 for index, entry in entries.items()
+                if index.isdigit() and int(index) < len(slides) and isinstance(slides[int(index)], dict)
+                and _place_role_fields(slides[int(index)], entry)]
+    if restored:
+        print(f"[outline_first] restored results or answers a later pass removed on slides {restored}")
+    return deck
+
+
 def _valid_authored_deck(
     deck: Any,
     target_slides: int,
@@ -248,6 +415,7 @@ def _align_to_outline(deck: Any, plan: Dict[str, Any]) -> Any:
         return deck
 
     def folded(value: Any) -> str:
+        """Chuỗi chữ thường, bỏ dấu câu và khoảng trắng thừa, để so hai tiêu đề không phụ thuộc cách viết."""
         return re.sub(r"\W+", " ", str(value or "")).strip().casefold()
 
     kept = []
@@ -443,9 +611,11 @@ def _outline_problems(plan: Any, target_slides: int, presentation_mode: str, lan
         return problems
 
     def role(item: Dict[str, Any]) -> str:
+        """Vai trò sư phạm của một mục dàn ý, chữ thường."""
         return str(item.get("pedagogical_role") or "").strip().lower()
 
     def layout(item: Dict[str, Any]) -> str:
+        """Gợi ý bố cục (`layout_hint`) của một mục dàn ý, chữ thường."""
         return str(item.get("layout_hint") or "").strip().lower()
 
     for number, item in enumerate(outline, start=1):
@@ -523,7 +693,13 @@ def _normalize_structure(plan: Dict[str, Any], presentation_mode: str) -> Dict[s
             plan = _reordered(plan, [0, first, *[i for i in range(1, len(outline)) if i != first]])
             print(f"[outline_first] moved learning objectives from item {first + 1} to item 2")
         elif not objectives and presentation_mode == "lecture" and len(outline) >= 6:
-            plan = _with_objectives_item(plan)
+            plan = _with_lesson_item(plan, "objectives")
+    if presentation_mode == "lecture" and len(plan.get("outline") or []) >= 6:
+        # The lecture contract (objectives, an example, a check) is kept in code, not only asked of the planner.
+        for kind, roles in (("example", _EXAMPLE_ROLES), ("check", _CHECK_ROLES)):
+            body_roles = {_role(item) for item in (plan.get("outline") or [])[1:-1]}
+            if not body_roles.intersection(roles):
+                plan = _with_lesson_item(plan, kind)
     if presentation_mode == "lecture":
         plan = _checks_after_teaching(plan)
     return _closing_summaries_last(plan)
@@ -556,6 +732,7 @@ def _checks_after_teaching(plan: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _role(item: Any) -> str:
+    """Vai trò sư phạm (`pedagogical_role`) của một mục dàn ý, chữ thường; rỗng nếu mục không phải dict."""
     return str(item.get("pedagogical_role") or "").strip().lower() if isinstance(item, dict) else ""
 
 
@@ -592,12 +769,72 @@ def _droppable_items(plan: Dict[str, Any], filler: Optional[List[int]] = None) -
 
 
 def _without_items(plan: Dict[str, Any], dropped: List[int]) -> Dict[str, Any]:
+    """Dàn ý sau khi bỏ các mục ở vị trí `dropped`, giữ nguyên thứ tự các mục còn lại."""
     outline = plan.get("outline") or []
     return _reordered(plan, [i for i in range(len(outline)) if i not in set(dropped)])
 
 
+# Items that are never dropped or merged to meet the slide count: what the lesson promises (objectives, examples,
+# practice, checks) and its recap.
+_PROTECTED_ROLES = _OBJECTIVE_ROLES | _EXAMPLE_ROLES | _CHECK_ROLES | {"summary"}
+
+
+def _mergeable_pairs(outline: List[Any]) -> List[int]:
+    """Vị trí đầu của các cặp mục giữa bài liền nhau có thể gộp (không mục nào thuộc vai trò được giữ), từ cuối bài lên.
+    Nhãn khác "concept" hay nhãn thiếu không chặn việc gộp: model nhỏ gắn nhãn vai trò lộn xộn."""
+    return [i for i in range(len(outline) - 3, 0, -1)
+            if _role(outline[i]) not in _PROTECTED_ROLES and _role(outline[i + 1]) not in _PROTECTED_ROLES]
+
+
+def _fixed_ends(plan: Any) -> Any:
+    """Bìa và slide kết theo hợp đồng, bất kể model gắn nhãn gì: mục đầu là bìa, mục cuối là slide kết tổng kết.
+    Làm trước khi kiểm dàn ý có hợp lệ không, để một cái nhãn sai không làm hỏng cả bài."""
+    outline = plan.get("outline") if isinstance(plan, dict) else None
+    if not isinstance(outline, list) or len(outline) < 2 or not all(isinstance(item, dict) for item in outline):
+        return plan
+    outline[0]["layout_hint"] = "intro"
+    outline[-1]["layout_hint"] = "thankyou"
+    outline[-1]["pedagogical_role"] = "summary"
+    return plan
+
+
+def _merge_items(plan: Dict[str, Any], keep: int, drop: int) -> Dict[str, Any]:
+    """Gộp mục `drop` vào mục `keep` (keep < drop): một slide nói cả hai ý, các yêu cầu giao cho mục bị gộp chuyển sang
+    mục giữ lại, rồi bỏ mục bị gộp."""
+    outline = plan.get("outline") or []
+    a, b = outline[keep], outline[drop]
+    merged = dict(a, purpose=" ".join(
+        part for part in (str(a.get("purpose") or "").strip(), f"{b.get('title') or ''}: {b.get('purpose') or ''}".strip(": "))
+        if part
+    ))
+    requirements = []
+    for requirement in plan.get("requirement_spec") or []:
+        if not isinstance(requirement, dict):
+            continue
+        values = [v for v in (requirement.get("assigned_slide_indices") or []) if isinstance(v, int)]
+        zero_based = 0 in values
+        later = drop if zero_based else drop + 1
+        earlier = keep if zero_based else keep + 1
+        if later in values:
+            requirement = dict(requirement, assigned_slide_indices=sorted({earlier if v == later else v for v in values}))
+        requirements.append(requirement)
+    joined = {**plan, "outline": [merged if i == keep else item for i, item in enumerate(outline)],
+              "requirement_spec": requirements}
+    return _without_items(joined, [drop])
+
+
+def _merge_with_next(plan: Dict[str, Any], first: int) -> Dict[str, Any]:
+    """Gộp mục `first` với mục ngay sau nó."""
+    return _merge_items(plan, first, first + 1)
+
+
 def _fit_count(plan: Any, target_slides: int, filler: Optional[List[int]] = None) -> Any:
-    """Dàn ý thừa slide thì bỏ bớt mục không gánh yêu cầu nào thay vì vứt cả dàn ý; thiếu slide thì để nguyên."""
+    """Dàn ý thừa slide thì bỏ bớt mục không gánh yêu cầu nào thay vì vứt cả dàn ý; thiếu slide thì để nguyên.
+
+    Khi slide nào cũng gánh một yêu cầu (đề có nhiều ý) thì không bỏ được mục nào; khi đó gộp từng cặp slide khái niệm
+    liền nhau, giữ mọi yêu cầu của cả hai. Trước đây dàn ý thừa đúng một slide làm hỏng cả bài khi Gemini không dùng
+    được. Mục tiêu, ví dụ, bài tập, câu hỏi và bìa, slide kết không bao giờ bị bỏ hay gộp.
+    """
     if not isinstance(plan, dict) or not isinstance(plan.get("outline"), list):
         return plan
     plan = {**plan, "outline": [item for item in plan["outline"] if isinstance(item, dict)]}
@@ -605,10 +842,18 @@ def _fit_count(plan: Any, target_slides: int, filler: Optional[List[int]] = None
     if extra <= 0:
         return plan
     droppable = _droppable_items(plan, filler)
-    if len(droppable) < extra:
-        return plan
-    print(f"[outline_first] outline had {extra} extra item(s); dropped items {[i + 1 for i in droppable[:extra]]}")
-    return _without_items(plan, droppable[:extra])
+    dropped = droppable[:extra]
+    if dropped:
+        print(f"[outline_first] outline had {extra} extra item(s); dropped items {[i + 1 for i in dropped]}")
+        plan = _without_items(plan, dropped)
+    while len(plan["outline"]) > target_slides:
+        outline = plan["outline"]
+        pairs = _mergeable_pairs(outline)
+        if not pairs:
+            break
+        print(f"[outline_first] merged outline items {pairs[0] + 1} and {pairs[0] + 2} to meet the slide count")
+        plan = _merge_with_next(plan, pairs[0])
+    return plan
 
 
 _FILL_SYSTEM = (
@@ -689,42 +934,78 @@ async def _fill_count(content_extractor, plan: Any, target_slides: int, request:
     return {**plan, "outline": new_outline, "requirement_spec": requirements}
 
 
-def _with_objectives_item(plan: Dict[str, Any]) -> Dict[str, Any]:
-    """Bài giảng thiếu slide mục tiêu: chèn một mục mục tiêu ngay sau bìa và bỏ một mục giữa bài không gánh yêu cầu
-    nào, để giữ đúng số slide. Không có mục nào bỏ được thì giữ nguyên."""
+def _free_one_slot(plan: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Bớt một mục giữa bài mà không mất yêu cầu nào: bỏ một mục không gánh yêu cầu; không có thì gộp hai slide thường
+    liền nhau; không có cặp liền nhau thì gộp hai slide thường gần nhau nhất; bài có ít hơn hai slide thường thì gộp hai
+    slide liền nhau cùng vai trò (hai ví dụ thành một). Vai trò được giữ (mục tiêu, ví dụ, bài tập, câu hỏi, tổng kết)
+    không bao giờ mất khỏi bài. Trả None khi không còn cách nào."""
     droppable = _droppable_items(plan)
-    if not droppable:
-        return plan
+    if droppable:
+        return _without_items(plan, [droppable[0]])
     outline = plan.get("outline") or []
-    vietnamese = bool(re.search(r"[À-ỹ]", " ".join(str(item.get("title") or "") for item in outline)))
-    objectives = {
-        "title": "Mục tiêu bài học" if vietnamese else "Learning objectives",
-        "purpose": (
-            "Nêu những gì học sinh sẽ biết và làm được sau bài học" if vietnamese
-            else "State what students will know and be able to do after the lesson"
-        ),
-        "pedagogical_role": "learning_objectives",
+    pairs = _mergeable_pairs(outline)
+    if pairs:
+        return _merge_with_next(plan, pairs[0])
+    # No two adjacent ordinary items: merge the two closest ordinary items, the later one into the earlier, so a
+    # lecture whose ordinary slides are separated by an example still makes room.
+    ordinary = [i for i in range(1, len(outline) - 1) if _role(outline[i]) not in _PROTECTED_ROLES]
+    if len(ordinary) >= 2:
+        gaps = sorted(zip(ordinary, ordinary[1:]), key=lambda pair: (pair[1] - pair[0], -pair[1]))
+        keep, drop = gaps[0]
+        return _merge_items(plan, keep, drop)
+    # Fewer than two ordinary slides: what is protected is the role, not each slide. Two adjacent slides with the same
+    # role (two worked examples) become one, which keeps the role and frees a slot for the missing one.
+    for i in range(len(outline) - 3, 0, -1):
+        if _role(outline[i]) and _role(outline[i]) == _role(outline[i + 1]):
+            return _merge_with_next(plan, i)
+    return None
+
+
+# What every lecture of six or more slides must have, with the item code adds when the planner left it out: where it
+# goes (1 = right after the cover, -1 = right before the closing slide), its role, and its title and purpose in
+# Vietnamese and English.
+_LESSON_ITEMS = {
+    "objectives": (1, "learning_objectives", ("Mục tiêu bài học", "Learning objectives"), (
+        "Nêu những gì học sinh sẽ biết và làm được sau bài học",
+        "State what students will know and be able to do after the lesson")),
+    "example": (-1, "worked_example", ("Ví dụ minh hoạ", "Worked example"), (
+        "Một ví dụ cụ thể áp dụng nội dung vừa học vào dữ liệu của đề, đi từng bước tới kết quả",
+        "A concrete example that applies what was taught to the request's data, step by step to the result")),
+    "check": (-1, "knowledge_check", ("Câu hỏi kiểm tra", "Knowledge check"), (
+        "Câu hỏi kiểm tra những nội dung chính vừa học; đáp án ghi trong phần ghi chú",
+        "Questions on the main points just taught; the answers go in the speaker notes")),
+}
+
+
+def _with_lesson_item(plan: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    """Bài giảng còn thiếu một loại slide bắt buộc (mục tiêu, ví dụ, câu hỏi kiểm tra) sau khi AI đã sửa: lấy một chỗ
+    bằng `_free_one_slot` rồi chèn mục đó vào đúng vị trí, số slide của mọi yêu cầu được dời theo. Ba loại dùng chung
+    một cách làm; không lấy được chỗ (bài có ít hơn hai slide thường) thì giữ nguyên."""
+    freed = _free_one_slot(plan)
+    if freed is None:
+        return plan
+    position, role, titles, purposes = _LESSON_ITEMS[kind]
+    items = list(freed.get("outline") or [])
+    vietnamese = bool(re.search(r"[À-ỹ]", " ".join(str(item.get("title") or "") for item in items)))
+    at = position if position >= 0 else len(items) - 1
+    item = {
+        "title": titles[0] if vietnamese else titles[1],
+        "purpose": purposes[0] if vietnamese else purposes[1],
+        "pedagogical_role": role,
         "layout_hint": "text_only",
         "required_components": [],
     }
-    reduced = _without_items(plan, [droppable[0]])
-    items = list(reduced["outline"])
-    items.insert(1, objectives)
-    shifted = _reordered({**reduced, "outline": items}, list(range(len(items))))
-    # _reordered keeps assignments by old position; every item from position 1 on moved down by one.
     requirements = []
-    for requirement in reduced.get("requirement_spec") or []:
-        values = requirement.get("assigned_slide_indices") or []
-        try:
-            numbers = [int(value) for value in values]
-        except (TypeError, ValueError):
-            requirements.append(requirement)
-            continue
-        zero_based = 0 in numbers
-        moved = [value + 1 if (value if zero_based else value - 1) >= 1 else value for value in numbers]
-        requirements.append(dict(requirement, assigned_slide_indices=moved) if values else requirement)
-    print(f"[outline_first] added a learning objectives item and dropped item {droppable[0] + 1}")
-    return {**shifted, "requirement_spec": requirements}
+    for requirement in freed.get("requirement_spec") or []:
+        values = [v for v in (requirement.get("assigned_slide_indices") or []) if isinstance(v, int)]
+        zero_based = 0 in values
+        first_moved = at if zero_based else at + 1
+        requirements.append(
+            dict(requirement, assigned_slide_indices=[v + 1 if v >= first_moved else v for v in values]) if values else requirement
+        )
+    items.insert(at, item)
+    print(f"[outline_first] lecture had no {role} item; added one at item {at + 1}")
+    return _reordered({**freed, "outline": items, "requirement_spec": requirements}, list(range(len(items))))
 
 
 def _reordered(plan: Dict[str, Any], order: List[int]) -> Dict[str, Any]:
@@ -821,6 +1102,7 @@ async def _filler_items(content_extractor, plan: Any, request: str) -> List[int]
 
 
 def _filler_text(filler: List[int]) -> List[str]:
+    """Câu yêu cầu AI cho nội dung thật vào các vị trí là slide độn mà yêu cầu không đòi; rỗng khi không có slide độn."""
     if not filler:
         return []
     return [
@@ -848,7 +1130,7 @@ async def _plan_outline(
     )
     first = parse_json_response(raw_plan)
     filler = await _filler_items(content_extractor, first, request)
-    plan = _fit_count(first, target_slides, filler)
+    plan = _fixed_ends(_fit_count(first, target_slides, filler))
     problems = _outline_problems(plan, target_slides, presentation_mode, language)
     shown = str(raw_plan or "")
     if plan is first or (isinstance(plan, dict) and len(plan["outline"]) == len(first.get("outline") or [])):
@@ -879,7 +1161,7 @@ async def _plan_outline(
             temperature=0.0,
             json_mode=True,
         )
-        repaired = _fit_count(parse_json_response(repaired_raw), target_slides)
+        repaired = _fixed_ends(_fit_count(parse_json_response(repaired_raw), target_slides))
         remaining = _outline_problems(repaired, target_slides, presentation_mode, language)
         # Keep whichever version is structurally usable and has fewer listed problems.
         candidates = [
@@ -965,7 +1247,11 @@ async def _author_deck(
             "renderer supplies list markers. If a title promises plural types, categories, methods, stages, causes, "
             "or examples, substantively present at least two distinct members; otherwise use a singular title. "
             "For a table slide, provide a structured table object with title, headers, and rows; do not duplicate "
-            "the table as Markdown bullets. Before returning, verify every requirement_spec item against the body "
+            "the table as Markdown bullets. Charts are drawn later by the system from the numbers the request or "
+            "source gives: on a slide meant for a chart, the bullets say what those numbers show (the trend, the "
+            "highest and lowest, the comparison), never describe the chart itself (its type, axes, legend), and "
+            "never make up figures, scores, levels or percentages for a chart to plot; without given numbers, "
+            "write that slide as ordinary content. Before returning, verify every requirement_spec item against the body "
             "of its assigned slides and correct omissions without changing the locked outline. "
             "Keep visual density presentation-ready: cover 1-3 bullets, ordinary slides 3-6 bullets, closing 2-5 "
             "bullets, example/check slides 3-6 visible prompts, and code slides at most 10 concise lines. Never dump a long document "
@@ -982,11 +1268,14 @@ async def _author_deck(
             "repeating bullets verbatim; when the slide's own content holds two easily confused ideas or a typical "
             "mistake, add one sentence warning about it. The speaker refers to themself and to the audience the same "
             "way on every slide. Only slide 1 may greet the audience, and never describe the "
-            "slide as an object ('this slide shows'). Return strict JSON: "
+            "slide as an object ('this slide shows'). "
+            f"{_ROLE_FIELDS_RULE if ROLE_FIELDS_ENABLE else ''}"
+            "Return strict JSON: "
             "{\"title\":string,\"presentation_mode\":\"lecture|presentation\",\"learning_objectives\":[string],"
             "\"slides\":[{\"title\":string,\"bullets\":[string],\"notes\":string,"
             "\"layout\":string,\"pedagogical_role\":string,\"source_pages\":[number],"
-            "\"table\":null|{\"title\":string,\"headers\":[string],\"rows\":[[string]]}}]}."
+            "\"table\":null|{\"title\":string,\"headers\":[string],\"rows\":[[string]]},"
+            "\"result\":string,\"answers\":[string]}]}."
         ),
     }, {"role": "user", "content": json.dumps(author_payload, ensure_ascii=False)}]
     # Lần 2: viết nội dung theo dàn ý đã khoá.
@@ -1002,11 +1291,15 @@ async def _author_deck(
     )
     off_language = _off_language_slides((deck or {}).get("slides") or [] if isinstance(deck, dict) else [], language)
     author_problems = _authored_deck_problems(deck, target_slides)
-    if author_problems or unsupported_numbers or off_language:
-        print(f"[outline_first] authored deck problems: {author_problems} off_language={off_language}")
+    field_problems = _role_field_problems(deck) if ROLE_FIELDS_ENABLE else []
+    if author_problems or unsupported_numbers or off_language or field_problems:
+        print(f"[outline_first] authored deck problems: {author_problems} off_language={off_language} "
+              f"missing_fields={field_problems}")
         grounding_repair = ""
         if author_problems:
             grounding_repair += " Problems to fix: " + "; ".join(author_problems) + "."
+        if field_problems:
+            grounding_repair += " Missing fields: " + "; ".join(field_problems) + "."
         if off_language:
             grounding_repair += (
                 f" Slides {off_language} are not written in {_LANGUAGE_NAMES[language]}; rewrite their titles, "
@@ -1081,6 +1374,9 @@ async def _author_deck(
                 "[outline_first] authored deck is structurally valid but dense; "
                 "semantic rubric will refine it without discarding the outline"
             )
+    if ROLE_FIELDS_ENABLE:
+        deck = await _fill_role_fields(content_extractor, deck, language)
+        _show_role_fields(deck, language)
     from services.quality.density import condense_long_bullets
     deck = await condense_long_bullets(content_extractor, deck)
     slides = deck.get("slides") or []

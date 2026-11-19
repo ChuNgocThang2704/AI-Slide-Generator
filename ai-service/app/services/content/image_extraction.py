@@ -69,6 +69,7 @@ def _scrub_flux_prompt(text: str) -> str:
     return " ".join(t.split())
 
 class ImageExtractionMixin:
+    """Nhóm phương thức của ContentExtractor về hình minh hoạ: làm sạch prompt ảnh và tách ý hình cần vẽ cho từng slide."""
     @staticmethod
     def _scrub_flux_positive(text: str) -> str:
         """Loại bỏ một số từ khóa dễ khiến model sinh ra sơ đồ/infographic/chữ viết trong positive prompt."""

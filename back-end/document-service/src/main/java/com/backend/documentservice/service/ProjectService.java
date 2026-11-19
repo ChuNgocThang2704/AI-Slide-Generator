@@ -281,7 +281,7 @@ public class ProjectService {
     }
 
     @Async
-    public void generateSlidesAsync(UUID projectId, String userRole, boolean fastMode, String presentationMode,
+    public void generateSlidesAsync(UUID projectId, String userRole, String presentationMode,
                                     String outlineTaskId, String outlineJson) {
         try {
             Project project = projectRepository.findById(projectId)
@@ -314,7 +314,7 @@ public class ProjectService {
                     project.getInitialPrompt(), 
                     finalDocumentUrl, 
                     finalFileName, 
-                    effectiveUserRole, fastMode, presentationMode, outlineTaskId, outlineJson,
+                    effectiveUserRole, presentationMode, outlineTaskId, outlineJson,
                     taskId -> {
                         Project proj = projectRepository.findById(projectId).orElse(project);
                         proj.setAiTaskId(taskId);

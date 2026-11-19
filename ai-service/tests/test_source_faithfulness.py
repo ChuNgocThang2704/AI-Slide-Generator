@@ -95,3 +95,24 @@ def test_prompt_mode_does_not_call_auditor():
     result = asyncio.run(enforce_source_faithfulness(extractor, deck(), "Topic"))
     assert result == deck()
     assert extractor.calls == 0
+
+
+def test_an_unreadable_audit_is_asked_again():
+    extractor = FakeExtractor([
+        {"oops": True},
+        {"unsupported": []},
+    ])
+    result = asyncio.run(enforce_source_faithfulness(extractor, deck(), "Quarter 1 revenue was 2.1 billion."))
+    assert result == deck()
+    assert extractor.calls == 2
+
+
+def test_an_audit_that_stays_unreadable_keeps_the_deck_instead_of_failing_it():
+    extractor = FakeExtractor([
+        {"unsupported": [{"index": 1, "reason": "marketing not in source"}]},
+        {"slides": [{"index": 1, "title": "Quarter 1", "bullets": ["Revenue: 2.1 billion"], "notes": ""}]},
+        {"oops": True},
+        {"still": "broken"},
+    ])
+    result = asyncio.run(enforce_source_faithfulness(extractor, deck(), "Quarter 1 revenue was 2.1 billion."))
+    assert result["slides"][1]["bullets"] == ["Revenue: 2.1 billion"]

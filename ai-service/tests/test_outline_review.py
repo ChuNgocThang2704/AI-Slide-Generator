@@ -259,11 +259,14 @@ def test_cover_and_closing_labels_are_fixed_and_missing_objectives_are_added():
     fixed = _normalize_structure(plan, "lecture")
     titles = [item["title"] for item in fixed["outline"]]
     roles = [item["pedagogical_role"] for item in fixed["outline"]]
-    assert titles == ["Nhị thức", "Mục tiêu bài học", "Khái niệm", "Công thức", "Ví dụ", "Tổng kết", "Kiểm tra"]
+    # The quiz the planner put last became the closing summary, so the lecture had no check left: one is added
+    # before the closing slide. "Mở rộng" and "Khái niệm" carried no requirement, so they made room for the
+    # objectives and the check; the requirements still point at the same content.
+    assert titles == ["Nhị thức", "Mục tiêu bài học", "Công thức", "Ví dụ", "Câu hỏi kiểm tra", "Tổng kết", "Kiểm tra"]
     assert roles[0] == "concept" and roles[1] == "learning_objectives" and roles[-1] == "summary"
-    # "Mở rộng" carried no requirement, so it made room; the requirements still point at the same slides.
+    assert roles[4] == "knowledge_check"
     by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
-    assert by_id == {"r1": [4], "r2": [5]}
+    assert by_id == {"r1": [3], "r2": [4]}
 
 
 def test_an_outline_with_extra_items_is_trimmed_instead_of_discarded():
@@ -331,3 +334,158 @@ def test_checks_and_practice_move_after_what_they_test():
         ("Cover", "concept", "intro"), ("Quiz", "knowledge_check", "text_only"), ("A", "concept", "text_only"),
         ("B", "concept", "text_only"), ("Thanks", "summary", "thankyou"),
     ]), "presentation")["outline"]] == ["Cover", "Quiz", "A", "B", "Thanks"]
+
+
+def test_when_every_slide_carries_a_requirement_two_concept_slides_are_merged():
+    from services.deck.outline_first import _fit_count
+
+    plan = _outline([
+        ("Cover", "concept", "intro"), ("Goals", "learning_objectives", "text_only"), ("Regression", "concept", "text_only"),
+        ("MSE", "concept", "text_only"), ("Gradient descent", "concept", "text_only"), ("Worked step", "worked_example", "text_only"),
+        ("Quiz", "knowledge_check", "text_only"), ("Thanks", "summary", "thankyou"),
+    ])
+    plan["requirement_spec"] = [
+        {"id": "reg", "assigned_slide_indices": [3]}, {"id": "mse", "assigned_slide_indices": [4]},
+        {"id": "gd", "assigned_slide_indices": [5]}, {"id": "ex", "assigned_slide_indices": [6]},
+        {"id": "quiz", "assigned_slide_indices": [7]},
+    ]
+    fitted = _fit_count(plan, 7)
+    titles = [item["title"] for item in fitted["outline"]]
+    assert len(titles) == 7
+    assert titles[:3] == ["Cover", "Goals", "Regression"] and titles[-3:] == ["Worked step", "Quiz", "Thanks"]
+    merged = fitted["outline"][3]
+    assert merged["title"] == "MSE" and "Gradient descent" in merged["purpose"]
+    by_id = {r["id"]: r["assigned_slide_indices"] for r in fitted["requirement_spec"]}
+    assert by_id == {"reg": [3], "mse": [4], "gd": [4], "ex": [5], "quiz": [6]}
+
+
+def test_a_lecture_without_a_check_gets_one_before_the_closing_slide():
+    from services.deck.outline_first import _normalize_structure
+
+    plan = _outline([
+        ("Scrum", "concept", "intro"), ("Mục tiêu", "learning_objectives", "text_only"), ("Vai trò", "concept", "text_only"),
+        ("Sự kiện", "concept", "text_only"), ("Ví dụ sprint", "worked_example", "text_only"), ("Kết", "summary", "thankyou"),
+    ])
+    plan["requirement_spec"] = [
+        {"id": "roles", "assigned_slide_indices": [3]}, {"id": "events", "assigned_slide_indices": [4]},
+        {"id": "sprint", "assigned_slide_indices": [5]},
+    ]
+    fixed = _normalize_structure(plan, "lecture")
+    roles = [item["pedagogical_role"] for item in fixed["outline"]]
+    assert len(roles) == 6 and roles[-2] == "knowledge_check" and roles[-1] == "summary"
+    assert fixed["outline"][-2]["title"] == "Câu hỏi kiểm tra"
+    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
+    assert by_id == {"roles": [3], "events": [3], "sprint": [4]}   # roles and events now share one slide
+
+
+def test_a_presentation_is_not_given_a_check():
+    from services.deck.outline_first import _normalize_structure
+
+    plan = _outline([
+        ("Pitch", "concept", "intro"), ("Problem", "concept", "text_only"), ("Solution", "concept", "text_only"),
+        ("Market", "concept", "text_only"), ("Team", "concept", "text_only"), ("Thanks", "summary", "thankyou"),
+    ])
+    fixed = _normalize_structure(plan, "presentation")
+    assert "knowledge_check" not in [item["pedagogical_role"] for item in fixed["outline"]]
+
+
+def test_an_outline_with_loose_role_labels_still_meets_the_slide_count():
+    from services.deck.outline_first import _fit_count, _fixed_ends, _valid_outline
+
+    plan = _outline([
+        ("Cover", "body", "text_only"), ("Goals", "learning_objectives", "text_only"), ("FCFS", "body", "text_only"),
+        ("SJF", "", "text_only"), ("Example", "worked_example", "text_only"), ("Compare", "concept", "text_only"),
+        ("Quiz", "knowledge_check", "text_only"), ("Wrap up", "concept", "text_only"),
+    ])
+    plan["requirement_spec"] = [{"id": "fcfs", "assigned_slide_indices": [3]}, {"id": "sjf", "assigned_slide_indices": [4]}]
+    fitted = _fixed_ends(_fit_count(plan, 7))
+    assert len(fitted["outline"]) == 7
+    assert _valid_outline(fitted, 7, "lecture", require_lecture_roles=False)
+    assert fitted["outline"][-1]["pedagogical_role"] == "summary" and fitted["outline"][0]["layout_hint"] == "intro"
+    roles = [item["pedagogical_role"] for item in fitted["outline"]]
+    assert "worked_example" in roles and "knowledge_check" in roles and "learning_objectives" in roles
+
+
+def test_a_check_is_added_even_when_ordinary_slides_are_not_adjacent():
+    from services.deck.outline_first import _normalize_structure
+
+    plan = _outline([
+        ("Mã bù 2", "concept", "intro"), ("Mục tiêu", "learning_objectives", "text_only"),
+        ("Quy trình", "concept", "text_only"), ("Ví dụ -25", "worked_example", "text_only"),
+        ("Cấu trúc bit", "concept", "text_only"), ("Tổng kết", "summary", "thankyou"),
+    ])
+    plan["requirement_spec"] = [
+        {"id": "steps", "assigned_slide_indices": [3]}, {"id": "example", "assigned_slide_indices": [4]},
+        {"id": "bits", "assigned_slide_indices": [5]},
+    ]
+    fixed = _normalize_structure(plan, "lecture")
+    roles = [item["pedagogical_role"] for item in fixed["outline"]]
+    assert len(roles) == 6 and "knowledge_check" in roles and "worked_example" in roles
+    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
+    assert by_id["steps"] == by_id["bits"]            # the two ordinary slides now share one slide
+    assert "Cấu trúc bit" in fixed["outline"][by_id["steps"][0] - 1]["purpose"]
+
+
+def test_a_check_is_added_by_merging_two_examples_when_there_are_no_ordinary_slides_to_spare():
+    """Bài RSA trên RTX 4090 (18/11): một slide khái niệm và ba slide ví dụ, nên không có hai slide thường để gộp và
+    bài mất slide câu hỏi kiểm tra đề đã xin. Hai ví dụ liền nhau gộp thành một thì bài vẫn có ví dụ và có chỗ cho câu hỏi."""
+    from services.deck.outline_first import _normalize_structure
+
+    plan = _outline([
+        ("RSA", "concept", "intro"), ("Mục tiêu", "learning_objectives", "text_only"),
+        ("Nguyên lý", "concept", "text_only"), ("Chọn p, q", "worked_example", "text_only"),
+        ("Cặp khóa", "worked_example", "text_only"), ("Mã hóa và giải mã m = 7", "demonstration", "text_only"),
+        ("Tổng kết", "summary", "thankyou"),
+    ])
+    plan["requirement_spec"] = [
+        {"id": "theory", "assigned_slide_indices": [3]}, {"id": "n_phi", "assigned_slide_indices": [4]},
+        {"id": "keys", "assigned_slide_indices": [5]}, {"id": "encrypt", "assigned_slide_indices": [6]},
+    ]
+    fixed = _normalize_structure(plan, "lecture")
+    roles = [item["pedagogical_role"] for item in fixed["outline"]]
+    assert len(roles) == 7 and "knowledge_check" in roles
+    assert "worked_example" in roles and "demonstration" in roles and "learning_objectives" in roles
+    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
+    assert by_id["n_phi"] == by_id["keys"]            # the two examples now share one slide
+    assert "Cặp khóa" in fixed["outline"][by_id["n_phi"][0] - 1]["purpose"]
+
+
+def test_a_lecture_without_an_example_gets_one_before_its_check():
+    from services.deck.outline_first import _normalize_structure
+
+    plan = _outline([
+        ("Lập lịch CPU", "concept", "intro"), ("Mục tiêu", "learning_objectives", "text_only"),
+        ("FCFS", "concept", "text_only"), ("SJF", "concept", "text_only"), ("So sánh", "concept", "text_only"),
+        ("Câu hỏi", "knowledge_check", "text_only"), ("Tổng kết", "summary", "thankyou"),
+    ])
+    plan["requirement_spec"] = [
+        {"id": "fcfs", "assigned_slide_indices": [3]}, {"id": "sjf", "assigned_slide_indices": [4]},
+        {"id": "compare", "assigned_slide_indices": [5]}, {"id": "quiz", "assigned_slide_indices": [6]},
+    ]
+    fixed = _normalize_structure(plan, "lecture")
+    roles = [item["pedagogical_role"] for item in fixed["outline"]]
+    assert len(roles) == 7
+    assert roles.index("worked_example") < roles.index("knowledge_check") < roles.index("summary")
+    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
+    assert all(by_id[key] for key in by_id)        # every requirement still has a slide
+    quiz = by_id["quiz"][0] - 1
+    assert fixed["outline"][quiz]["pedagogical_role"] == "knowledge_check"
+
+
+def test_missing_objectives_are_added_even_when_every_slide_carries_a_requirement():
+    from services.deck.outline_first import _normalize_structure
+
+    plan = _outline([
+        ("Tích phân", "concept", "intro"), ("Định nghĩa", "concept", "text_only"), ("Công thức", "concept", "text_only"),
+        ("Ví dụ", "worked_example", "text_only"), ("Bài tập", "practice", "text_only"), ("Tổng kết", "summary", "thankyou"),
+    ])
+    plan["requirement_spec"] = [
+        {"id": "def", "assigned_slide_indices": [2]}, {"id": "formula", "assigned_slide_indices": [3]},
+        {"id": "ex", "assigned_slide_indices": [4]}, {"id": "hw", "assigned_slide_indices": [5]},
+    ]
+    fixed = _normalize_structure(plan, "lecture")
+    roles = [item["pedagogical_role"] for item in fixed["outline"]]
+    assert len(roles) == 6 and roles[1] == "learning_objectives"
+    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
+    assert by_id["def"] == by_id["formula"]           # merged to make room, nothing lost
+    assert fixed["outline"][by_id["ex"][0] - 1]["pedagogical_role"] == "worked_example"

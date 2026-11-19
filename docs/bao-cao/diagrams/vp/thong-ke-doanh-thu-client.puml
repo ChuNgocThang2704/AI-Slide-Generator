@@ -1,0 +1,85 @@
+@startuml thong-ke-doanh-thu-client
+!include _style.iuml
+actor "Quản trị viên" as A
+boundary "AdminRevenuePage.jsx" as R
+boundary "DateFilterBar.jsx" as F
+control "useDateRange.js" as DR
+control "adminService.js" as S
+participant "Server" as SV
+activate A
+A -> R : click "Revenue & transactions" on sidebar
+activate R
+R -> R : useEffect()
+activate R
+R -> R : load()
+activate R
+R -> S : call
+activate S
+S -> S : getRevenueDashboard()
+activate S
+S -> SV : call
+activate SV
+SV --> S : return json
+deactivate SV
+deactivate S
+S --> R : return
+deactivate S
+deactivate R
+deactivate R
+R --> A : display
+deactivate R
+opt Change date range
+  A -> F : click "7 days" / "This month" / "This year"
+  activate F
+  F -> DR : call
+  activate DR
+  DR -> DR : applyPreset()
+  activate DR
+  deactivate DR
+  DR --> F : return new range
+  deactivate DR
+  F -> R : call
+  activate R
+  R -> R : useEffect()
+  activate R
+  R -> R : load()
+  activate R
+  R -> S : call
+  activate S
+  S -> S : getRevenueDashboard()
+  activate S
+  S -> SV : call
+  activate SV
+  SV --> S : return json
+  deactivate SV
+  deactivate S
+  S --> R : return
+  deactivate S
+  deactivate R
+  deactivate R
+  R --> F : return
+  deactivate R
+  F --> A : display
+  deactivate F
+end
+opt Export Excel
+  A -> F : click "Export Excel"
+  activate F
+  F -> F : handleExport()
+  activate F
+  F -> S : call
+  activate S
+  S -> S : exportDashboard()
+  activate S
+  S -> SV : call
+  activate SV
+  SV --> S : return xlsx file
+  deactivate SV
+  deactivate S
+  S --> F : return
+  deactivate S
+  deactivate F
+  F --> A : download file
+  deactivate F
+end
+@enduml

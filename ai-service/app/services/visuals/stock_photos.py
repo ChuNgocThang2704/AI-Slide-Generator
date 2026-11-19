@@ -4,11 +4,12 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Callable, Awaitable
 
 import asyncio
-import os
 import httpx
 
 import io
 from PIL import Image
+
+from core.config import STOCK_MAX_JUDGED_PER_SLIDE
 
 _WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 _PEXELS_API = "https://api.pexels.com/v1/search"
@@ -200,7 +201,7 @@ async def fetch_external_image(
 
     # Each judged candidate is one vision call (5-10 s); a slide whose first few photos are all
     # off-topic will not get a better one from the 25th, so stop and let the slide go without.
-    judge_budget = int(os.getenv("STOCK_MAX_JUDGED_PER_SLIDE", "6"))
+    judge_budget = STOCK_MAX_JUDGED_PER_SLIDE
     judged = 0
     for provider in providers:
         provider_l = str(provider or "").strip().lower()

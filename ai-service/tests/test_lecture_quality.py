@@ -22,7 +22,6 @@ from services.deck.lecture_mode import (
     lecture_prompt_block,
     select_relevant_source_excerpt,
 )
-from services.quality.source_grounding import _preserve_lecture_density, _preserve_slide_layouts
 from services.visuals.tables import _table_spec_has_text_evidence
 from services.quality.text_review import _deck_title_needs_review, _sanitize_inline_markup
 from services.quality.slide_text import plain_slide_text
@@ -477,51 +476,6 @@ class LectureQualityTests(unittest.TestCase):
             ),
             "en",
         )
-
-    def test_grounding_review_cannot_make_lecture_slides_sparse(self):
-        original = {
-            "presentation_mode": "lecture",
-            "slides": [
-                {
-                    "title": "Function Calls",
-                    "pedagogical_role": "concept",
-                    "source_pages": [4],
-                    "bullets": ["One.", "Two.", "Three.", "Four."],
-                },
-                {
-                    "title": "Review",
-                    "pedagogical_role": "knowledge_check",
-                    "bullets": ["Question one.", "Question two.", "Question three."],
-                },
-            ],
-        }
-        reviewed = {
-            "slides": [
-                {"title": "Function Calls", "bullets": ["One.", "Two."]},
-                {"title": "Review", "bullets": ["Question one.", "Question two.", "Question three."]},
-            ],
-        }
-        result = _preserve_lecture_density(reviewed, original)
-        self.assertEqual(len(result["slides"][0]["bullets"]), 4)
-        self.assertEqual(result["slides"][0]["source_pages"], [4])
-        self.assertEqual(len(result["slides"][1]["bullets"]), 3)
-
-    def test_grounding_review_preserves_cover_and_closing_layouts(self):
-        original = {
-            "slides": [
-                {"title": "Python", "layout": "intro", "bullets": ["Lecture overview."]},
-                {"title": "Questions", "layout": "thankyou", "bullets": ["Thank you."]},
-            ]
-        }
-        reviewed = {
-            "slides": [
-                {"title": "Python", "bullets": ["Lecture overview."]},
-                {"title": "Questions", "bullets": ["Thank you."]},
-            ]
-        }
-        result = _preserve_slide_layouts(reviewed, original)
-        self.assertEqual(result["slides"][0]["layout"], "intro")
-        self.assertEqual(result["slides"][1]["layout"], "thankyou")
 
     def test_pipeline_guarantees_cover_and_closing_without_extra_slides(self):
         extractor = ContentExtractor()

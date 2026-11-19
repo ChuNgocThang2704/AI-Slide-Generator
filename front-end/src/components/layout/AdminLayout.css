@@ -128,7 +128,11 @@
 }
 
 .admin-sidebar-link svg { flex: 0 0 19px; }
-.admin-sidebar-link span { overflow: hidden; text-overflow: ellipsis; }
+/* Long Vietnamese labels wrap onto a second line instead of being cut off. */
+.admin-sidebar-link span {
+  overflow: hidden; padding: 6px 0; line-height: 1.3; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
 
 .admin-sidebar-link:hover {
   color: var(--app-text);
@@ -216,7 +220,6 @@ html[data-theme='light'] .admin-sidebar-link.active { color: #4f46c8; background
   font-family: 'Be Vietnam Pro', sans-serif;
   font-size: clamp(1.4rem, 2.4vw, 2rem);
   font-weight: 800;
-  text-transform: uppercase;
   overflow-wrap: anywhere;
 }
 .admin-topbar-actions { display: flex; align-items: center; gap: 10px; }

@@ -1,4 +1,4 @@
-"""Đo máy chủ mô hình (vLLM tự host hoặc bất kỳ API chuẩn OpenAI nào) cho Bảng 3.8 của báo cáo.
+"""Đo máy chủ mô hình (vLLM tự host hoặc bất kỳ API chuẩn OpenAI nào) để ghi vào báo cáo (so sánh các GPU hoặc nhà cung cấp).
 
 Đo bốn thứ trên cùng một bộ lời gọi giống việc thật của hệ thống (viết một slide tiếng Việt dạng JSON):
   1. Thời gian ra token đầu (TTFT) và tốc độ sinh (token/giây), gọi lần lượt từng lời gọi.

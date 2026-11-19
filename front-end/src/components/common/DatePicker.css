@@ -1,0 +1,100 @@
+/* The app's own date field (see DatePicker.jsx); dark by default, light theme below. The panel sits in <body>. */
+.date-picker { position: relative; display: inline-flex; min-width: 0; }
+
+.date-picker-trigger {
+  width: 100%;
+  height: 42px;
+  padding: 0 11px 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  color: rgba(255, 255, 255, .88);
+  font: inherit;
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+.date-picker--sm .date-picker-trigger { height: 34px; padding: 0 9px 0 10px; border-radius: 7px; font-size: .8rem; }
+.date-picker-trigger:hover:not(:disabled) { border-color: rgba(124, 115, 255, .55); }
+.date-picker-trigger:focus-visible, .date-picker.is-open .date-picker-trigger { outline: none; border-color: #7c73ff; box-shadow: 0 0 0 3px rgba(124, 115, 255, .2); }
+.date-picker-trigger:disabled { cursor: default; opacity: .7; }
+.date-picker-trigger svg { flex: none; color: #8f88ff; }
+.date-picker-value { flex: 1; min-width: 0; white-space: nowrap; }
+.date-picker-trigger.is-empty .date-picker-value { color: rgba(255, 255, 255, .4); }
+
+.date-picker-panel {
+  position: fixed;
+  z-index: 3000;
+  width: 284px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 14px;
+  background: #171628;
+  color: rgba(255, 255, 255, .86);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, .4);
+  font-family: Inter, 'Be Vietnam Pro', sans-serif;
+  animation: date-picker-in .14s ease-out;
+}
+
+.date-picker-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.date-picker-title {
+  flex: 1; height: 32px; border: 0; border-radius: 8px; background: transparent; color: inherit;
+  font: inherit; font-size: .9rem; font-weight: 700; text-transform: capitalize; cursor: pointer;
+}
+.date-picker-nav {
+  width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px;
+  background: transparent; color: rgba(255, 255, 255, .6); cursor: pointer;
+}
+.date-picker-title:hover, .date-picker-nav:hover { background: rgba(124, 115, 255, .16); color: #fff; }
+
+.date-picker-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.date-picker-weekday { height: 28px; display: grid; place-items: center; color: rgba(255, 255, 255, .42); font-size: .72rem; font-weight: 700; text-transform: uppercase; }
+.date-picker-day {
+  height: 34px; border: 0; border-radius: 8px; background: transparent; color: inherit;
+  font: inherit; font-size: .82rem; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.date-picker-day:hover:not(:disabled) { background: rgba(124, 115, 255, .16); }
+.date-picker-day.is-other { color: rgba(255, 255, 255, .42); }
+.date-picker-day.is-today { box-shadow: inset 0 0 0 1px rgba(124, 115, 255, .7); font-weight: 700; }
+.date-picker-day.is-cursor { background: rgba(124, 115, 255, .14); }
+.date-picker-day.is-selected { background: #6c63ff; color: #fff; font-weight: 700; }
+.date-picker-day:disabled { opacity: .3; cursor: not-allowed; }
+
+.date-picker-years { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 0; }
+.date-picker-year {
+  height: 40px; border: 0; border-radius: 9px; background: transparent; color: inherit;
+  font: inherit; font-size: .86rem; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.date-picker-year:hover { background: rgba(124, 115, 255, .16); }
+.date-picker-year.is-selected { background: #6c63ff; color: #fff; font-weight: 700; }
+
+.date-picker-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.date-picker-foot button {
+  padding: 5px 10px; border: 0; border-radius: 7px; background: transparent; color: #a59dff;
+  font: inherit; font-size: .8rem; font-weight: 650; cursor: pointer;
+}
+.date-picker-foot button:hover:not(:disabled) { background: rgba(124, 115, 255, .16); }
+.date-picker-foot button:disabled { opacity: .4; cursor: not-allowed; }
+
+html[data-theme='light'] .date-picker-trigger { border-color: var(--app-border-strong, #d5dae5); background: #fff; color: #263149; }
+html[data-theme='light'] .date-picker-trigger.is-empty .date-picker-value { color: #9aa1b2; }
+html[data-theme='light'] .date-picker-trigger svg { color: #6c63ff; }
+html[data-theme='light'] .date-picker-panel { border-color: #e4e7ef; background: #fff; color: #263149; box-shadow: 0 16px 38px rgba(30, 41, 59, .15); }
+html[data-theme='light'] .date-picker-nav { color: #6b7280; }
+html[data-theme='light'] .date-picker-title:hover, html[data-theme='light'] .date-picker-nav:hover { background: #f1f0ff; color: #3f37c9; }
+html[data-theme='light'] .date-picker-weekday { color: #9aa1b2; }
+html[data-theme='light'] .date-picker-day:hover:not(:disabled), html[data-theme='light'] .date-picker-year:hover { background: #f1f0ff; }
+html[data-theme='light'] .date-picker-day.is-other { color: #9aa1b2; }
+html[data-theme='light'] .date-picker-day.is-cursor { background: #eeedff; }
+html[data-theme='light'] .date-picker-day.is-selected, html[data-theme='light'] .date-picker-year.is-selected { background: #6c63ff; color: #fff; }
+html[data-theme='light'] .date-picker-foot { border-top-color: #eef0f5; }
+html[data-theme='light'] .date-picker-foot button { color: #5b50e6; }
+html[data-theme='light'] .date-picker-foot button:hover:not(:disabled) { background: #f1f0ff; }
+
+@keyframes date-picker-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .date-picker-panel { animation: none; } }

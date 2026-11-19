@@ -91,17 +91,15 @@ html[data-theme='light'] .gen-steps, html[data-theme='light'] .gen-preview {
 
 .gen-preview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 10px;
-  filter: blur(3px);
-  opacity: 0.7;
-  transition: filter 0.6s ease, opacity 0.6s ease;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
   pointer-events: none;
   user-select: none;
 }
 
-.gen-preview-grid.is-empty { filter: none; opacity: 1; }
-.gen-preview-grid.is-revealed { filter: none; opacity: 1; }
+/* Titles stay sharp so the deck can be followed; only the draft wording is softened until the deck is done. */
+.gen-preview-bullet { filter: blur(1.2px); opacity: 0.75; transition: filter 0.6s ease, opacity 0.6s ease; }
+.gen-preview-grid.is-revealed .gen-preview-bullet { filter: none; opacity: 1; }
 
 .gen-preview-slide {
   position: relative;
@@ -110,18 +108,48 @@ html[data-theme='light'] .gen-steps, html[data-theme='light'] .gen-preview {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px 10px 8px;
+  padding: 14px 11px 8px;
   border: 1px solid var(--gen-line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--gen-card);
   color: #1f2937;
   text-align: left;
+  box-shadow: 0 2px 8px rgba(31, 41, 55, 0.06);
   animation: gen-preview-in 0.4s ease both;
 }
 
-.gen-preview-slide.is-cover { justify-content: center; text-align: center; }
+/* A thin accent bar at the top, like the header rule of a real slide. */
+.gen-preview-slide:not(.is-placeholder)::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 11px;
+  width: 28px; height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, #6c63ff, #c45bd6);
+}
 
-.gen-preview-number { position: absolute; right: 6px; bottom: 4px; color: #6b7280; font-size: 0.6rem; }
+/* While the deck is being written a light sweep passes over the cards. */
+.gen-preview-grid:not(.is-revealed) .gen-preview-slide:not(.is-placeholder)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: gen-preview-shimmer 2.6s ease-in-out infinite;
+}
+
+.gen-preview-slide.is-cover {
+  justify-content: center;
+  text-align: center;
+  border-color: transparent;
+  background: linear-gradient(135deg, #2b2470, #5b3fb8 60%, #a84cc4);
+  color: #fff;
+}
+.gen-preview-slide.is-cover::before { left: 50%; transform: translateX(-50%); background: rgba(255, 255, 255, 0.7); }
+.gen-preview-slide.is-cover .gen-preview-title { font-size: 0.78rem; }
+.gen-preview-slide.is-cover .gen-preview-number { color: rgba(255, 255, 255, 0.7); }
+
+.gen-preview-number { position: absolute; right: 7px; bottom: 5px; color: #9ca3af; font-size: 0.58rem; font-weight: 600; }
 
 .gen-preview-title {
   display: -webkit-box;
@@ -132,6 +160,7 @@ html[data-theme='light'] .gen-steps, html[data-theme='light'] .gen-preview {
   -webkit-box-orient: vertical;
 }
 
+/* Draft wording; see the blur rule above. */
 .gen-preview-bullet {
   overflow: hidden;
   color: #4b5563;
@@ -192,5 +221,6 @@ html[data-theme='light'] .gen-steps, html[data-theme='light'] .gen-preview {
 
 @media (prefers-reduced-motion: reduce) {
   .gen-preview-slide, .gen-preview-line::after, .gen-step.is-current .gen-step-dot { animation: none; }
-  .gen-preview-grid { transition: none; }
+  .gen-preview-bullet { transition: none; }
+  .gen-preview-slide::after { animation: none; }
 }

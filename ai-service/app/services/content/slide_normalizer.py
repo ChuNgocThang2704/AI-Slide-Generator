@@ -84,6 +84,7 @@ _VN_DIACRITIC_RE = re.compile(
 
 class SlideNormalizerMixin:
 
+    """Nhóm phương thức của ContentExtractor về chuẩn hoá nội dung slide do AI trả về (bỏ markdown, làm sạch chữ, sửa cấu trúc)."""
     def _sanitize_inline_markup(self, text: str) -> str:
         """Chuẩn hóa đầu ra của mô hình thành văn bản slide thuần túy, không có định dạng markdown."""
         if text is None:

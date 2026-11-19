@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from services.visuals.data_review import review_visual_data_specs
+from services.images.validation import _write_debug_json as _write_debug_json_base
+from services.visuals.data_review import _chart_points, _covered_by, _spec_fingerprint, review_visual_data_specs
 from services.quality.slide_text import fold_text
 
 _DEBUG_DIR = Path("outputs") / "debug"
@@ -144,6 +145,56 @@ def _chart_spec_has_text_evidence(spec: Dict[str, Any], text: str) -> bool:
     return label_hits >= min(2, len(labels)) and numeric_hits >= min(2, len(values))
 
 
+def _source_numbers(source: str) -> List[float]:
+    """Mọi số trong lời nhắn và tài liệu của người dùng, đọc theo cả hai kiểu dấu (7,02 / 1.200 / 1,200)."""
+    numbers: List[float] = []
+    for token in re.findall(r"\d+(?:[.,]\d+)*", str(source or "")):
+        readings = {_parse_float_cell(token)}
+        if re.fullmatch(r"\d+[.,]\d{3}", token):          # 1.200 / 1,200 có thể là nghìn hoặc thập phân
+            readings.add(float(token.replace(",", ".")))
+        numbers.extend(value for value in readings if value is not None)
+    return numbers
+
+
+def _has_distinct_labels(spec: Dict[str, Any]) -> bool:
+    """Mỗi cột, điểm hay miếng của biểu đồ phải có nhãn riêng; nhãn lặp lại nghĩa là bộ đọc số đã đọc sai."""
+    labels = [fold_text(str(label)).strip() for label in (spec.get("labels") or [])]
+    return len(labels) == len(set(labels))
+
+
+def chart_values_in_source(spec: Dict[str, Any], source: str) -> bool:
+    """Biểu đồ chỉ được vẽ số người dùng đưa: mọi giá trị phải có trong lời nhắn hoặc tài liệu.
+
+    Chữ trên slide do AI viết nên không làm bằng chứng được: khi người dùng xin "có biểu đồ" mà không đưa số liệu,
+    người viết hay tự đặt số (25, 60, 90) vào ý rồi biểu đồ đọc lại đúng các số đó. Phần trăm lưu dạng 0,45 được
+    so với 45 trong nguồn; chênh do làm tròn (5,05 so với 5,0499...) vẫn tính là khớp.
+    """
+    known = _source_numbers(source)
+    if not known:
+        return False
+    values = [
+        value
+        for series in (spec.get("series") or [{"values": spec.get("values") or []}])
+        for value in (series.get("values") or [])
+        if isinstance(value, (int, float))
+    ]
+    if not values:
+        return False
+
+    def found(value: float) -> bool:
+        # Dấu được so riêng: nguồn viết số âm bằng nhiều cách (-2,1 / −2,1 / "giảm 2,1%"), nên chỉ so độ lớn.
+        """Số liệu `value` có xuất hiện trong nguồn (`known`) không: so độ lớn, bỏ qua dấu, cho phép sai số làm tròn 0,15%."""
+        value = abs(value)
+        readings = [value, value * 100] if spec.get("is_percent") and value <= 1 else [value]
+        return any(
+            abs(reading - number) <= max(1e-6, 0.0015 * abs(number))
+            for reading in readings
+            for number in known
+        )
+
+    return all(found(float(value)) for value in values)
+
+
 _ALLOWED_CHART_TYPES = frozenset(
     {
         "bar",
@@ -162,7 +213,9 @@ _ALLOWED_CHART_TYPES = frozenset(
         "radar",
     }
 )
-_MAX_CATEGORIES = 12
+# Đủ cho 12 tháng hay một vùng nhiều tỉnh. Dữ liệu dài hơn không bị cắt lặng lẽ: bước soát thấy thiếu số sẽ
+# loại cả biểu đồ, nên giới hạn này chỉ chặn bảng số quá dài để vẽ.
+_MAX_CATEGORIES = 20
 _MAX_SERIES = 5
 
 
@@ -273,6 +326,8 @@ def _pair_chart_from_lines(title: str, lines: List[str], chart_type: str) -> Opt
             continue
         if fold_text(label).startswith(("goi y", "suggestion")):
             continue
+        if ":" in value_text:   # "Doanh thu: 2021: 1.250" lists several values; the first number is a label (2021)
+            continue
         value = _parse_float_cell(value_text)
         if value is None:
             continue
@@ -287,7 +342,10 @@ def _pair_chart_from_lines(title: str, lines: List[str], chart_type: str) -> Opt
             del points[aggregate]
     if len(labels) < 2:
         return None
-    is_percent = "%" in " ".join(raw_values)
+    percent_marks = {"%" in raw for raw in raw_values}
+    if len(percent_marks) > 1:   # "4,12 điểm" beside "46%": two quantities, not one chart
+        return None
+    is_percent = percent_marks == {True}
     return normalize_chart_spec(
         {
             "title": title or "Tổng quan số liệu",
@@ -462,6 +520,97 @@ def _inline_series_candidates(raw_content: str) -> List[Dict[str, Any]]:
     return candidates
 
 
+_LISTED_ITEM = re.compile(
+    r"^\s*(?P<label>[^,;:=|\d][^,;:=|]{0,39}?|(?:19|20)\d{2}|[qQ][1-4])\s*(?:\blà\b|:|=|\bđạt\b|\bis\b|\bat\b)?\s*"
+    r"(?P<value>[-−+]?\d+(?:[.,]\d+)*)\s*(?P<unit>%|[^\d,;|]{0,24}?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _signed_number(text: str) -> Optional[float]:
+    """Một số trong nguồn, kể cả dấu trừ Unicode (−2,1) và dấu phân cách nghìn (1.250)."""
+    negative = text.strip().startswith(("-", "−"))
+    value = _parse_float_cell(text.strip().lstrip("-−+"))
+    if value is None:
+        return None
+    return -value if negative else value
+
+
+def _listed_series_candidates(raw_content: str) -> List[Dict[str, Any]]:
+    """Mọi dãy "nhãn số" người dùng liệt kê trong lời nhắn hay tài liệu, dù câu đó có nói "biểu đồ" hay không.
+
+    Ví dụ "Doanh thu: 2021: 1.250 tỷ đồng; 2022: 1.480 tỷ đồng; ...", "Market share: Samsung 20%, Apple 19%, ..."
+    hay "Q1 296, Q2 295, Q3 322, Q4 331". Mỗi đoạn (dòng hoặc câu) có từ ba mục, nhãn khác nhau, cùng một đơn vị là
+    một bộ số; phần trước dấu hai chấm đầu tiên (nếu có) là tên bộ số. Nhờ vậy biểu đồ lấy số thẳng từ nguồn thay vì
+    đọc lại chữ AI viết trên slide (chữ đó có khi chép sai số hoặc thiếu hẳn).
+    """
+    candidates: List[Dict[str, Any]] = []
+    segments: List[str] = []
+    # One item per line: consecutive "label: value" lines form one list, named by the line just above them.
+    heading_line, block = "", []
+    for line in str(raw_content or "").splitlines() + [""]:
+        text = line.strip().lstrip("-•*+ ").strip()
+        if text and text.count("|") < 2 and _LISTED_ITEM.match(text):
+            block.append(text)
+            continue
+        if len(block) >= 3:
+            segments.append((heading_line.rstrip(":") + ": " if heading_line else "") + "; ".join(block))
+        block = []
+        heading_line = text if text and len(text) <= 120 else ""
+    for segment in segments + re.split(
+        r"(?<=[^\d\s])[.!?](?:\s+|$)|(?<=\d)[.!?](?=\s+[^\d\s]|$)|\n", str(raw_content or "")
+    ):
+        segment = segment.strip()
+        if not segment or segment.count("|") >= 2:
+            continue
+        parts = [part for part in re.split(r";|,\s+|\s+và\s+|\s+and\s+", segment) if part.strip()]
+        if len(parts) < 3:
+            continue
+        heading = ""
+        first = parts[0]
+        # "Doanh thu: 2021: 1.250" / "Market share: Samsung 20%": the text before the first colon names the set.
+        head, colon, rest = first.partition(":")
+        if colon and _LISTED_ITEM.match(rest) and not _LISTED_ITEM.match(first):
+            heading, parts[0] = head.strip(), rest
+        elif colon and rest.count(":") >= 1 and _LISTED_ITEM.match(rest):
+            heading, parts[0] = head.strip(), rest
+        labels: List[str] = []
+        values: List[float] = []
+        units: Set[str] = set()
+        for part in parts:
+            match = _LISTED_ITEM.match(part)
+            if not match:
+                continue
+            value = _signed_number(match.group("value"))
+            if value is None:
+                continue
+            labels.append(" ".join(match.group("label").split()))
+            values.append(value)
+            units.add(" ".join((match.group("unit") or "").split()))
+        folded_labels = [fold_text(label) for label in labels]
+        if len(labels) < 3 or len(set(folded_labels)) != len(labels) or len({fold_text(u) for u in units}) > 1:
+            continue
+        unit = next(iter(units), "")
+        percent = unit == "%"
+        # A long heading is the request sentence itself ("Tạo 6 slide về ... kèm biểu đồ"): good for matching, not a title.
+        title = heading[:1].upper() + heading[1:] if heading and len(heading) <= 60 else ""
+        if title and unit and not percent:
+            title = f"{title} ({unit})"
+        spec = normalize_chart_spec({
+            "title": title or "Tổng quan số liệu",
+            "chart_type": named_chart_type(fold_text(segment)) or suggest_chart_type(labels, values, percent, segment),
+            "labels": labels,
+            "values": values,
+            "unit": "percent" if percent else "number",
+            "is_percent": percent,
+        })
+        if spec:
+            candidates.append({
+                "source": "listed_series", "heading": heading, "context": fold_text(segment), "spec": spec,
+            })
+    return candidates
+
+
 _NUMBER_LIST = re.compile(
     r"(?P<values>\d+(?:[.,]\d+)?(?:\s*(?:;|,\s|\s(?:và|and)\s)\s*\d+(?:[.,]\d+)?){2,11})"
     r"\s*(?P<unit>%|[^\d.;!?\n]{0,30}?)"
@@ -527,10 +676,11 @@ def _raw_chart_candidates(raw_content: str) -> List[Dict[str, Any]]:
     """Tìm trong văn bản gốc các chuỗi số liệu có thể thành biểu đồ, theo từng mục."""
     lines = str(raw_content or "").splitlines()
     candidates: List[Dict[str, Any]] = _inline_series_candidates(raw_content)
-    candidates += [
-        candidate for candidate in _range_series_candidates(raw_content)
-        if not any(candidate["spec"].get("labels") == other["spec"].get("labels") for other in candidates)
-    ]
+    for extra in (_range_series_candidates(raw_content), _listed_series_candidates(raw_content)):
+        candidates += [
+            candidate for candidate in extra
+            if not any(_spec_fingerprint(candidate["spec"]) == _spec_fingerprint(other["spec"]) for other in candidates)
+        ]
     current_heading = ""
     section_lines: List[str] = []
 
@@ -771,8 +921,8 @@ def normalize_chart_spec(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             if n < 2:
                 continue
             vals = vals[:n]
-            if is_percent:
-                vals = [x / 100.0 if x > 1 else x for x in vals]
+            if is_percent and any(abs(x) > 1 for x in vals):
+                vals = [x / 100.0 for x in vals]   # cả dãy cùng một thang: 45, -2,1 -> 0,45, -0,021
             series_out.append({"name": name, "values": vals})
     else:
         values_raw = raw.get("values") or []
@@ -788,8 +938,8 @@ def normalize_chart_spec(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if n < 2:
             return None
         values = values[:n]
-        if is_percent:
-            values = [v / 100.0 if v > 1 else v for v in values]
+        if is_percent and any(abs(v) > 1 for v in values):
+            values = [v / 100.0 for v in values]   # cả dãy cùng một thang: 45, -2,1 -> 0,45, -0,021
         sname = trim_text(raw.get("series_name") or raw.get("title") or "Data", 40) or "Data"
         series_out.append({"name": sname, "values": values})
 
@@ -826,19 +976,8 @@ def normalize_chart_spec(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _write_debug_json(task_id: str, records: list[Dict[str, Any]]) -> None:
-    """Ghi hồ sơ dựng biểu đồ ra file debug theo task_id."""
-    if not records:
-        return
-    try:
-        _DEBUG_DIR.mkdir(parents=True, exist_ok=True)
-        path = _DEBUG_DIR / f"{task_id}_charts.json"
-        path.write_text(
-            json.dumps(records, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        print(f"[slide_charts] debug metadata: {path}")
-    except Exception as e:
-        print(f"[slide_charts] debug metadata error: {e}")
+    """Ghi các bản ghi dựng biểu đồ ra outputs/debug/<task>_charts.json để xem lại khi cần."""
+    _write_debug_json_base(task_id, "charts", records)
 
 
 def _write_quality_report(task_id: str, records: list[Dict[str, Any]]) -> None:
@@ -975,9 +1114,17 @@ async def _rescue_planned_charts_with_ai(
     rescued: Dict[int, Dict[str, Any]] = {}
     for idx in sorted(set(missing)):
         slide = slides[idx]
+        # Nguồn thường có nhiều bộ số (doanh thu, tăng trưởng...). Báo cho AI bộ nào đã vẽ ở slide khác để nó lấy
+        # đúng bộ số của slide này, thay vì lấy lại bộ đầu tiên rồi bị loại vì trùng.
+        charted = [
+            f"{spec.get('title') or ''}: {[s.get('values') for s in spec.get('series') or []]}"
+            for other, spec in sorted({**out, **rescued}.items()) if other != idx
+        ]
         context = " ".join([
             _slide_context(slide, max_chars=1200),
             f"USER REQUEST AND SOURCE (the data may be stated here): {raw_content[:3000]}",
+            (f"ALREADY CHARTED ON OTHER SLIDES, do not chart these numbers again; use the numbers this slide is about: "
+             f"{'; '.join(charted)}") if charted else "",
         ])
         try:
             raw = await content_extractor.extract_chart_spec({"context": context, "slide": slide})
@@ -997,6 +1144,14 @@ async def _rescue_planned_charts_with_ai(
         if status == "created":
             rescued[idx] = spec
             print(f"[slide_charts] slide {idx} chart: AI rescue {spec['chart_type']} {len(spec['labels'])} point(s)")
+    # Biểu đồ cứu được trùng số liệu (hay chỉ là một phần số) của biểu đồ đã có ở slide khác thì bỏ: một bộ số
+    # chỉ vẽ một lần, và biểu đồ đã qua soát trước được giữ.
+    for idx in [i for i, spec in rescued.items() if any(_covered_by(_chart_points(spec), _chart_points(o)) for o in out.values())]:
+        rescued.pop(idx)
+        for rec in debug_records:
+            if rec.get("slide_index") == idx and rec.get("context") == "ai_rescue_for_planned_chart":
+                rec["status"] = "duplicate_rejected"
+        print(f"[slide_charts] slide {idx} AI rescue dropped: same data as a chart on another slide")
     if rescued:
         rescued, debug_records = await review_visual_data_specs(
             content_extractor, structured, rescued, debug_records, kind="chart", raw_content=raw_content,
@@ -1014,8 +1169,14 @@ async def build_chart_specs_for_slides(
     table_indices: Optional[Set[int]] = None,
     raw_content: str = "",
     visual_plan: Optional[Dict[int, str]] = None,
+    values_from_source: bool = False,
 ) -> Dict[int, Dict[str, Any]]:
-    """Trả về {slide_index: đặc tả biểu đồ có thể chỉnh sửa} cho các slide nhiều số liệu."""
+    """Trả về {slide_index: đặc tả biểu đồ có thể chỉnh sửa} cho các slide nhiều số liệu.
+
+    values_from_source: khi tạo bài mới, raw_content là toàn bộ lời nhắn và tài liệu của người dùng, nên biểu đồ
+    có số không nằm trong đó bị bỏ (xem chart_values_in_source). Lúc sửa bài, raw_content chỉ là lời yêu cầu sửa,
+    còn số liệu nằm sẵn trong bài cũ, nên bước này không chạy.
+    """
     slides = structured.get("slides") or []
     if not slides:
         return {}
@@ -1290,6 +1451,10 @@ async def build_chart_specs_for_slides(
         if planned_visual and planned_visual != "chart":
             out.pop(idx, None)
 
+    for idx in [i for i, spec in out.items() if not _has_distinct_labels(spec)]:
+        out.pop(idx)
+        debug_records.append({"slide_index": idx, "context": "labels", "status": "repeated_labels"})
+        print(f"[slide_charts] slide {idx} chart dropped: its category labels repeat")
     out, debug_records = await review_visual_data_specs(
         content_extractor,
         structured,
@@ -1302,6 +1467,17 @@ async def build_chart_specs_for_slides(
         content_extractor, structured, out, debug_records,
         skip=skip, raw_content=raw_content, visual_plan=visual_plan,
     )
+    if values_from_source:
+        for idx in [i for i, spec in out.items() if not chart_values_in_source(spec, raw_content)]:
+            spec = out.pop(idx)
+            debug_records.append({
+                "slide_index": idx,
+                "title": str((slides[idx] or {}).get("title") or "") if 0 <= idx < len(slides) else "",
+                "context": "source_values",
+                "spec": spec,
+                "status": "values_not_in_source",
+            })
+            print(f"[slide_charts] slide {idx} chart dropped: its values are not in the user's request or source")
     if task_id:
         _write_debug_json(task_id, debug_records)
         _write_quality_report(task_id, debug_records)

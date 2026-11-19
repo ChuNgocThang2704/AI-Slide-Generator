@@ -7,7 +7,6 @@ nơi dưới dạng ảnh thật.
 
 from __future__ import annotations
 
-import os
 import time
 from typing import Any, Dict, List
 
@@ -16,7 +15,11 @@ import httpx
 from services.llm.health import host_is_unreachable
 from services.llm.telemetry import infer_call_purpose, monotonic_start, record_llm_call
 
-from core.config import GCP_PROJECT_ID, GCP_REGION, GCP_VERTEX_AI_ENABLE, GEMINI_TIMEOUT_SEC
+from core.config import (
+    GCP_PROJECT_ID, GCP_REGION, GCP_VERTEX_AI_ENABLE, GEMINI_TIMEOUT_SEC, LLM_PRIMARY_COOLDOWN_SEC,
+    LLM_PRIMARY_TIMEOUT_SEC,
+    llm_primary_api_key, llm_primary_base_url, llm_primary_model,
+)
 
 
 _PRIMARY_HOST_DOWN_UNTIL = [0.0]  # monotonic deadline: the self-hosted LLM host is unreachable, go straight to Gemini
@@ -35,12 +38,12 @@ def strip_think(text: str) -> str:
 
 def primary_host_model() -> str:
     """Tên model trên máy AI tự host (LLM_PRIMARY_MODEL)."""
-    return os.getenv("LLM_PRIMARY_MODEL", "").strip()
+    return llm_primary_model()
 
 
 def primary_host_ready() -> bool:
     """Đã cấu hình máy AI tự host và máy không đang bị tạm bỏ qua vì không nối được."""
-    return bool(os.getenv("LLM_PRIMARY_BASE_URL", "").strip()) and time.monotonic() >= _PRIMARY_HOST_DOWN_UNTIL[0]
+    return bool(llm_primary_base_url()) and time.monotonic() >= _PRIMARY_HOST_DOWN_UNTIL[0]
 
 
 async def _primary_host_completion(
@@ -48,14 +51,19 @@ async def _primary_host_completion(
     *,
     owner: Any = None,
     purpose: str = "unspecified",
-    timeout_sec: float = 120.0,
+    timeout_sec: float | None = None,
 ) -> str | None:
     """Gọi máy AI tự host (LLM_PRIMARY_BASE_URL) một lần; lỗi thì trả None để lời gọi này chuyển sang nơi khác.
 
     Máy tự host là nơi được ưu tiên cho mọi lời gọi. Chỉ khi không nối được tới máy (máy chưa thuê, đã tắt) thì cả
     máy mới bị tạm bỏ qua một thời gian; trả lời chậm hay lỗi HTTP chỉ làm hỏng riêng lời gọi đó.
+
+    timeout_sec mặc định là LLM_PRIMARY_TIMEOUT_SEC trong core/config.py. Trước đây mặc định là 120 giây cứng nên
+    giá trị cấu hình chỉ có tác dụng ở một chỗ gọi; trên GPU 16 GB một lời gọi lập dàn ý dài vượt 120 giây và bị cắt.
     """
-    base = os.getenv("LLM_PRIMARY_BASE_URL", "").strip().rstrip("/")
+    if timeout_sec is None:
+        timeout_sec = float(LLM_PRIMARY_TIMEOUT_SEC)
+    base = llm_primary_base_url()
     if not base or not primary_host_ready():
         return None
     body = dict(payload)
@@ -64,12 +72,13 @@ async def _primary_host_completion(
     if "qwen3" in str(body["model"]).lower():
         # Qwen3.x có chế độ suy nghĩ; các lời gọi ở đây cần trả lời ngắn, đúng khuôn, nên tắt đi.
         body["chat_template_kwargs"] = {"enable_thinking": False}
-    key = os.getenv("LLM_PRIMARY_API_KEY", "").strip()
+    key = llm_primary_api_key()
     started = monotonic_start()
     status, error = "error", None
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_sec, connect=5.0)) as client:
             async def _post(data: Dict[str, Any]) -> httpx.Response:
+                """Gửi một lời gọi chat tới máy AI tự host (API kiểu OpenAI), kèm khoá nếu có."""
                 return await client.post(
                     f"{base}/v1/chat/completions",
                     json=data,
@@ -93,8 +102,7 @@ async def _primary_host_completion(
             # The host is only rented for demos: each unreachable attempt in a row doubles the wait (3 min up to
             # 30), so an absent host costs one short connect attempt every half hour instead of every call.
             _PRIMARY_HOST_FAILURES[0] += 1
-            base_wait = float(os.getenv("LLM_PRIMARY_COOLDOWN_SEC", "180"))
-            cooldown = min(1800.0, base_wait * (2 ** (_PRIMARY_HOST_FAILURES[0] - 1)))
+            cooldown = min(1800.0, LLM_PRIMARY_COOLDOWN_SEC * (2 ** (_PRIMARY_HOST_FAILURES[0] - 1)))
             _PRIMARY_HOST_DOWN_UNTIL[0] = time.monotonic() + cooldown
             print(f"[LLMClient] primary LLM host unreachable ({type(exc).__name__}); using Gemini for the "
                   f"next {int(cooldown)}s")

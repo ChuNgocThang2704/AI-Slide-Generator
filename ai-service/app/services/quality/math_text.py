@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict
 
+from services.quality.technical import _code_text
+
 _COMMANDS = {
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "theta": "θ",
     "lambda": "λ", "mu": "μ", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "phi": "φ", "varphi": "φ",
@@ -108,6 +110,10 @@ def _restore_eaten(text: str) -> str:
 def plain_math(text: Any) -> Any:
     """Đổi mọi công thức LaTeX trong một chuỗi thành chữ thuần; giá trị không phải chuỗi trả lại nguyên."""
     if not isinstance(text, str):
+        return text
+    # Code is kept as written: in a program "\n" is an escaped newline and "\t" a tab, so the code line
+    # 'q = 11\ne = 3' must not become 'q = 11≠ = 3' through the LaTeX command \ne.
+    if _code_text(text)[1]:
         return text
     text = _restore_eaten(text)
     if "$" not in text and "\\" not in text:

@@ -29,6 +29,7 @@ tasks/queue (Redis)                               trạng thái, tiến độ th
         ▲
 GET /api/status/{task_id}                         api/routes/tasks.py — giao diện hỏi tiến độ
 
+POST /api/revise-outline      → deck/outline_revision                       AI sửa dàn ý đang duyệt
 POST /api/revise-slide-spec   → tasks/revision_job → revision/revise_deck     sửa bài theo lời nhắn
 POST /api/lecture-script/*    → lecture_script/jobs                             kịch bản giảng (tính năng riêng)
 ```

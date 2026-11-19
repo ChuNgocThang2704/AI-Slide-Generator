@@ -45,7 +45,7 @@ export function GenerationPreview({ preview, revealed = false, placeholders = 0,
     <div className="gen-preview">
       <p className="gen-preview-label">
         {!slides.length
-          ? tr('Bản xem trước sẽ hiện khi AI lập xong dàn ý')
+          ? tr('Bản xem trước sẽ hiện khi có bản nháp đầu tiên')
           : preview.stage === 'outline' ? tr('Dàn ý đã lập — đang viết nội dung') : tr('Bản nháp — đang soát và hoàn thiện')}
       </p>
       <div className={`gen-preview-grid${revealed ? ' is-revealed' : ''}${slides.length ? '' : ' is-empty'}`} aria-hidden="true">

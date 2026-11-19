@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
+from core.errors import InvalidOutline, OutlineExpired
 from services.deck.outline_first import OutlineReady, merge_reviewed_outline
 
 
@@ -51,21 +52,23 @@ async def approved_outline_for(
 ) -> Dict[str, Any]:
     """Dàn ý người dùng đã duyệt, kèm nguồn đã chuẩn bị, để giao cho bước viết bài.
 
-    Báo `LookupError` khi dàn ý không còn (quá hạn lưu), `ValueError` khi dàn ý người dùng gửi không hợp lệ hoặc
+    Báo `OutlineExpired` khi dàn ý không còn (quá hạn lưu), `InvalidOutline` khi dàn ý người dùng gửi không hợp lệ hoặc
     vượt số slide của gói. Không gửi dàn ý sửa (`reviewed_json` rỗng) nghĩa là giữ nguyên dàn ý AI lập.
     """
     context = await queue.load_outline_context(outline_task_id)
     if not isinstance(context, dict) or not isinstance(context.get("plan"), dict):
-        raise LookupError("The outline has expired; plan it again.")
+        raise OutlineExpired()
     plan = context["plan"]
     if reviewed_json:
         try:
             reviewed = json.loads(reviewed_json)
         except (TypeError, ValueError) as error:
-            raise ValueError("The reviewed outline is not valid JSON.") from error
+            raise InvalidOutline(message="Dàn ý đã duyệt không đọc được (JSON không hợp lệ).") from error
         if not isinstance(reviewed, list):
-            raise ValueError("The reviewed outline must be a list of slides.")
+            raise InvalidOutline(message="Dàn ý đã duyệt phải là danh sách các slide.")
         plan = merge_reviewed_outline(plan, reviewed)
     if len(plan.get("outline") or []) > max_slides:
-        raise ValueError(f"The outline has more slides than the plan allows ({max_slides}).")
+        raise InvalidOutline(
+            message=f"Dàn ý có nhiều slide hơn mức gói cho phép ({max_slides} slide).", data={"max_slides": max_slides},
+        )
     return {**context, "plan": plan}
