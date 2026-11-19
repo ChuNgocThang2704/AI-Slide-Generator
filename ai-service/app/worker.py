@@ -6,7 +6,6 @@ báo "còn sống" để API biết có worker, và dừng gọn khi nhận Ctrl
 services/tasks/runner.py, cùng một chỗ mà API dùng khi không có worker.
 """
 import asyncio
-import os
 import signal
 import sys
 
@@ -18,6 +17,7 @@ if hasattr(sys.stderr, "reconfigure"):
 
 
 from api.deps import build_app_services
+from core.config import WORKER_CONCURRENCY
 from services.tasks.queue import RedisQueue
 from services.tasks.runner import run_task
 
@@ -26,16 +26,18 @@ def _print_worker_banner():
     """In cấu hình chính của worker lúc khởi động (Redis, model, địa chỉ AI, địa chỉ ảnh)."""
     try:
         from core.config import (
-            LLM_MODEL,
-            REDIS_URL,
-            REDIS_OFFLOAD_WHEN_WORKER_ALIVE,
+            GEMINI_MODEL,
             IMAGE_GEN_API_BASE_URL,
+            REDIS_OFFLOAD_WHEN_WORKER_ALIVE,
+            REDIS_URL,
+            llm_primary_base_url,
+            llm_primary_model,
         )
         print("=" * 60)
         print("  Slide queue worker")
         print(f"  REDIS_URL            : {REDIS_URL}")
-        print(f"  LLM_MODEL            : {LLM_MODEL}")
-        print(f"  LLM_PRIMARY_BASE_URL : {os.getenv('LLM_PRIMARY_BASE_URL') or '(empty: Gemini only)'}")
+        print(f"  GEMINI_MODEL         : {GEMINI_MODEL}")
+        print(f"  LLM_PRIMARY          : {llm_primary_base_url() or '(empty: Gemini only)'} {llm_primary_model()}")
         print(f"  IMAGE_GEN_API_BASE_URL: {IMAGE_GEN_API_BASE_URL or '(empty)'}")
         print(f"  REDIS_OFFLOAD_ACTIVE : {REDIS_OFFLOAD_WHEN_WORKER_ALIVE}")
         print("=" * 60)
@@ -51,7 +53,7 @@ class TaskWorker:
     _BLPOP_TIMEOUT = 10
     # Decks a worker builds at once. The project waits for its deck from the moment it is sent, queue
     # time included, so lecturers who start together must not wait in a line one deck long.
-    _CONCURRENCY = max(1, int(os.getenv("WORKER_CONCURRENCY", "3")))
+    _CONCURRENCY = WORKER_CONCURRENCY
 
     def __init__(self):
         """Tạo các đối tượng dùng chung (hàng đợi Redis...) bằng cùng hàm mà API dùng (dependencies.py)."""

@@ -29,7 +29,6 @@ export const projectService = {
     fileName = null,
     fileSize = null,
     sourceDocId = null,
-    fastMode = false,
     presentationMode = 'auto',
     // Writes the deck from the outline the user reviewed (see planOutline) instead of planning a new one.
     reviewedOutline = null
@@ -37,7 +36,6 @@ export const projectService = {
     const response = await apiClient.post('/document/projects', {
       prompt: prompt || title,
       templateId,
-      fastMode,
       presentationMode,
       sourceDocId,
       fileUrl: sourceDocId ? null : fileUrl,
@@ -158,12 +156,6 @@ export const projectService = {
     return normalizeApiResponse(response.data);
   },
 
-  // Lấy danh sách exports (PDF, PPTX...)
-  async getExports(projectId) {
-    const response = await apiClient.get(`/document/projects/${projectId}/exports`);
-    return normalizeApiResponse(response.data);
-  },
-
   // Lấy tiến độ xử lý của project
   async getProgress(id) {
     const response = await apiClient.get(`/document/projects/${id}/progress`);
@@ -188,7 +180,7 @@ export const projectService = {
 // ─────────────────────────────────────────────
 export const documentService = {
   // Upload file
-  async upload(file) {
+  async upload(file, onProgress) {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -199,15 +191,19 @@ export const documentService = {
         headers: {
           'Content-Type': 'multipart/form-data',
         },
+        onUploadProgress: onProgress ? (event) => {
+          const total = Number(event.total) || file.size || 1;
+          onProgress(Math.min(100, Math.round((event.loaded / total) * 100)));
+        } : undefined,
       }
     );
     return normalizeApiResponse(response.data);
   },
 
   // Lấy danh sách documents của user
-  async getAll(page = 0, size = 10, search = '') {
+  async getAll(page = 0, size = 10, search = '', sortBy = 'createdAt', sortDirection = 'desc') {
     const response = await apiClient.get('/document/source-documents', {
-      params: { page, size, search },
+      params: { page, size, search, sortBy, sortDirection },
     });
     return normalizeApiResponse(response.data);
   },

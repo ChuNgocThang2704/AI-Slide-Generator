@@ -1,115 +1,132 @@
-# Document Service - Project Orchestrator & Document Processor (Quản lý & Điều phối Sinh Slide)
+# Document Service - Điều phối tạo & chỉnh sửa slide bằng AI
 
 ## 1. Giới thiệu
-Document Service là dịch vụ hạt nhân điều phối nghiệp vụ tạo slide bằng AI. Nó quản lý project, tài liệu nguồn, slide pages và task AI; gọi bất đồng bộ sang Python AI Service để nhận deck JSON. Frontend render, chỉnh sửa và xuất PDF/PPTX từ dữ liệu này.
+Document Service là dịch vụ trung tâm của nghiệp vụ tạo slide. Dịch vụ quản lý bài trình chiếu (project), tài liệu nguồn, từng trang slide, nhật ký tác vụ AI và bộ kịch bản bài giảng. Việc sinh nội dung do `ai-service` (Python/FastAPI) thực hiện; Document Service gọi sang đó, theo dõi tiến độ, lưu kết quả thành các trang slide rồi trừ hạn mức qua `subscription-service`. Frontend tự dựng giao diện, chỉnh sửa và xuất PDF/PPTX từ dữ liệu trang này.
 
 ---
 
-## 2. Công nghệ Sử dụng
-- **Framework**: Java 21, Spring Boot 3.x, Spring Web.
-- **Giao tiếp nội bộ**: **Spring Cloud OpenFeign** (gọi dịch vụ `subscription-service` để kiểm tra và trừ quota), RestTemplate (gọi API của `ai-service`).
-- **Cơ sở dữ liệu**: **MySQL** (`document_service_db`).
-- **Lưu trữ tập tin**: AWS SDK for Java (S3 / MinIO Integration) dùng để lưu tài liệu nguồn và media liên quan.
-- **Hàng đợi thông điệp**: RabbitMQ (báo sự kiện tạo slide hoàn thành).
+## 2. Công nghệ
+- Java 21, Spring Boot 3.2, Spring Security (JWT HS256), Spring Data JPA/Hibernate, Spring Cloud OpenFeign, `@Async` cho các tác vụ chạy lâu.
+- **MySQL** (`document_service_db`): Địa chỉ mặc định có `createDatabaseIfNotExist=true`.
+- **Redis** làm bộ nhớ đệm cho danh sách bài trình chiếu (cache `projects`, tự xóa khi có thay đổi).
+- **S3** (AWS S3 mặc định, hoặc kho tương thích S3 nếu đặt `AWS_S3_ENDPOINT`) lưu tài liệu nguồn và tệp slide của bộ kịch bản.
+- Gọi `ai-service` bằng HTTP (`RestTemplate`), gọi `subscription-service` bằng OpenFeign (`SubscriptionClient`).
+- Cổng mặc định `8082`, `context-path` là `/api/document`. Giới hạn tải lên 50MB.
 
 ---
 
-## 3. Các Tính năng Chính & Luồng Nghiệp vụ
+## 3. Cấu trúc xử lý
 
-### 3.1. Quản lý Dự án & Tài liệu tải lên
-- Hỗ trợ tải lên file gốc của người dùng lên Object Storage (S3/MinIO).
-- Lưu trữ siêu dữ liệu (metadata) của tài liệu và cấu trúc của từng trang slide chi tiết dưới MySQL.
-
-### 3.2. Điều phối tiến trình AI
-Dịch vụ điều phối quy trình sinh slide qua các bước:
-1. **Khởi tạo**: Gửi yêu cầu phân tích tài liệu tới `/api/generate-slide-spec` của FastAPI `ai-service` bằng liên kết file S3. Nhận về mã tác vụ `ai_task_id`.
-2. **Sinh deck JSON**: Worker trích xuất nội dung, sinh text/notes, bảng, biểu đồ và ảnh rồi trả spec hoàn chỉnh.
-3. **Đồng bộ**: Client poll `/progress`; khi hoàn thành, Document Service lưu `slide_pages` để FE render và autosave chỉnh sửa thủ công.
-4. **AI revise**: `/projects/{id}/revise` gửi prompt tự nhiên cùng task thành công gần nhất. AI tự xác định phạm vi; FE poll rồi tải lại `/pages`.
-5. **Khôi phục an toàn**: Nếu revise thất bại, project giữ lại `aiTaskId` của deck thành công trước đó và hoàn revision quota.
-6. **Xuất file**: FE sở hữu renderer/export PDF và PPTX editable; Document Service lưu dữ liệu trang làm nguồn đồng bộ.
-
----
-
-## 4. Cấu trúc Bảng Cơ sở dữ liệu (MySQL)
-
-- **`source_documents`**: Lưu trữ tài liệu gốc (id, user_id, file_name, file_type, file_size, url, các cột audit).
-- **`projects`**: Lưu trữ dự án (id, name, owner_id, source_doc_id, template_id, initial_prompt, slide_url, status, ai_task_id, các cột audit).
-- **`slide_pages`**: Nội dung slide chi tiết (id, project_id, page_index, title, bullets, notes, chart, table_data, rich_text, elements, image_url, layout, primary_visual, likely_multi_pptx_slides, các cột audit).
-- **`ai_task_logs`**: Lịch sử chạy tác vụ AI (id, project_id, task_type, status, error_message, started_at, completed_at, các cột audit).
-- **`project_exports`**: Lịch sử xuất bản slide ra file cứng (id, project_id, export_type, s3_url, các cột audit).
+| Lớp | Trách nhiệm |
+|---|---|
+| `ProjectService` | Tạo bài, lập dàn ý, chạy sinh slide bất đồng bộ, tiến độ, hủy tác vụ, danh sách và xóa bài |
+| `SlideDeckService` | Chuyển bản deck JSON do AI trả về thành các trang slide, giữ lại phần người dùng đã sửa |
+| `SlidePageService` | Đọc, sửa từng trang và đồng bộ toàn bộ trang slide |
+| `SlideRevisionService` | Nhờ AI chỉnh sửa bài đã có (quota, gọi AI, lưu hoặc khôi phục khi lỗi) |
+| `ProjectStatisticsService` | Số liệu thống kê cho statistic-service và trang cá nhân |
+| `ProjectImageProxyService` | Tải ảnh của một bài qua máy chủ, chỉ cho phép địa chỉ thuộc bài đó |
+| `ProjectNameGenerator`, `TextEncodingFixer` | Đặt tên bài từ yêu cầu; sửa chữ tiếng Việt bị lỗi mã hóa hai lần |
+| `SourceDocumentService` | Tải lên, liệt kê, xóa tài liệu nguồn |
+| `LectureScriptService`, `ScriptSetService` | Kịch bản bài giảng và các bộ kịch bản đã lưu |
+| `AiService` | Gọi `ai-service` |
 
 ---
 
-## 5. Cấu hình & Biến Môi trường
+## 4. Luồng nghiệp vụ chính
 
-Các cấu hình chính được định nghĩa trong file `application.yml`. Hãy khai báo các biến này trong file `.env` gốc mà không viết cứng giá trị bí mật:
+### 4.1. Tạo bài trình chiếu
+1. (Tùy chọn) **Lập dàn ý**: `POST /outline` trả về `taskId`; `GET /outline/{taskId}` xem kết quả; `POST /outline/{taskId}/revise` nhờ AI sửa dàn ý. Bước này chưa tạo bài và chưa trừ hạn mức. Chỉ người đã lập dàn ý mới đọc hoặc dùng được nó (danh sách này lưu trong bộ nhớ của tiến trình).
+2. `POST /projects` tạo bài với trạng thái mới tạo. Nguồn nội dung là tài liệu đã tải lên (`sourceDocId`) hoặc địa chỉ tệp (`fileUrl`, `fileName`, `fileSize`), hoặc chỉ là yêu cầu (prompt) bằng văn bản; kèm, mẫu giao diện, chế độ (`lecture` bài giảng hoặc `presentation` thuyết trình) và dàn ý đã duyệt.
+3. Trước khi tạo, dịch vụ kiểm tra hạn mức `MAX_SLIDES_PER_DAY` và tính cả các bài đang tạo trong 25 phút gần nhất, để nhiều yêu cầu cùng lúc không cùng vượt hạn mức. Các yêu cầu tạo của cùng một người dùng được xếp hàng từng cái một.
+4. `generateSlidesAsync` (chạy nền) gửi yêu cầu sang `ai-service` (`/api/generate-slide-spec`), lấy `ai_task_id`, đợi kết quả, lưu `slide_pages`, rồi **trừ hạn mức khi bài hoàn thành**.
+5. Frontend gọi `GET /projects/{id}/progress` để theo dõi (`processing`, `completed`, `failed`) và `GET /projects/{id}/task-logs` để xem nhật ký. `POST /projects/{id}/cancel` hủy tác vụ đang chạy, đánh dấu bài thất bại.
 
-```yaml
-server:
-  port: ${DOCUMENT_SERVICE_PORT} # Cổng chạy (Mặc định: 8082)
-  servlet:
-    context-path: /api/document
+### 4.2. Import slide từ PowerPoint
+`POST /projects/import` (tên và mẫu giao diện) tạo một bài rỗng **không qua bước sinh bằng AI**; frontend đã đọc xong tệp `.pptx` (qua template-service) rồi điền các trang ngay sau đó bằng `POST /projects/{id}/pages/sync`.
 
-spring:
-  servlet:
-    multipart:
-      max-file-size: 50MB
-      max-request-size: 50MB
-  datasource:
-    url: ${DOC_DB_URL}         # jdbc:mysql://<host>:<port>/document_service_db
-    username: ${DOC_DB_USERNAME}
-    password: ${DOC_DB_PASSWORD}
-  data:
-    redis:
-      url: ${REDIS_URL}
-  rabbitmq:
-    host: ${RABBIT_HOST}
-    port: ${RABBIT_PORT}
-    username: ${RABBIT_USER}
-    password: ${RABBIT_PASS}
-    virtual-host: ${RABBIT_VHOST}
-    ssl:
-      enabled: ${RABBIT_SSL_ENABLED}
+### 4.3. Chỉnh sửa
+- **Thủ công**: `POST /projects/{projectId}/pages/{pageId}` sửa một trang; `POST /projects/{id}/pages/sync` đồng bộ toàn bộ trang (thêm, xóa, đổi thứ tự).
+- **Nhờ AI** (`POST /projects/{id}/revise`): kiểm tra và **trừ trước** hạn mức `MAX_REVISIONS_PER_DAY`, gửi yêu cầu cùng deck hiện tại sang AI. Nếu thất bại thì hoàn lại hạn mức và khôi phục tác vụ thành công trước đó, bài không bị hỏng. Frontend theo dõi tiến độ rồi tải lại các trang.
+- `POST /projects/{id}` đổi tên hoặc thông tin bài.
 
-jwt:
-  signerKey: ${JWT_SIGNER_KEY}
+### 4.4. Tài liệu nguồn
+`POST /source-documents/upload` nhận PDF hoặc DOCX và lưu vào S3 theo khóa `documents/<userId>/<uuid>_<tên>`. Chỉ chủ sở hữu được dùng hoặc xóa tài liệu của mình.
 
-app:
-  rabbitmq:
-    queue: ${RABBIT_QUEUE}
-  ai:
-    url: ${AI_URL} # Địa chỉ API của Python FastAPI AI Service
-  subscription-service:
-    url: ${APP_SUBSCRIPTION_SERVICE_URL} # Địa chỉ API nội bộ của Subscription Service
+### 4.5. Kịch bản bài giảng (`/lecture-script`)
+Từ một bộ slide `.pptx`, AI viết lời thoại cho từng slide. Người dùng có thể nhờ AI sửa hoặc dịch, xuất ra Excel (`/export`) hoặc ghi lời thoại vào ghi chú của slide rồi xuất `.pptx` (`/export-pptx`). Các bộ kịch bản được lưu trong bảng `script_sets` (`/sets`), cùng tệp slide gốc lưu trên S3.
 
-aws:
-  access-key: ${AWS_ACCESS_KEY}
-  secret-key: ${AWS_SECRET_KEY}
-  region: ${AWS_REGION}
-  s3:
-    bucket: ${AWS_S3_BUCKET}
+### 4.6. Thống kê nội bộ
+`GET /internal/projects/dashboard-stats` và `/internal/projects/user-stats` phục vụ statistic-service. Gateway chặn `/internal/`, nên chỉ các service gọi trực tiếp với nhau mới dùng được.
+
+---
+
+## 5. Bảng cơ sở dữ liệu (MySQL)
+
+| Bảng | Nội dung |
+|---|---|
+| `projects` | id, name, owner_id, source_doc_id, template_id, initial_prompt, slide_url, status, ai_task_id, presentation_mode, learning_objectives, deck_master |
+| `slide_pages` | id, project_id, page_index, title, bullets, notes, chart, table_data, rich_text, elements, image_url, layout, primary_visual, likely_multi_pptx_slides, pedagogical_role, source_pages |
+| `ai_task_logs` | id, project_id, task_type, status, error_message, started_at, completed_at |
+| `source_documents` | id, user_id, file_name, file_type, file_size, url |
+| `script_sets` | id, user_id, name, prompt, item_count, total_words, total_minutes, content |
+
+Mọi bảng có cột audit (`created_at`, `updated_at`, `created_by`, `updated_by`) và `is_active` (xóa mềm).
+
+---
+
+## 6. Danh sách API
+
+Đường dẫn dưới đây chưa gồm `/api/document`. Qua Gateway địa chỉ đầy đủ là `/api/document/...`. Mọi API cần JWT, trừ `/internal/**` và `/actuator/**`; mỗi người dùng chỉ truy cập được dữ liệu của mình.
+
+| Nhóm | Phương thức và đường dẫn |
+|---|---|
+| Dàn ý | `POST /outline`, `GET /outline/{taskId}`, `POST /outline/{taskId}/revise` |
+| Bài trình chiếu | `POST /projects`, `POST /projects/import`, `GET /projects` (tìm kiếm, phân trang), `GET /projects/{id}`, `POST /projects/{id}`, `DELETE /projects` (theo danh sách id) |
+| Tiến độ | `GET /projects/{id}/progress`, `GET /projects/{id}/task-logs`, `POST /projects/{id}/cancel` |
+| Chỉnh sửa | `GET /projects/{id}/pages`, `POST /projects/{projectId}/pages/{pageId}`, `POST /projects/{id}/pages/sync`, `POST /projects/{id}/revise`, `POST /theme-brief` |
+| Ảnh | `GET /projects/{id}/image-proxy` |
+| Tài liệu nguồn | `POST /source-documents/upload`, `GET /source-documents`, `GET /source-documents/{id}`, `GET /source-documents/{id}/view`, `GET /source-documents/view-url`, `DELETE /source-documents` |
+| Kịch bản | `POST /lecture-script`, `/revise`, `/translate`, `GET /status/{taskId}`, `POST /export`, `POST /export-pptx`, `GET\|POST /sets`, `GET\|PUT\|DELETE /sets/{id}`, `PUT /sets/{id}/decks/{itemId}` (đều dưới `/lecture-script`) |
+| Nội bộ | `GET /internal/projects/dashboard-stats`, `GET /internal/projects/user-stats` |
+
+---
+
+## 7. Cấu hình & biến môi trường
+
+| Biến | Mặc định | Ý nghĩa                     |
+|---|--|-----------------------------|
+| `DOCUMENT_SERVICE_PORT` | `8082` | Cổng                        |
+| `DOC_DB_URL` | `document_service_db` | MySQL                       |
+| `DOC_DB_USERNAME`, `DOC_DB_PASSWORD` | | Tài khoản CSDL              |
+| `REDIS_URL` | `redis://localhost:6379` | Redis (bộ nhớ đệm)          |
+| `JWT_SIGNER_KEY` | | Khóa ký JWT                 |
+| `AI_URL` | | Địa chỉ `ai-service`        |
+| `APP_SUBSCRIPTION_SERVICE_URL` | `http://localhost:8084` | Địa chỉ subscription-service |
+| `AWS_ACCESS_KEY`, `AWS_SECRET_KEY` | không có | **Bắt buộc**, khóa truy cập S3 |
+| `AWS_REGION` | `ap-southeast-1` | Vùng của bucket             |
+| `AWS_S3_BUCKET` | không có | **Bắt buộc**, tên bucket    |
+| `AWS_S3_ENDPOINT`, `AWS_S3_PUBLIC_ENDPOINT` | rỗng | Chỉ đặt khi dùng S3 |
+| `RABBIT_HOST`, `RABBIT_USER`, `RABBIT_PASS`, `RABBIT_VHOST` | không có | Khai báo bắt buộc cho RabbitMQ |
+
+---
+
+## 8. Chạy dự án
+
+### Docker Compose
+```bash
+docker compose up -d --build document-service
+```
+Cần MySQL, Redis; để sinh slide cần thêm `ai-service`, `ai-worker` và `subscription-service`.
+
+### Chạy trực tiếp
+Yêu cầu: JDK 21, MySQL, Redis, một bucket S3.
+```bash
+mvn clean package -DskipTests
+java -jar target/document-service-0.0.1-SNAPSHOT.jar
 ```
 
----
-
-## 6. Danh sách API Endpoints
-
-| Phương thức | Đường dẫn API | Xác thực JWT | Mô tả |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/document/projects` | Có | Tải file tài liệu, chọn mẫu slide và khởi chạy sinh dàn bài bằng AI |
-| `GET` | `/api/document/projects/{id}/progress` | Có | Lấy tiến độ xử lý và nhật ký chạy tác vụ AI |
-| `GET` | `/api/document/projects/{id}/pages` | Có | Lấy nội dung danh sách slide (dạng nháp hoặc bản cuối) |
-| `POST` | `/api/document/projects/{id}/pages/sync` | Có | Đồng bộ nội dung slide người dùng đã sửa về CSDL |
-| `POST` | `/api/document/projects/{id}/revise` | Có | Gửi các yêu cầu/nhận xét chỉnh sửa slide gửi lại AI |
-
----
-
-## 7. Hướng dẫn Khởi chạy Local
-1. Chạy MySQL và tạo database `document_service_db`.
-2. Khởi động MinIO (hoặc AWS S3) tạo bucket như cấu hình.
-3. Chạy lệnh:
-   ```bash
-   mvn clean package -DskipTests
-   java -jar target/document-service-0.0.1-SNAPSHOT.jar
-   ```
+### Chạy test
+```bash
+mvn test
+```
+Có test cho `ImportedSlideReviser`, `ProjectNameGenerator` và `TextEncodingFixer`. Test nạp context (`DocumentServiceApplicationTests`) cần MySQL.

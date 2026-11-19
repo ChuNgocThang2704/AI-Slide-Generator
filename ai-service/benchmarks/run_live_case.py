@@ -17,7 +17,9 @@ def _json_request(url: str, data: bytes | None = None, *, content_type: str = "a
     headers = {"Content-Type": content_type} if data else {}
     request = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+        reply = json.load(response)
+    # Every ai-service reply is {"code", "message", "data"}; the caller wants the data.
+    return reply["data"] if isinstance(reply, dict) and {"code", "message", "data"} <= set(reply) else reply
 
 
 def _submission_payload(case: dict) -> tuple[bytes, str]:

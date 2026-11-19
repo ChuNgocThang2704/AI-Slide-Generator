@@ -40,8 +40,10 @@ export default function LayoutLab() {
   const shape = params.get('shape') || 'medium';
   const scale = Number(params.get('scale')) || 0.5;
   const variantKind = kind === 'table' ? 'data' : kind;
-  const variants = LAYOUT_VARIANTS[variantKind] || [];
-  const slides = useMemo(() => variants.map((v) => ({ variant: v, slide: make(kind, v.id, shape) })), [variants, kind, shape]);
+  const slides = useMemo(() => {
+    const variants = LAYOUT_VARIANTS[variantKind] || [];
+    return variants.map((variant) => ({ variant, slide: make(kind, variant.id, shape) }));
+  }, [variantKind, kind, shape]);
   return (
     <div style={{ background: '#1b1b24', minHeight: '100vh', padding: 12, display: 'flex', flexWrap: 'wrap', gap: 12 }} data-lab-ready="true">
       {slides.map(({ variant, slide }) => (

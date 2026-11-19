@@ -2,160 +2,359 @@
 !include _style.iuml
 participant "Client" as C
 control "Gateway" as G
+box "Document-service" #FFFFFF
 control "DocumentController" as DC
 control "ProjectService" as PS
-control "ProjectRepository" as PR
-entity "Project" as P
-control "SlidePageRepository" as SPR
-entity "SlidePage" as SP
+control "SlideDeckService" as SDS
 control "AiService" as AS
-participant "SubscriptionService" as SUB
-participant "AIService" as AI
-C -> G : call plan outline
+control "ProjectRepository" as PR
+control "SourceDocumentRepository" as SDR
+control "SlidePageRepository" as SPR
+control "AITaskLogRepository" as ATR
+entity "Project" as PJE
+entity "SourceDocument" as SDE
+entity "AITaskLog" as ATE
+entity "SlidePage" as SPE
+end box
+participant "Subscription-service" as SUB
+participant "AI-service" as AI
+C -> G : create project
 activate C
 activate G
 G -> G : call document-service
-G -> DC : call
-activate DC
-DC -> DC : planOutline()
-DC -> PS : call
-activate PS
-PS -> PS : planOutline()
-PS -> PS : validateGenerationPrompt()
-PS -> SUB : call check quota
-activate SUB
-SUB --> PS : return
-deactivate SUB
-PS -> AS : call
-activate AS
-AS -> AS : planOutline()
-AS -> AI : call generate (outline_only)
-activate AI
-AI --> AS : return task_id
-deactivate AI
-AS --> PS : return
-deactivate AS
-PS --> DC : return
-deactivate PS
-DC --> G : return
-deactivate DC
-G --> C : return
-loop đến khi lập xong dàn ý
-  C -> G : call get outline
-  G -> DC : call
-  activate DC
-  DC -> DC : getOutline()
-  DC -> PS : call
-  activate PS
-  PS -> PS : getOutlineStatus()
-  PS -> AS : call
-  activate AS
-  AS -> AI : call status
-  activate AI
-  AI --> AS : return
-  deactivate AI
-  AS --> PS : return
-  deactivate AS
-  PS --> DC : return
-  deactivate PS
-  DC --> G : return
-  deactivate DC
-  G --> C : return
-end
-opt AI sửa dàn ý
-  C -> G : call revise outline
-  G -> DC : call
-  activate DC
-  DC -> DC : reviseOutline()
-  DC -> PS : call
-  activate PS
-  PS -> PS : reviseOutline()
-  PS -> AS : call
-  activate AS
-  AS -> AS : reviseOutline()
-  AS -> AI : call revise outline
-  activate AI
-  AI --> AS : return json
-  deactivate AI
-  AS --> PS : return
-  deactivate AS
-  PS --> DC : return
-  deactivate PS
-  DC --> G : return
-  deactivate DC
-  G --> C : return
-end
-C -> G : call create project
+activate G
 G -> DC : call
 activate DC
 DC -> DC : createProject()
+activate DC
 DC -> PS : call
 activate PS
 PS -> PS : createProject()
-PS -> SUB : call check quota
+activate PS
+PS -> SUB : call
 activate SUB
+SUB -> SUB : checkQuota()
+activate SUB
+deactivate SUB
 SUB --> PS : return
 deactivate SUB
 PS -> PR : call
 activate PR
-PR -> PR : save()
-PR -> P : call
-activate P
-P -> P : Project()
-P --> PR : return
-deactivate P
+PR -> PR : countByOwnerIdAndStatusAndCreatedAtAfter()
+activate PR
+deactivate PR
 PR --> PS : return
 deactivate PR
-PS -> PS : generateSlidesAsync()
+alt request has fileUrl
+  PS -> SDR : call
+  activate SDR
+  SDR -> SDR : save()
+  activate SDR
+  SDR -> SDE : call
+  activate SDE
+  SDE -> SDE : SourceDocument()
+  activate SDE
+  deactivate SDE
+  SDE --> SDR : return
+  deactivate SDE
+  deactivate SDR
+  SDR --> PS : return
+  deactivate SDR
+else request has sourceDocId
+  PS -> SDR : call
+  activate SDR
+  SDR -> SDR : findById()
+  activate SDR
+  SDR -> SDE : call
+  activate SDE
+  SDE -> SDE : SourceDocument()
+  activate SDE
+  deactivate SDE
+  SDE --> SDR : return
+  deactivate SDE
+  deactivate SDR
+  SDR --> PS : return
+  deactivate SDR
+end
+PS -> PR : call
+activate PR
+PR -> PR : save()
+activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
+deactivate PR
+PR --> PS : return
+deactivate PR
+deactivate PS
 PS --> DC : return
+deactivate PS
+DC ->> PS : generateSlidesAsync()
+note right of PS : runs in background (@Async)
+deactivate DC
 DC --> G : return
 deactivate DC
+deactivate G
 G --> C : return
+deactivate G
+deactivate C
+== Background slide generation (generateSlidesAsync) ==
+activate PS
+PS -> PR : call
+activate PR
+PR -> PR : findById()
+activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
+deactivate PR
+PR --> PS : return
+deactivate PR
+opt project has a source document
+  PS -> SDR : call
+  activate SDR
+  SDR -> SDR : findById()
+  activate SDR
+  SDR -> SDE : call
+  activate SDE
+  SDE -> SDE : SourceDocument()
+  activate SDE
+  deactivate SDE
+  SDE --> SDR : return
+  deactivate SDE
+  deactivate SDR
+  SDR --> PS : return
+  deactivate SDR
+end
+PS -> SUB : call
+activate SUB
+SUB -> SUB : getUserStatus()
+activate SUB
+deactivate SUB
+SUB --> PS : return
+deactivate SUB
+PS -> ATR : call
+activate ATR
+ATR -> ATR : save()
+activate ATR
+ATR -> ATE : call
+activate ATE
+ATE -> ATE : AITaskLog()
+activate ATE
+deactivate ATE
+ATE --> ATR : return
+deactivate ATE
+deactivate ATR
+ATR --> PS : return
+deactivate ATR
 PS -> AS : call
 activate AS
 AS -> AS : generateSlides()
-AS -> AI : call generate (dàn ý đã duyệt)
+activate AS
+AS -> AI : call
 activate AI
-AI --> AS : return json
+AI -> AI : create slide task, push to queue
+activate AI
 deactivate AI
-AS --> PS : return
-deactivate AS
-PS -> SPR : call
-activate SPR
-SPR -> SPR : saveAll()
-SPR -> SP : call
-activate SP
-SP -> SP : SlidePage()
-SP --> SPR : return
-deactivate SP
-SPR --> PS : return
-deactivate SPR
-PS -> SUB : call consume quota
-activate SUB
-SUB --> PS : return
-deactivate SUB
+AI --> AS : return task_id
+deactivate AI
+AS -> PS : call
+activate PS
+PS -> PS : taskIdConsumer()
+activate PS
+PS -> PR : call
+activate PR
+PR -> PR : findById()
+activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
+deactivate PR
+PR --> PS : return
+deactivate PR
+PS -> PR : call
+activate PR
+PR -> PR : save() (aiTaskId)
+activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
+deactivate PR
+PR --> PS : return
+deactivate PR
 deactivate PS
-opt template Tự động theo chủ đề
-  C -> G : call theme brief
-  G -> DC : call
-  activate DC
-  DC -> DC : themeBrief()
-  DC -> PS : call
-  activate PS
-  PS -> PS : requestThemeBrief()
-  PS -> AS : call
-  activate AS
-  AS -> AS : themeBrief()
-  AS -> AI : call theme brief
+PS --> AS : return
+deactivate PS
+loop until generation completes
+  AS -> AI : call
   activate AI
+  AI -> AI : get task status
+  activate AI
+  deactivate AI
   AI --> AS : return json
   deactivate AI
-  AS --> PS : return
-  deactivate AS
-  PS --> DC : return
-  deactivate PS
-  DC --> G : return
-  deactivate DC
-  G --> C : return
 end
+deactivate AS
+AS --> PS : return
+deactivate AS
+alt AI returns the deck
+  PS -> PR : call
+  activate PR
+  PR -> PR : findById()
+  activate PR
+  PR -> PJE : call
+  activate PJE
+  PJE -> PJE : Project()
+  activate PJE
+  deactivate PJE
+  PJE --> PR : return
+  deactivate PJE
+  deactivate PR
+  PR --> PS : return
+  deactivate PR
+  PS -> SDS : call
+  activate SDS
+  SDS -> SDS : applyDeckMetadata()
+  activate SDS
+  deactivate SDS
+  SDS --> PS : return
+  deactivate SDS
+  PS -> ATR : call
+  activate ATR
+  ATR -> ATR : findByProjectIdOrderByStartedAtDesc()
+  activate ATR
+  ATR -> ATE : call
+  activate ATE
+  ATE -> ATE : AITaskLog()
+  activate ATE
+  deactivate ATE
+  ATE --> ATR : return
+  deactivate ATE
+  deactivate ATR
+  ATR --> PS : return
+  deactivate ATR
+  PS -> ATR : call
+  activate ATR
+  ATR -> ATR : save()
+  activate ATR
+  ATR -> ATE : call
+  activate ATE
+  ATE -> ATE : AITaskLog()
+  activate ATE
+  deactivate ATE
+  ATE --> ATR : return
+  deactivate ATE
+  deactivate ATR
+  ATR --> PS : return
+  deactivate ATR
+  PS -> SPR : call
+  activate SPR
+  SPR -> SPR : saveAll()
+  activate SPR
+  SPR -> SPE : call
+  activate SPE
+  SPE -> SPE : SlidePage()
+  activate SPE
+  deactivate SPE
+  SPE --> SPR : return
+  deactivate SPE
+  deactivate SPR
+  SPR --> PS : return
+  deactivate SPR
+  PS -> PR : call
+  activate PR
+  PR -> PR : save() (status DONE)
+  activate PR
+  PR -> PJE : call
+  activate PJE
+  PJE -> PJE : Project()
+  activate PJE
+  deactivate PJE
+  PJE --> PR : return
+  deactivate PJE
+  deactivate PR
+  PR --> PS : return
+  deactivate PR
+  PS -> SUB : call
+  activate SUB
+  SUB -> SUB : consumeQuota()
+  activate SUB
+  deactivate SUB
+  SUB --> PS : return
+  deactivate SUB
+else AI task fails
+  PS -> ATR : call
+  activate ATR
+  ATR -> ATR : findByProjectIdOrderByStartedAtDesc()
+  activate ATR
+  ATR -> ATE : call
+  activate ATE
+  ATE -> ATE : AITaskLog()
+  activate ATE
+  deactivate ATE
+  ATE --> ATR : return
+  deactivate ATE
+  deactivate ATR
+  ATR --> PS : return
+  deactivate ATR
+  PS -> ATR : call
+  activate ATR
+  ATR -> ATR : save()
+  activate ATR
+  ATR -> ATE : call
+  activate ATE
+  ATE -> ATE : AITaskLog()
+  activate ATE
+  deactivate ATE
+  ATE --> ATR : return
+  deactivate ATE
+  deactivate ATR
+  ATR --> PS : return
+  deactivate ATR
+  PS -> PR : call
+  activate PR
+  PR -> PR : findById()
+  activate PR
+  PR -> PJE : call
+  activate PJE
+  PJE -> PJE : Project()
+  activate PJE
+  deactivate PJE
+  PJE --> PR : return
+  deactivate PJE
+  deactivate PR
+  PR --> PS : return
+  deactivate PR
+  PS -> PR : call
+  activate PR
+  PR -> PR : save() (status FAILED)
+  activate PR
+  PR -> PJE : call
+  activate PJE
+  PJE -> PJE : Project()
+  activate PJE
+  deactivate PJE
+  PJE --> PR : return
+  deactivate PJE
+  deactivate PR
+  PR --> PS : return
+  deactivate PR
+end
+deactivate PS
 @enduml

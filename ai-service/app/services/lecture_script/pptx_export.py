@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 from typing import Any, Dict, List, Optional
 
+from core.errors import DeckMismatch
 from services.lecture_script.writer import SCENE_INTRO, SCENE_OUTRO
 
 # Everything from this line on is the script; an export of an already exported deck replaces it.
@@ -16,10 +17,6 @@ SCRIPT_MARK = {"vi": "— Lời thoại —", "en": "— Script —"}
 _ALT_MARK = {"vi": "Phụ đề (English):", "en": "Subtitles (Tiếng Việt):"}
 _INTRO = {"vi": "[Lời mở đầu]", "en": "[Opening]"}
 _OUTRO = {"vi": "[Lời kết]", "en": "[Closing]"}
-
-
-class DeckMismatch(ValueError):
-    """The rows point at slides the uploaded deck does not have."""
 
 
 def notes_by_slide(rows: List[Dict[str, Any]], slide_count: int, language: str = "vi",

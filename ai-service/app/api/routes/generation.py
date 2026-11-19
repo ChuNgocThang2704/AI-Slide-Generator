@@ -8,14 +8,18 @@ import uuid
 from pathlib import Path
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
 
 from api.deps import ExtractorFactoryDep, FileProcessorDep, QueueDep
 from core.config import UPLOAD_DIR
+from core.errors import AppError, ErrorCode
 from schemas.common import TaskAccepted
-from schemas.generation import AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest, OutlineRevision
+from schemas.response import ApiResponse, ok
+from schemas.generation import (
+    AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest, OutlineRevision, ReviseOutlineRequest,
+)
 from services.deck.outline_review import approved_outline_for
-from services.deck.outline_revision import OutlineTooLong, RevisionLimitReached, revise_outline_task
+from services.deck.outline_revision import revise_outline_task
 from services.deck.spec_payload import (
     apply_current_spec,
     build_slide_spec_payload,
@@ -42,7 +46,7 @@ def _flag(value: Optional[str]) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-@router.post("/generate-slide-spec", response_model=TaskAccepted)
+@router.post("/generate-slide-spec", response_model=ApiResponse[TaskAccepted])
 async def generate_slide_spec(
     background_tasks: BackgroundTasks,
     queue: QueueDep,
@@ -62,17 +66,13 @@ async def generate_slide_spec(
     task_id = str(uuid.uuid4())
     plan_norm = (form.plan or "pro").strip().lower()
 
-    # Dàn ý người dùng đã duyệt: đọc lại ngay để báo lỗi sớm nếu đã quá hạn hoặc vượt số slide của gói.
+    # Dàn ý người dùng đã duyệt: đọc lại ngay để báo lỗi sớm nếu đã quá hạn (OutlineExpired, 410) hoặc không hợp lệ
+    # / vượt số slide của gói (InvalidOutline, 422).
     approved_outline: Optional[dict] = None
     if form.outline_task_id and not outline_only_flag:
-        try:
-            approved_outline = await approved_outline_for(
-                queue, form.outline_task_id.strip(), form.outline, max_slides=plan_slide_maximum(plan_norm),
-            )
-        except LookupError as error:
-            raise HTTPException(status_code=410, detail=str(error))
-        except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error))
+        approved_outline = await approved_outline_for(
+            queue, form.outline_task_id.strip(), form.outline, max_slides=plan_slide_maximum(plan_norm),
+        )
 
     # Đọc file tải lên thành văn bản. File PDF được giữ lại để lấy hình trong tài liệu làm ảnh minh hoạ.
     file_content = ""
@@ -80,7 +80,7 @@ async def generate_slide_spec(
     if file:
         file_ext = Path(file.filename).suffix.lower()
         if file_ext not in _ACCEPTED_FILES:
-            raise HTTPException(status_code=400, detail="File type not supported")
+            raise AppError(ErrorCode.UNSUPPORTED_FILE, "Chỉ hỗ trợ file .docx, .pdf hoặc .txt.")
         file_path = UPLOAD_DIR / f"{task_id}{file_ext}"
         file_path.write_bytes(await file.read())
         file_content = await file_processor.process_file(file_path)
@@ -96,7 +96,7 @@ async def generate_slide_spec(
     elif validated_instruction:
         raw_content = validated_instruction
     else:
-        raise HTTPException(status_code=400, detail="Provide at least one of: text, file")
+        raise AppError(ErrorCode.MISSING_INPUT)
 
     # Giới hạn của gói (số ký tự, số slide); số slide đọc từ lời nhắn trước, không có mới đọc từ nội dung.
     target_slides, _ = validate_plan_limits(
@@ -131,13 +131,12 @@ async def generate_slide_spec(
         "source_file_path": source_file_path,
         "source_is_document": bool(file_content),
         "slide_count_notice": slide_count_notice,
-        "fast": _flag(form.fast),
         "mode": chosen_mode,
         "outline_only": outline_only_flag,
         "approved_outline": approved_outline,
     }
     where = await submit_task(queue, task_id, task_data, background_tasks.add_task)
-    return {
+    return ok({
         "task_id": task_id,
         "status": "processing",
         "message": (
@@ -145,10 +144,10 @@ async def generate_slide_spec(
             else "Processing JSON Spec asynchronously in BackgroundTasks."
         ),
         "check_status_url": f"/api/status/{task_id}",
-    }
+    }, "Đã nhận yêu cầu tạo bài.")
 
 
-@router.post("/adopt-slide-spec", response_model=AdoptResult)
+@router.post("/adopt-slide-spec", response_model=ApiResponse[AdoptResult])
 async def adopt_slide_spec(
     queue: QueueDep,
     form: Annotated[AdoptSlideSpecRequest, Depends(AdoptSlideSpecRequest.as_form)],
@@ -158,7 +157,7 @@ async def adopt_slide_spec(
         adopted = apply_current_spec({"deck": {"title": form.title, "slides": []}}, form.spec)
         structured = structured_content_from_spec_payload(adopted)
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise AppError(ErrorCode.INVALID_SPEC, data={"reason": str(error)}) from error
     if form.title.strip():
         structured["title"] = form.title.strip()
 
@@ -176,39 +175,29 @@ async def adopt_slide_spec(
     )
     spec_payload["adopted"] = True
     await queue.update_task_status(task_id, "completed", progress=100, result=spec_payload)
-    return {
+    return ok({
         "task_id": task_id,
         "status": "completed",
         "slide_count": len(spec_payload.get("deck", {}).get("slides") or []),
-    }
+    })
 
 
-@router.post("/revise-outline", response_model=OutlineRevision)
+@router.post("/revise-outline", response_model=ApiResponse[OutlineRevision])
 async def revise_outline(
     queue: QueueDep,
     new_extractor: ExtractorFactoryDep,
-    outline_task_id: str = Form(...),
-    instruction: str = Form(...),
-    outline: str = Form(""),
-    plan: str = Form("pro"),
+    form: Annotated[ReviseOutlineRequest, Depends(ReviseOutlineRequest.as_form)],
 ):
     """AI sửa dàn ý đang duyệt theo yêu cầu của người dùng; `outline` là dàn ý đang hiển thị (gồm cả chỗ đã sửa tay).
 
     Dàn ý mới thay dàn ý đã lưu của task lập dàn ý, nên bước viết bài sau đó dùng đúng dàn ý này.
+    Lỗi (core/errors.py): OUTLINE_EXPIRED 410, REVISION_LIMIT_REACHED 429, OUTLINE_TOO_LONG 409 (`data.max_slides`),
+    INVALID_OUTLINE / OUTLINE_REVISION_FAILED 422.
     """
-    text = (instruction or "").strip()[:1000]
+    text = (form.instruction or "").strip()[:1000]
     if len(text) < 3:
-        raise HTTPException(status_code=400, detail="instruction is required")
-    try:
-        return await revise_outline_task(
-            queue, new_extractor("revise-outline"), outline_task_id.strip(), outline, text,
-            max_slides=plan_slide_maximum(plan),
-        )
-    except LookupError as error:
-        raise HTTPException(status_code=410, detail=str(error))
-    except RevisionLimitReached:
-        raise HTTPException(status_code=429, detail="revision limit reached")
-    except OutlineTooLong as error:
-        raise HTTPException(status_code=409, detail={"max_slides": error.max_slides})
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error))
+        raise AppError(ErrorCode.MISSING_FIELD, "Hãy nhập yêu cầu sửa dàn ý.")
+    return ok(await revise_outline_task(
+        queue, new_extractor("revise-outline"), form.outline_task_id.strip(), form.outline, text,
+        max_slides=plan_slide_maximum(form.plan),
+    ))

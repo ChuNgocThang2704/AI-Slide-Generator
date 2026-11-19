@@ -27,6 +27,7 @@ from services.content.errors import TaskCancelledError
 
 
 class ChunkingMixin:
+    """Nhóm phương thức của ContentExtractor về tài liệu dài: chia đoạn, tóm từng đoạn rồi làm bài từ kế hoạch nội dung."""
     async def _generate_from_content_plan(
         self,
         merged_summary: Dict[str, str],

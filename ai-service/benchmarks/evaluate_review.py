@@ -49,7 +49,7 @@ def summarize(results: list[dict]) -> dict:
 async def run(cases: list[dict], runs: int, concurrency: int = 4) -> list[dict]:
     from services.content.extractor import ContentExtractor
     from services.quality.deck_review import review_deck
-    from core.config import LLM_MODEL
+    from core.config import GEMINI_MODEL
 
     gate = asyncio.Semaphore(concurrency)
 
@@ -57,7 +57,7 @@ async def run(cases: list[dict], runs: int, concurrency: int = 4) -> list[dict]:
         async with gate:
             deck = {"slides": json.loads(json.dumps(case["slides"]))}
             reviewed = await review_deck(
-                ContentExtractor(model_name=LLM_MODEL), deck, request=case.get("request", ""), source=case.get("source", "")
+                ContentExtractor(model_name=GEMINI_MODEL), deck, request=case.get("request", ""), source=case.get("source", "")
             )
             return score_case(case, reviewed)
 

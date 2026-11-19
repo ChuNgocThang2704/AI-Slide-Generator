@@ -144,7 +144,10 @@ def test_outline_first_rejects_wrong_outline_count():
         ))
 
 
-def test_repaired_lecture_outline_keeps_exact_structure_when_role_labels_are_weak():
+def test_repaired_lecture_outline_keeps_exact_structure_when_role_labels_are_weak(monkeypatch):
+    # This test is about the outline structure; the role fields (result, answers) have their own tests.
+    from services.deck import outline_first
+    monkeypatch.setattr(outline_first, "ROLE_FIELDS_ENABLE", False)
     invalid_plan = {
         "deck_title": "Functions",
         "requirement_spec": [],

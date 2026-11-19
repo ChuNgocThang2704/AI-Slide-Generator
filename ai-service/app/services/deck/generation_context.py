@@ -11,6 +11,7 @@ from typing import Any, Mapping, Optional
 
 
 class GenerationMode(str, Enum):
+    """Cách bài được tạo: tự động, từ lời nhắn, từ tài liệu, theo danh sách slide người dùng tự viết, hay sửa bài có sẵn."""
     AUTO = "auto"
     PROMPT = "prompt"
     DOCUMENT = "document"
@@ -20,6 +21,7 @@ class GenerationMode(str, Enum):
 
 @dataclass(frozen=True)
 class GenerationContext:
+    """Mọi thứ một lần tạo bài cần biết: task, chế độ, nguồn, lời dặn, số slide, ngôn ngữ, chế độ giảng hay thuyết trình. Bất biến: đổi bằng `evolve(...)`."""
     task_id: str = ""
     mode: GenerationMode = GenerationMode.AUTO
     source_text: str = field(default="", repr=False)

@@ -1,0 +1,78 @@
+@startuml cap-nhat-thong-tin-server
+!include _style.iuml
+participant "Client" as C
+control "Gateway" as G
+box "User-service" #FFFFFF
+control "UserController" as UC
+control "UserService" as US
+control "UserRepository" as UR
+control "UserProfileRepository" as UPR
+entity "UserEntity" as UE
+entity "UserProfileEntity" as UPE
+end box
+C -> G : update user
+activate C
+activate G
+G -> G : call user-service
+activate G
+G -> UC : call
+activate UC
+UC -> UC : updateUser()
+activate UC
+UC -> US : call
+activate US
+US -> US : updateUser()
+activate US
+US -> UR : call
+activate UR
+UR -> UR : findById()
+activate UR
+UR -> UE : call
+activate UE
+UE -> UE : UserEntity()
+activate UE
+deactivate UE
+UE --> UR : return
+deactivate UE
+deactivate UR
+UR --> US : return
+deactivate UR
+US -> UR : call
+activate UR
+UR -> UR : save()
+activate UR
+UR -> UE : call
+activate UE
+UE -> UE : UserEntity()
+activate UE
+deactivate UE
+UE --> UR : return
+deactivate UE
+deactivate UR
+UR --> US : return
+deactivate UR
+US -> UPR : call
+activate UPR
+UPR -> UPR : save()
+activate UPR
+UPR -> UPE : call
+activate UPE
+UPE -> UPE : UserProfileEntity()
+activate UPE
+deactivate UPE
+UPE --> UPR : return
+deactivate UPE
+deactivate UPR
+UPR --> US : return
+deactivate UPR
+deactivate US
+US --> UC : return
+deactivate US
+deactivate UC
+UC --> G : return
+deactivate UC
+deactivate G
+G --> C : return
+deactivate G
+deactivate C
+@enduml

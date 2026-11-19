@@ -3,6 +3,7 @@ import { FileSpreadsheet, Loader2, RefreshCw } from 'lucide-react';
 import { useUIStore } from '../../store';
 import { adminService } from '../../services/adminService';
 import { useI18n } from '../../i18n/I18nContext';
+import DatePicker from '../../components/common/DatePicker';
 
 const EXPORT_FILE_NAMES = { users: 'bao-cao-hoat-dong', revenue: 'bao-cao-doanh-thu' };
 
@@ -35,9 +36,9 @@ export default function DateFilterBar({ range, onRefresh, exportReport }) {
   return (
     <div className="date-filter-bar">
       <div className="date-inputs">
-        <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="date-input" aria-label={tr('Từ ngày')} />
+        <DatePicker size="sm" className="date-input" value={startDate} max={endDate} onChange={setStartDate} ariaLabel={tr('Từ ngày')} />
         <span>{tr('đến')}</span>
-        <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="date-input" aria-label={tr('Đến ngày')} />
+        <DatePicker size="sm" className="date-input" value={endDate} min={startDate} onChange={setEndDate} ariaLabel={tr('Đến ngày')} />
       </div>
       <div className="filter-presets">
         <button type="button" className="preset-btn" onClick={() => applyPreset(7)}>{tr('7 ngày')}</button>

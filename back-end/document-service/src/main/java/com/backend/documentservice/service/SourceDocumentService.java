@@ -112,9 +112,26 @@ public class SourceDocumentService {
         return sourceDocumentMapper.toDto(saved);
     }
 
-    public PageResponse<SourceDocumentResponse> getDocumentsByUser(UUID userId, String search, int page, int size) {
+    public PageResponse<SourceDocumentResponse> getDocumentsByUser(
+            UUID userId,
+            String search,
+            int page,
+            int size,
+            String sortBy,
+            String sortDirection
+    ) {
         log.info("[document-service] lấy danh sách tài liệu phân trang cho user: {}, search: {}", userId, search);
-        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        String safeSortBy = switch (sortBy) {
+            case "fileName", "fileSize", "createdAt" -> sortBy;
+            default -> "createdAt";
+        };
+        Sort.Direction direction = "asc".equalsIgnoreCase(sortDirection)
+                ? Sort.Direction.ASC
+                : Sort.Direction.DESC;
+        Pageable pageable = PageRequest.of(
+                Math.max(0, page),
+                Math.max(1, Math.min(size, 100)),
+                Sort.by(direction, safeSortBy));
         
         Page<SourceDocument> docPage;
         if (search != null && !search.isBlank()) {

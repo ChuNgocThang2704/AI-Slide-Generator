@@ -1,6 +1,6 @@
 import { Moon, Sun } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme } from '../../theme/ThemeContext';
+import { useTheme } from '../../theme/themeContext';
 
 export default function ThemeSwitcher() {
   const { theme, toggleTheme } = useTheme();

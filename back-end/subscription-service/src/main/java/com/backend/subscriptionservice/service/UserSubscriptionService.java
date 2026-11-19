@@ -552,12 +552,18 @@ public class UserSubscriptionService {
 
     // --- PRIVATE UTILITIES ---
 
+    /** Mã đơn hàng lớn nhất cổng thanh toán nhận được: số nguyên an toàn của JavaScript (2^53 - 1). */
+    static final long MAX_ORDER_CODE = 9_007_199_254_740_991L;
+
+    /** Mã đơn = thời điểm (mili giây) ghép với 3 chữ số ngẫu nhiên, khoảng 1,8 x 10^15 và còn nằm trong giới hạn tới năm 2255. */
+    static long buildOrderCode(long epochMillis, int suffix) {
+        return epochMillis * 1000L + suffix;
+    }
+
     private long generateOrderCode() {
         for (int attempt = 0; attempt < 10; attempt++) {
-            long timestampPart = System.currentTimeMillis() % 10000000000L;
-            long randomPart = random.nextInt(1000000);
-            long candidate = timestampPart * 1000000L + randomPart;
-            if (!subscriptionRepository.existsByOrderCode(candidate)) return candidate;
+            long candidate = buildOrderCode(System.currentTimeMillis(), random.nextInt(1000));
+            if (candidate <= MAX_ORDER_CODE && !subscriptionRepository.existsByOrderCode(candidate)) return candidate;
         }
         throw new AppException(ErrorCode.UNCATEGORIZED_EXCEPTION);
     }

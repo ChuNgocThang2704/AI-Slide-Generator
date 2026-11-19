@@ -141,18 +141,15 @@ function GoogleCallback() {
   const { login } = useAuthStore();
   const { addToast } = useUIStore();
   const { tr } = useI18n();
-  const [error, setError] = React.useState(null);
+  const code = React.useMemo(() => new URLSearchParams(location.search).get('code'), [location.search]);
+  const [error, setError] = React.useState(() => code ? null : tr('Không tìm thấy mã xác thực Google'));
   const hasRun = React.useRef(false);
 
   React.useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const code = params.get('code');
-    
     console.log('GoogleCallback mounted. Search:', location.search);
     
     if (!code) {
       console.warn('GoogleCallback: No code parameter found in URL');
-      setError(tr('Không tìm thấy mã xác thực Google'));
       addToast(tr('Mã xác thực Google không hợp lệ'), 'error');
       navigate('/login', { replace: true });
       return;
@@ -185,7 +182,7 @@ function GoogleCallback() {
     };
 
     processLogin();
-  }, [location.search, navigate, login, addToast]);
+  }, [location.search, code, navigate, login, addToast, tr]);
 
   return (
     <div style={{

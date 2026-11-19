@@ -8,6 +8,7 @@
 .settings-section-title { display:flex; align-items:center; gap:9px; margin-bottom:20px; font-weight:750; }
 .settings-profile-row { display:flex; align-items:center; gap:18px; margin-bottom:20px; }
 .settings-avatar { width:68px; height:68px; border-radius:50%; object-fit:cover; border:2px solid rgba(168,159,255,.5); }
+.settings-avatar-initial { display:grid; place-items:center; box-sizing:border-box; background:linear-gradient(135deg,#7c6cff,#c45bd6); color:#fff; font-size:1.6rem; font-weight:800; }
 .settings-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:17px; }
 .settings-field { display:flex; flex-direction:column; gap:8px; min-width:0; }
 .settings-field.grow { flex:1; }
@@ -19,7 +20,8 @@
 @media (max-width:680px) { .settings-grid { grid-template-columns:1fr; } .settings-heading { align-items:center; } .settings-profile-row { align-items:stretch; flex-direction:column; } .settings-profile-row .settings-avatar { align-self:flex-start; } }
 
 .settings-field input[type="date"] { color-scheme: dark; min-height: 42px; }
-.settings-field input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .7; }
+.settings-date { width: 100%; }
+.settings-date .date-picker-trigger { border-radius: 6px; }
 
 .settings-tabs { display:flex; gap:4px; margin-bottom:18px; border-bottom:1px solid var(--app-border); }
 .settings-tabs button { display:inline-flex; align-items:center; gap:7px; padding:10px 14px; margin-bottom:-1px; border:0; border-bottom:2px solid transparent; background:none; color:var(--app-text-muted); font-weight:700; font-size:14px; cursor:pointer; }

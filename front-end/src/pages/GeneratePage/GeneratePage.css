@@ -172,32 +172,45 @@
 
 /* ── Outline review: the user checks and edits the outline before any slide is written ── */
 .outline-item {
-  display: flex; align-items: flex-start; gap: 12px;
-  padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 10px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 10px 6px 6px; border: 1px solid var(--app-border); border-radius: 12px;
   background: var(--app-surface-raised);
+  transition: border-color .15s, box-shadow .15s;
 }
-.outline-item.fixed { opacity: .92; }
+.outline-item:hover, .outline-item:focus-within { border-color: rgba(108, 99, 255, .45); box-shadow: 0 4px 14px rgba(76, 64, 200, .08); }
+/* The cover and the closing slide stay first and last; a soft tint says they are fixed. */
+.outline-item.fixed { background: linear-gradient(90deg, rgba(108, 99, 255, .07), transparent 60%), var(--app-surface-raised); }
 .outline-num {
-  flex: 0 0 26px; height: 26px; margin-top: 4px; border-radius: 50%;
+  flex: 0 0 26px; height: 26px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   font-size: .72rem; font-weight: 700; color: #6c63ff; background: rgba(108, 99, 255, .12);
 }
-.outline-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.outline-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
 .outline-title-row { display: flex; align-items: center; gap: 8px; }
 .outline-title-input, .outline-purpose-input {
   width: 100%; min-width: 0; border: 1px solid transparent; border-radius: 6px;
   background: transparent; color: var(--app-text); font-family: inherit;
 }
-.outline-title-input { padding: 5px 7px; font-size: .88rem; font-weight: 650; }
-.outline-purpose-input { padding: 5px 7px; font-size: .78rem; line-height: 1.45; color: var(--app-text-secondary); resize: vertical; min-height: 34px; }
+.outline-title-input { padding: 4px 7px; font-size: .9rem; font-weight: 650; }
+/* The purpose grows with its text instead of always keeping two empty lines. */
+.outline-purpose-input { padding: 3px 7px; font-size: .8rem; line-height: 1.45; color: var(--app-text-secondary); resize: none; min-height: 0; field-sizing: content; }
 .outline-title-input:hover, .outline-purpose-input:hover { border-color: var(--app-border); }
 .outline-title-input:focus, .outline-purpose-input:focus { outline: none; border-color: #6c63ff; background: var(--app-surface); }
 .outline-role {
-  flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
-  font-size: .68rem; font-weight: 650; color: #6c63ff;
-  background: rgba(108, 99, 255, .1); border: 1px solid rgba(108, 99, 255, .25);
+  --role: #6c63ff;
+  flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; white-space: nowrap;
+  font-size: .68rem; font-weight: 650; color: var(--role);
+  background: color-mix(in srgb, var(--role) 11%, transparent); border: 1px solid color-mix(in srgb, var(--role) 28%, transparent);
 }
-.outline-actions { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; }
+/* Each teaching role gets its own colour, so the shape of the lesson reads at a glance. */
+.outline-role[data-role='learning_objectives'] { --role: #2563eb; }
+.outline-role[data-role='worked_example'], .outline-role[data-role='demonstration'] { --role: #d97706; }
+.outline-role[data-role='practice'] { --role: #059669; }
+.outline-role[data-role='knowledge_check'] { --role: #db2777; }
+.outline-role[data-role='summary'] { --role: #0d9488; }
+.outline-actions { flex: 0 0 auto; display: flex; gap: 2px; opacity: .45; transition: opacity .15s; }
+.outline-item:hover .outline-actions, .outline-item:focus-within .outline-actions { opacity: 1; }
+@media (hover: none) { .outline-actions { opacity: 1; } }
 .outline-action-btn {
   width: 26px; height: 24px; border: 0; border-radius: 6px; background: transparent;
   display: inline-flex; align-items: center; justify-content: center;
@@ -249,7 +262,7 @@
   color: #6c63ff; background: rgba(108, 99, 255, .1); border: 1px solid rgba(108, 99, 255, .25);
 }
 .olr-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
-.olr-list { display: flex; flex-direction: column; gap: 8px; transition: opacity .2s; }
+.olr-list { display: flex; flex-direction: column; gap: 6px; transition: opacity .2s; }
 .olr-list.is-busy { opacity: .5; pointer-events: none; }
 .olr-hint { margin: 0 0 4px; font-size: .8rem; color: var(--app-text-muted); }
 .olr-side { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; }

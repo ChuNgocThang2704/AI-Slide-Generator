@@ -3,7 +3,7 @@
 hide footbox
 skinparam shadowing false
 skinparam defaultFontName Arial
-skinparam defaultFontSize 11
+skinparam defaultFontSize 18
 skinparam ArrowColor #000000
 skinparam SequenceLifeLineBorderColor #7F7F7F
 skinparam SequenceLifeLineBackgroundColor #4FB3E8

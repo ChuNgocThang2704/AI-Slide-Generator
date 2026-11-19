@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { GraphicInspector } from './GraphicTools';
@@ -14,7 +14,8 @@ import { normalizeBoundaryElements, normalizeTableElements } from '../../utils/t
 import { resolveAssetUrl } from '../../utils/assetUrl';
 import { isBackdrop, isDarkColor } from '../../utils/templateArt';
 import { isGeneratedTheme, buildGeneratedTheme } from '../../utils/generatedTheme';
-import EditableSlide, { THEMES } from './EditableSlide';
+import EditableSlide from './EditableSlide';
+import { THEMES } from './editableSlideThemes';
 import { TiptapInlineEditor } from './TiptapEditor';
 import { ChartVisual, TableVisual } from './StructuredVisual';
 import { documentService } from '../../services/documentService';
@@ -510,98 +511,98 @@ export default function ElementCanvas({
     await uploadImageFile(file);
   };
 
-  useEffect(() => {
-    if (readonly) return undefined;
-    const onPaste = (event) => {
-      if (event.defaultPrevented || isFormEditingTarget(event.target)) return;
-      const imageItem = [...(event.clipboardData?.items || [])].find((item) => item.type.startsWith('image/'));
-      if (imageItem) {
-        const file = imageItem.getAsFile();
-        if (!file) return;
-        event.preventDefault();
-        uploadImageFile(file);
-        return;
-      }
-      const text = event.clipboardData?.getData('text/plain') || '';
-      if (!text.trim()) return;
+  const handleWindowPaste = useEffectEvent((event) => {
+    if (event.defaultPrevented || isFormEditingTarget(event.target)) return;
+    const imageItem = [...(event.clipboardData?.items || [])].find((item) => item.type.startsWith('image/'));
+    if (imageItem) {
+      const file = imageItem.getAsFile();
+      if (!file) return;
       event.preventDefault();
-      const element = createTextElement();
-      const escaped = text
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replace(/\r?\n/g, '<br>');
-      element.content = escaped;
-      commit([...elements, element]);
-      setSelectedId(element.id);
-    };
-    window.addEventListener('paste', onPaste);
-    return () => window.removeEventListener('paste', onPaste);
-  }, [readonly, elements, selectedElement]);
+      void uploadImageFile(file);
+      return;
+    }
+    const text = event.clipboardData?.getData('text/plain') || '';
+    if (!text.trim()) return;
+    event.preventDefault();
+    const element = createTextElement();
+    element.content = text
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replace(/\r?\n/g, '<br>');
+    commit([...elements, element]);
+    setSelectedId(element.id);
+  });
 
   useEffect(() => {
     if (readonly) return undefined;
-    const onKeyDown = (event) => {
-      if (isFormEditingTarget(event.target)) return;
-      const command = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
+    window.addEventListener('paste', handleWindowPaste);
+    return () => window.removeEventListener('paste', handleWindowPaste);
+  }, [readonly]);
 
-      const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
-      if (command && key === 'a') {
+  const handleWindowKeyDown = useEffectEvent((event) => {
+    if (isFormEditingTarget(event.target)) return;
+    const command = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+
+    if (command && key === 'a') {
+      event.preventDefault();
+      selectMany(latest.current.elements.filter(selectable).map((item) => item.id));
+    } else if (command && key === 'g' && selectionIds.length > 1) {
+      event.preventDefault();
+      if (event.shiftKey) ungroupSelection(); else groupSelection();
+    } else if (event.key === 'Escape' && selectionIds.length) {
+      selectMany([]);
+    } else if (isMulti && arrows.includes(event.key)) {
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      const items = latest.current.elements.filter((item) => multiIds.includes(item.id) && selectable(item));
+      const bounds = boundsOf(items, items.map((item) => item.id));
+      const starts = Object.fromEntries(items.map((item) => [item.id, { x: item.x, y: item.y }]));
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+      if (bounds) commit(applyPatches(latest.current.elements, moveWithinSlide(starts, bounds, dx, dy).patches));
+    } else if (command && key === 'd' && selectedId) {
+      event.preventDefault();
+      event.stopPropagation();
+      duplicateSelected();
+    } else if (command && key === 'c' && selectedId) {
+      event.preventDefault();
+      copySelected();
+    } else if (command && key === 'v' && getClipboard()) {
+      event.preventDefault();
+      pasteElement();
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) {
+      if (selectedElement?.locked) return;
+      event.preventDefault();
+      removeSelected();
+    } else if (event.key === 'Enter' && selectedId) {
+      const selected = elements.find((item) => item.id === selectedId);
+      if (selected?.type === 'text' && !selected.locked) {
         event.preventDefault();
-        selectMany(latest.current.elements.filter(selectable).map((item) => item.id));
-      } else if (command && key === 'g' && selectionIds.length > 1) {
-        event.preventDefault();
-        if (event.shiftKey) ungroupSelection(); else groupSelection();
-      } else if (event.key === 'Escape' && selectionIds.length) {
-        selectMany([]);
-      } else if (isMulti && arrows.includes(event.key)) {
-        event.preventDefault();
-        const step = event.shiftKey ? 10 : 1;
-        const items = latest.current.elements.filter((item) => multiIds.includes(item.id) && selectable(item));
-        const bounds = boundsOf(items, items.map((item) => item.id));
-        const starts = Object.fromEntries(items.map((item) => [item.id, { x: item.x, y: item.y }]));
-        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
-        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
-        if (bounds) commit(applyPatches(latest.current.elements, moveWithinSlide(starts, bounds, dx, dy).patches));
-      } else if (command && key === 'd' && selectedId) {
-        event.preventDefault();
-        event.stopPropagation();
-        duplicateSelected();
-      } else if (command && key === 'c' && selectedId) {
-        event.preventDefault();
-        copySelected();
-      } else if (command && key === 'v' && getClipboard()) {
-        event.preventDefault();
-        pasteElement();
-      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) {
-        if (selectedElement?.locked) return;
-        event.preventDefault();
-        removeSelected();
-      } else if (event.key === 'Enter' && selectedId) {
-        const selected = elements.find((item) => item.id === selectedId);
-        if (selected?.type === 'text' && !selected.locked) {
-          event.preventDefault();
-          setEditingId(selectedId);
-        }
-      } else if (selectedId && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-        if (selectedElement?.locked) return;
-        event.preventDefault();
-        const selected = elements.find((item) => item.id === selectedId);
-        if (!selected) return;
-        const step = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
-        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
-        updateElement(selectedId, {
-          x: clamp(selected.x + dx, 0, 960 - selected.width),
-          y: clamp(selected.y + dy, 0, 540 - selected.height),
-        });
+        setEditingId(selectedId);
       }
-    };
+    } else if (selectedId && arrows.includes(event.key)) {
+      if (selectedElement?.locked) return;
+      event.preventDefault();
+      const selected = elements.find((item) => item.id === selectedId);
+      if (!selected) return;
+      const step = event.shiftKey ? 10 : 1;
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+      updateElement(selectedId, {
+        x: clamp(selected.x + dx, 0, 960 - selected.width),
+        y: clamp(selected.y + dy, 0, 540 - selected.height),
+      });
+    }
+  });
 
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [readonly, selectedId, selectedElement, elements, multi]);
+  useEffect(() => {
+    if (readonly) return undefined;
+    window.addEventListener('keydown', handleWindowKeyDown, true);
+    return () => window.removeEventListener('keydown', handleWindowKeyDown, true);
+  }, [readonly]);
 
   const startPointerAction = (event, element, mode, deferUntilMove = false) => {
     if (element.locked) {

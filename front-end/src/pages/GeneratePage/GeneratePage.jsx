@@ -54,18 +54,25 @@ export default function GeneratePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { tr, locale } = useI18n();
+  const initialSelection = location.state || {};
+  const initialFile = initialSelection.preSelectedFile;
 
   const [loading, setLoading] = useState(false);
-  const [file, setFile] = useState(null);
+  const [file, setFile] = useState(() => initialFile ? { name: initialFile.fileName, size: initialFile.fileSize } : null);
   const [uploading, setUploading] = useState(false);
-  const [uploadedFileData, setUploadedFileData] = useState(null);
+  const [uploadedFileData, setUploadedFileData] = useState(() => initialFile ? {
+    sourceDocId: initialFile.id,
+    fileName: initialFile.fileName,
+    fileSize: initialFile.fileSize,
+    fileUrl: initialFile.fileUrl,
+  } : null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryDocuments, setLibraryDocuments] = useState([]);
   const [librarySearch, setLibrarySearch] = useState('');
   // The user's own PowerPoint templates: uploaded here without a deck, picked before generating.
   const [myTemplates, setMyTemplates] = useState([]);
-  const [templateId, setTemplateId] = useState(null);
+  const [templateId, setTemplateId] = useState(() => initialSelection.preSelectedTemplateId || null);
   const [templateUploading, setTemplateUploading] = useState(false);
   const [recentProjects, setRecentProjects] = useState([]);
   const [recentLoading, setRecentLoading] = useState(true);
@@ -169,15 +176,11 @@ export default function GeneratePage() {
 
   React.useEffect(() => {
     const { preSelectedFile, preSelectedTemplateId } = location.state || {};
-    if (preSelectedTemplateId) setTemplateId(preSelectedTemplateId);
     if (preSelectedFile) {
-      const { id, fileName, fileSize, fileUrl } = preSelectedFile;
-      setFile({ name: fileName, size: fileSize });
-      setUploadedFileData({ sourceDocId: id, fileName, fileSize, fileUrl });
-      addToast(`Đã chọn tài liệu: ${fileName}`, 'success');
+      addToast(`Đã chọn tài liệu: ${preSelectedFile.fileName}`, 'success');
     }
     if (preSelectedFile || preSelectedTemplateId) window.history.replaceState({}, document.title);
-  }, [location.state]);
+  }, [addToast, location.state]);
 
   const handleFileChange = async (e) => {
     const selectedFile = e.target.files[0];
@@ -442,7 +445,6 @@ export default function GeneratePage() {
         uploadedFileData?.fileName || null,
         uploadedFileData?.fileSize || null,
         uploadedFileData?.sourceDocId || null,
-        false,
         deckMode,
         reviewedOutline,
       );
@@ -744,7 +746,7 @@ export default function GeneratePage() {
           <div className="gen2-context-heading">
             <div className="gen2-context-title-wrap">
               <Palette size={17} />
-              <h2 id="gen-template-title">Template</h2>
+              <h2 id="gen-template-title">{tr('Mẫu slide')}</h2>
             </div>
             <Link to="/templates" className="gen2-context-link" title={tr('Thư viện template')} aria-label={tr('Thư viện template')}>
               <ArrowUpRight size={16} />
@@ -811,7 +813,7 @@ export default function GeneratePage() {
 
           <label className={`gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
             {templateUploading ? <Loader2 size={14} className="spin" /> : <UploadCloud size={14} />}
-            {templateUploading ? tr('Đang phân tích...') : tr('Upload template PPTX')}
+            {templateUploading ? tr('Đang phân tích...') : tr('Tải mẫu PPTX lên')}
             <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
           </label>
 
@@ -823,7 +825,7 @@ export default function GeneratePage() {
               </strong>
             </div>
             <div className="gen2-summary-row">
-              <span>{tr('Template')}</span>
+              <span>{tr('Mẫu slide')}</span>
               <strong title={selectedTemplate?.name || undefined}>
                 {selectedTemplate?.name || tr('Tự động theo chủ đề')}
               </strong>

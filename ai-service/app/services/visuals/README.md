@@ -9,7 +9,7 @@ lấy từ Pexels và Wikimedia (`stock_photos.py`); khi dịch bài, chữ tron
 
 | File | Dùng để làm gì |
 |---|---|
-| `charts.py` | Xây dựng các đặc tả biểu đồ có thể chỉnh sửa cho các slide chứa nhiều số liệu. |
+| `charts.py` | Xây dựng các đặc tả biểu đồ có thể chỉnh sửa cho các slide chứa nhiều số liệu. Khi tạo bài mới, mọi giá trị của biểu đồ phải có trong lời nhắn hoặc tài liệu của người dùng (`chart_values_in_source`); biểu đồ có số do AI tự đặt bị bỏ. Phần trăm được lưu dạng phân số (0,45) với `is_percent: true`; giao diện hiển thị thành 45%. |
 | `data_review.py` | Đánh giá được hỗ trợ bởi Gemini cho các đặc tả biểu đồ/bảng trước khi kết xuất hoặc trả về. |
 | `stock_photos.py` | Tải hình ảnh tham chiếu/kho ảnh làm phương án dự phòng khi FLUX thất bại. |
 | `tables.py` | Normalize và build table specs cho slide (PPTX + JSON spec). |

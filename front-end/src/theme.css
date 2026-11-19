@@ -180,6 +180,7 @@ html[data-theme='light'] .doc-name-text { color: #202b40; }
 html[data-theme='light'] .docs-row { border-bottom-color: rgba(47, 58, 78, 0.09); }
 html[data-theme='light'] .docs-table-header { background: #f2f4f9; border-bottom-color: var(--app-border); }
 html[data-theme='light'] .docs-row:hover { background: rgba(108, 99, 255, 0.045); }
+html[data-theme='light'] .pres-rename-btn,
 html[data-theme='light'] .pres-delete-btn { color: #78839a; }
 html[data-theme='light'] .pres-card:hover {
   border-color: rgba(91, 82, 218, .28);
@@ -366,6 +367,8 @@ html[data-theme='light'] .forgot-password-panel { background: #fff; }
 html[data-theme='light'] .forgot-password-panel .auth-switch a { color: #5b52da; }
 html[data-theme='light'] .forgot-back-button,
 html[data-theme='light'] .forgot-progress-step { color: #667189; }
+html[data-theme='light'] .pres-progress-row { color: #4f5fd6; }
+html[data-theme='light'] .forgot-progress-step:not(.active):not(.complete) .forgot-progress-dot { color: #667189; background: #eef0f6; border-color: #d5dae5; }
 html[data-theme='light'] .forgot-heading h1,
 html[data-theme='light'] .verify-left-content h2 { color: #202b40; }
 
@@ -421,12 +424,13 @@ html[data-theme='light'] .floating-toolbar.docked .ft-divider { background: #d5d
 html[data-theme='light'] .floating-toolbar.docked .ft-btn { color: #4d5970; }
 html[data-theme='light'] .floating-toolbar.docked .ft-btn:hover { color: #2f3850; background: #edf0f6; }
 html[data-theme='light'] .floating-toolbar.docked .ft-btn.active { color: #4e45c6; background: #e9e7ff; }
-html[data-theme='light'] .floating-toolbar.docked .ft-select,
+html[data-theme='light'] .floating-toolbar.docked .ft-select .select-menu-trigger,
 html[data-theme='light'] .floating-toolbar.docked .ft-size-control {
   color: #344056;
   background: #f5f7fa;
   border-color: #d3dae5;
 }
+html[data-theme='light'] .floating-toolbar.docked .ft-select .select-menu-chevron { color: #7a8499; }
 html[data-theme='light'] .floating-toolbar.docked .ft-size-step,
 html[data-theme='light'] .floating-toolbar.docked .ft-size-input { color: #344056; }
 html[data-theme='light'] .editor2-page :is(.e2-icon-action, .e2-top-link, .e2-nav-btn, .e2-panel-close-btn, .e2-template-tabs button, .e2-layout-field select, .e2-layout-field input) {
@@ -435,6 +439,8 @@ html[data-theme='light'] .editor2-page :is(.e2-icon-action, .e2-top-link, .e2-na
 }
 html[data-theme='light'] .editor2-page .e2-home-button { color: #45516a; }
 html[data-theme='light'] .editor2-page .e2-home-button:hover { color: #263149; background: #edf0f6; }
+/* The rename box keeps its dark background otherwise, leaving dark text on near-black. */
+html[data-theme='light'] .editor2-page .e2-pres-title-input { background: #fff; box-shadow: 0 0 0 3px rgba(108, 99, 255, .14); }
 html[data-theme='light'] .editor2-page :is(.e2-pres-title, .e2-pres-title-input, .e2-panel-header h3, .e2-template-tabs button.active, .e2-layout-field label, .e2-info-label, .e2-info-value, .thumbs-header, .thumbs-header-title) { color: #263149; }
 html[data-theme='light'] .editor2-page :is(.e2-panel-hint, .e2-save-state, .e2-top-meta, .thumb2-num, .e2-template-tabs button, .e2-slide-counter, .thumbs-header-count) { color: #69758c; }
 html[data-theme='light'] .editor2-page :is(.e2-export-menu button, .e2-layout-field select, .e2-layout-field input, .e2-ai-textarea, .e2-notes-textarea) { background-color: #fff; color: #263149; border-color: var(--app-border-strong); }

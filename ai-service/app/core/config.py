@@ -1,6 +1,18 @@
-"""Cấu hình cho ứng dụng"""
+"""Cấu hình của AI service: MỘT nơi duy nhất.
+
+Quy tắc:
+- Chỉ những thứ khác nhau giữa các môi trường mới đọc từ biến môi trường / `app/.env`: khoá bí mật, địa chỉ máy chủ
+  và tên model. Danh sách đầy đủ nằm ở phần "TỪ MÔI TRƯỜNG" và ở `app/.env.example`.
+- Mọi thông số còn lại (thời gian chờ, ngưỡng chất lượng, giới hạn gói, số luồng...) là hằng số cố định ở dưới, đã chọn
+  theo giá trị đang chạy ở môi trường thật. Muốn đổi thì sửa ở đây và commit, không chỉnh bằng `.env`.
+- Không file nào khác đọc `os.getenv`; chỉ `from core.config import ...` (tests/test_config.py kiểm tra điều này).
+
+Bố cục file: Thư mục → TỪ MÔI TRƯỜNG → CỐ ĐỊNH (worker, máy AI tự host, tài liệu dài, giới hạn gói, tạo ảnh, kiểm tra
+ảnh, các lượt soát chất lượng). Mỗi hằng số có một dòng giải thích nó điều khiển gì và đổi thì ảnh hưởng thế nào.
+"""
 import os
 from pathlib import Path
+
 
 def _load_env_file(path: Path) -> None:
     """Đọc các dòng KEY=VALUE trong file .env vào biến môi trường, không ghi đè biến đã có."""
@@ -23,184 +35,231 @@ def _load_env_file(path: Path) -> None:
         # Keep startup robust even with malformed .env content.
         pass
 
-# Base directories
-BASE_DIR = Path(__file__).resolve().parents[2]   # thư mục ai-service
+
+# ============================== Thư mục ==============================
+# Thư mục gốc của AI service (chứa app/, tests/, uploads/, outputs/). Trong Docker là /app.
+BASE_DIR = Path(__file__).resolve().parents[2]
+# File người dùng tải lên (tài liệu nguồn) được lưu tạm ở đây theo task_id.
 UPLOAD_DIR = BASE_DIR / "uploads"
+# Mọi thứ AI sinh ra (ảnh, nhật ký gỡ lỗi); /outputs được main.py mở ra cho front-end tải ảnh.
 OUTPUT_DIR = BASE_DIR / "outputs"
+# Ảnh minh hoạ đã tạo cho slide.
 IMAGE_DIR = OUTPUT_DIR / "images"
 
-# Load root/.env and app/.env (if present) before reading config values.
-_load_env_file(BASE_DIR / ".env")
-_load_env_file(Path(__file__).resolve().parents[1] / ".env")   # app/.env
+# File .env duy nhất của AI service (không commit); biến đã có trong môi trường (Docker) được ưu tiên.
+_load_env_file(BASE_DIR / "app" / ".env")
 
-# Tạo thư mục nếu chưa có
 UPLOAD_DIR.mkdir(exist_ok=True)
 OUTPUT_DIR.mkdir(exist_ok=True)
 IMAGE_DIR.mkdir(exist_ok=True)
 
-# Redis config
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-# true = every generation request goes to the queue worker while its heartbeat is alive.
-REDIS_OFFLOAD_WHEN_WORKER_ALIVE = os.getenv(
-    "REDIS_OFFLOAD_WHEN_WORKER_ALIVE", "true"
-).lower() in ("1", "true", "yes")
 
-# Tên model ghi vào nhật ký lời gọi. Máy tự host nhận tên của nó từ LLM_PRIMARY_MODEL (khớp --served-model-name
-# của vLLM), Gemini từ GEMINI_MODEL; địa chỉ và khoá của máy tự host là LLM_PRIMARY_BASE_URL, LLM_PRIMARY_API_KEY.
-LLM_MODEL = os.getenv("LLM_MODEL", "Qwen3.5-9B")
-# Structured output: guided_json (cần vLLM + backend outlines/lm-format-enforcer...). Lỗ HTTP 400 → client tự thử lại không guided.
-VLLM_USE_GUIDED_JSON = os.getenv("VLLM_USE_GUIDED_JSON", "true").lower() in ("1", "true", "yes")
-VLLM_GUIDED_DECODING_BACKEND = os.getenv("VLLM_GUIDED_DECODING_BACKEND", "outlines").strip() or "outlines"
-# 8B nhanh hơn 14B; pipeline vẫn nhiều bước — nếu ReadTimeout thì tăng (vd. 450–600).
-VLLM_TIMEOUT_SEC = float(os.getenv("VLLM_TIMEOUT_SEC", "300"))
-# Gemini: dự phòng khi máy tự host không trả lời (chữ, JSON, chấm ảnh, đọc hình).
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite-preview").strip()
-GEMINI_TIMEOUT_SEC = float(os.getenv("GEMINI_TIMEOUT_SEC", "120"))
+def _env(name: str, default: str = "") -> str:
+    """Đọc một biến môi trường dạng chuỗi (đã cắt khoảng trắng)."""
+    return os.getenv(name, default).strip()
 
-# Retrieval for long, document-backed requests. The embedding model is
-# pretrained and runs inference only; no project-specific training is needed.
-SOURCE_RETRIEVAL_ENABLED = os.getenv(
-    "SOURCE_RETRIEVAL_ENABLED", "true"
-).lower() in ("1", "true", "yes")
-SOURCE_EMBEDDING_ENABLED = os.getenv(
-    "SOURCE_EMBEDDING_ENABLED", "true"
-).lower() in ("1", "true", "yes")
-SOURCE_EMBEDDING_MODEL = os.getenv(
-    # BGE-M3 (int8 ONNX, about 570 MB, see services/source/retrieval.py): on 19 questions over four long documents it put
-    # the right passage among the 8 candidates for 18, against 15 for paraphrase-multilingual-MiniLM-L12-v2.
-    "SOURCE_EMBEDDING_MODEL", "BAAI/bge-m3"
-).strip()
-SOURCE_RETRIEVAL_MIN_CONFIDENCE = float(
-    os.getenv("SOURCE_RETRIEVAL_MIN_CONFIDENCE", "0.62")
-)
-SOURCE_RETRIEVAL_MAX_PAGES = max(
-    2, int(os.getenv("SOURCE_RETRIEVAL_MAX_PAGES", "8"))
-)
-SOURCE_EMBEDDING_CACHE_DIR = os.getenv(
-    "SOURCE_EMBEDDING_CACHE_DIR", str(BASE_DIR / ".cache" / "fastembed")
-).strip()
-# Sampling for the self-hosted model.
-LLM_NUM_CTX = int(os.getenv("LLM_NUM_CTX", "8192"))
-LLM_REPEAT_PENALTY = float(os.getenv("LLM_REPEAT_PENALTY", "1.08"))
-# A source longer than this is summarized chunk by chunk before planning.
-LLM_CHUNK_THRESHOLD = int(os.getenv("LLM_CHUNK_THRESHOLD", "8000"))
 
-# Timeout (giây) cho bước tóm từng chunk — 8B thường đủ; tăng nếu GPU tải cao / nội dung rất dài
-LLM_CHUNK_TIMEOUT_SEC = float(os.getenv("LLM_CHUNK_TIMEOUT_SEC", "240"))
-LLM_CHUNK_FAST_TIMEOUT_SEC = float(os.getenv("LLM_CHUNK_FAST_TIMEOUT_SEC", "200"))
-LLM_SUBCHUNK_TIMEOUT_SEC = float(os.getenv("LLM_SUBCHUNK_TIMEOUT_SEC", "120"))
-# Số chunk “map/summary” gọi LLM song song (khớp `--max-num-seqs` trên vLLM; Ollama thường 1). 1 = tuần tự.
-LLM_CHUNK_PARALLEL = max(1, int(os.getenv("LLM_CHUNK_PARALLEL", "2")))
-# Bounds on the fallback pipeline's last repair passes, which keep its run time steady.
+# ============================== TỪ MÔI TRƯỜNG ==============================
+# Địa chỉ Redis lưu hàng đợi task, trạng thái, tiến độ và kết quả. Không có Redis thì AI chạy bằng bộ nhớ trong tiến
+# trình (chỉ để thử nghiệm: mất hết khi khởi động lại, và worker riêng không dùng được).
+REDIS_URL = _env("REDIS_URL", "redis://localhost:6379/0")
 
-# Image generation (FLUX) — máy/host KHÁC với API tạo slide (FastAPI /generate).
-# Chỉ set khi đã có service sinh ảnh (vd. scripts/flux_api_server.py trên GPU).
-# Ví dụ map: ngoài :26229 -> trong :8080 thì URL đầy đủ là http://IP:26229 (không phải port API slide).
-# Để trống = tắt ảnh. Mặc định trỏ server FLUX (đổi bằng env khi deploy khác).
-IMAGE_GEN_API_BASE_URL = os.getenv(
-    "IMAGE_GEN_API_BASE_URL", "http://127.0.0.1:8080"
-).strip().rstrip("/")
-IMAGE_GEN_API_KEY = os.getenv("IMAGE_GEN_API_KEY", "").strip()
-IMAGE_GEN_TIMEOUT_SEC = float(os.getenv("IMAGE_GEN_TIMEOUT_SEC", "600"))
 
-# Ảnh AI dự phòng khi máy FLUX không sẵn sàng: Imagen 4 qua Gemini API (hoặc Vertex AI).
-# IMAGE_FALLBACK_MODEL: set to "imagen-4.0-generate-001" (default) or "imagen-4.0-fast-generate-001".
-IMAGE_FALLBACK_TIMEOUT_SEC = float(os.getenv("IMAGE_FALLBACK_TIMEOUT_SEC", "60"))
-IMAGE_FALLBACK_MODEL = os.getenv(
-    "IMAGE_FALLBACK_MODEL", "imagen-4.0-generate-001"
-).strip()
-# Giới hạn số slide có ảnh (mỗi ảnh một gọi FLUX — có thể lâu).
-IMAGE_MAX_SLIDES_WITH_IMAGES = int(os.getenv("IMAGE_MAX_SLIDES_WITH_IMAGES", "35"))
+# Máy AI tự host (vLLM, chạy Qwen): chạy trước; không nối được thì gọi thẳng Gemini. Để trống = chỉ dùng Gemini.
+# Đọc mỗi lần gọi (không cố định lúc import) để test và việc đổi máy không cần khởi động lại.
+def llm_primary_base_url() -> str:
+    """Địa chỉ máy AI tự host (không có `/v1` ở cuối); rỗng nghĩa là không dùng máy tự host, chỉ gọi Gemini."""
+    return _env("LLM_PRIMARY_BASE_URL").rstrip("/")
 
-# Giới hạn Slide
-FREE_SLIDE_LIMIT = int(os.getenv("FREE_SLIDE_LIMIT", "10"))
-PRO_SLIDE_LIMIT_MAX = int(os.getenv("PRO_SLIDE_LIMIT_MAX", "30"))
-ULTRA_SLIDE_LIMIT_MAX = int(os.getenv("ULTRA_SLIDE_LIMIT_MAX", "50"))
 
-# Giới hạn số ảnh minh họa tối đa
-FREE_IMAGE_LIMIT = int(os.getenv("FREE_IMAGE_LIMIT", "5"))
-PRO_IMAGE_LIMIT_MAX = int(os.getenv("PRO_IMAGE_LIMIT_MAX", "15"))
-ULTRA_IMAGE_LIMIT_MAX = int(os.getenv("ULTRA_IMAGE_LIMIT_MAX", "35"))
+def llm_primary_model() -> str:
+    """Tên model trên máy AI tự host, khớp `--served-model-name` của vLLM."""
+    return _env("LLM_PRIMARY_MODEL")
 
-# Giới hạn ký tự đầu vào (được trích xuất từ text hoặc file)
-FREE_CHAR_LIMIT = int(os.getenv("FREE_CHAR_LIMIT", "10000"))
-PRO_CHAR_LIMIT = int(os.getenv("PRO_CHAR_LIMIT", "50000"))
-ULTRA_CHAR_LIMIT = int(os.getenv("ULTRA_CHAR_LIMIT", "100000"))
 
-# Số lượng luồng sinh ảnh song song đồng thời.
-IMAGE_GEN_CONCURRENCY = int(os.getenv("IMAGE_GEN_CONCURRENCY", "3"))
+def llm_primary_api_key() -> str:
+    """Khoá gọi máy AI tự host; rỗng nếu máy không đòi khoá."""
+    return _env("LLM_PRIMARY_API_KEY")
 
-# Negative: cấm chữ/diagram/infographic + style không phù hợp (cartoon/horror/isometric)
-IMAGE_NEGATIVE_PROMPT = os.getenv(
-    "IMAGE_NEGATIVE_PROMPT",
-    "text, typography, letters, words, writing, caption, label, watermark, logo, signature, "
-    "infographic, chart, graph, bar chart, pie chart, line chart, flowchart, flowchart boxes, "
-    "diagram, decision tree, mindmap, UI, user interface, dashboard, "
-    "screenshot, mockup, powerpoint, slide, slide layout, split panels, grid layout, "
-    "whiteboard, chalkboard, blackboard, sign with text, poster with text, banner, billboard, "
-    "sticky notes, notebook with writing, paper with text, screen showing text, document, "
-    "cartoon, anime, isometric art, flat icon collage, logo collage, game art, "
-    "monster, creature, zombie, horror, dark fantasy, robot, mecha, "
-    "chaotic clutter, overwhelming mess, too many objects, "
-    "blurry, low quality, distorted, ugly, bad anatomy, nsfw",
-)
 
-# Style khóa chung cả deck — dùng STOCK PHOTO để thoát prior infographic của model.
-IMAGE_STYLE_LOCKED = os.getenv(
-    "IMAGE_STYLE_LOCKED",
-    "professional stock photography, shallow depth of field, soft natural light, "
-    "clean commercial look, sharp focus on subject, high quality",
-)
+# Khoá Gemini API: dự phòng khi máy tự host không trả lời (chữ, JSON, chấm ảnh, đọc hình). Không có khoá và không bật
+# Vertex thì mọi lời gọi dự phòng đều không chạy được.
+GEMINI_API_KEY = _env("GEMINI_API_KEY")
+# Model Gemini dùng cho mọi việc: viết bài, soát chất lượng, chấm ảnh. Cũng là tên ghi vào nhật ký lời gọi AI.
+GEMINI_MODEL = _env("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
-# Hậu tố ngắn — chỉ cấm chữ/biển (không nhồi thêm style, tránh loãng token)
-IMAGE_PROMPT_SUFFIX = os.getenv(
-    "IMAGE_PROMPT_SUFFIX",
-    ", no text, no signs, no screens with writing, no whiteboard, no diagrams",
-)
+# Vertex AI: gọi Gemini qua Google Cloud thay cho khoá API. Chỉ bật khi có đủ GCP_PROJECT_ID và file tài khoản dịch vụ.
+GCP_VERTEX_AI_ENABLE = _env("GCP_VERTEX_AI_ENABLE", "false").lower() in ("1", "true", "yes")
+# Mã dự án Google Cloud dùng cho Vertex AI.
+GCP_PROJECT_ID = _env("GCP_PROJECT_ID")
+# Vùng của Vertex AI.
+GCP_REGION = _env("GCP_REGION", "us-central1")
+# Đường dẫn file JSON của tài khoản dịch vụ (Docker gắn vào /app/service-account.json; không commit).
+GCP_SERVICE_ACCOUNT_JSON_PATH = _env("GCP_SERVICE_ACCOUNT_JSON_PATH", "service-account.json")
 
+# Địa chỉ máy tạo ảnh FLUX (host khác với API này; xem scripts/flux_api_server.py). Để trống = tắt ảnh FLUX, hệ thống
+# dùng ảnh Imagen dự phòng rồi ảnh kho.
+IMAGE_GEN_API_BASE_URL = _env("IMAGE_GEN_API_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
+# Khoá gọi máy FLUX; rỗng nếu máy không đòi khoá.
+IMAGE_GEN_API_KEY = _env("IMAGE_GEN_API_KEY")
+
+# Khoá Pexels: thêm nguồn ảnh kho bên cạnh Wikimedia (Wikimedia không cần khoá). Rỗng = chỉ Wikimedia.
+PEXELS_API_KEY = _env("PEXELS_API_KEY")
+
+# Thư mục lưu model nhúng đã tải (BGE-M3, ~570 MB). Rỗng = thư mục mặc định của fastembed. Đổi nơi lưu sẽ làm server
+# tải lại model một lần.
+SOURCE_EMBEDDING_CACHE_DIR = _env("SOURCE_EMBEDDING_CACHE_DIR") or None
+
+
+# ============================== CỐ ĐỊNH ==============================
+# --- Worker và hàng đợi
+# Số bài một worker viết cùng lúc. Giảng viên bắt đầu cùng lúc không phải xếp hàng sau một bài dài; tăng thì tốn RAM
+# và tải máy AI hơn (mỗi bài gọi AI nhiều lần).
+WORKER_CONCURRENCY = 3
+# Bài đã xong giữ trong Redis bao lâu (giây): 30 ngày, để người dùng mở lại bài cũ vẫn nhờ AI sửa được.
+REDIS_TASK_TTL_SECONDS = 30 * 24 * 60 * 60
+# True: có worker đang sống thì mọi yêu cầu tạo bài đi qua worker (API không bị chậm). False: luôn chạy ngay trong tiến
+# trình API bằng BackgroundTasks.
+REDIS_OFFLOAD_WHEN_WORKER_ALIVE = True
+
+# --- Máy AI tự host (Qwen qua vLLM)
+# Chờ một lời gọi trả lời tối đa bao lâu (giây). Bài dài và JSON dài tốn thời gian; gặp ReadTimeout thì tăng.
+LLM_PRIMARY_TIMEOUT_SEC = 300.0
+# Khi không nối được, tạm bỏ qua máy tự host (giây) và gọi thẳng Gemini; lần sau lỗi nữa thì gấp đôi, tối đa 30 phút.
+# Chỉ lỗi KẾT NỐI mới tính; trả lời chậm hay lỗi HTTP thì lượt sau vẫn thử lại máy tự host.
+LLM_PRIMARY_COOLDOWN_SEC = 180.0
+# Ép đầu ra của máy tự host theo JSON schema (guided_json). Máy từ chối (HTTP 400/422) thì tự thử lại không ép.
+LLM_PRIMARY_GUIDED_JSON = True
+# Kích thước ngữ cảnh (token) yêu cầu ở máy tự host; nhỏ hơn bài dài thì bị cắt.
+LLM_NUM_CTX = 8192
+# Phạt lặp từ khi sinh chữ: cao hơn thì ít lặp ý hơn nhưng câu dễ gượng. (Code trừ nhẹ 0.02 ở một số lượt.)
+LLM_REPEAT_PENALTY = 1.08
+# Chờ Gemini trả lời tối đa bao lâu (giây) cho một lời gọi.
+GEMINI_TIMEOUT_SEC = 120.0
+
+# --- Tài liệu dài: tóm từng đoạn rồi mới lập dàn ý
+# Nguồn dài hơn số ký tự này thì chia đoạn và tóm từng đoạn trước khi lập dàn ý; ngắn hơn thì đưa thẳng cho AI.
+LLM_CHUNK_THRESHOLD = 25000
+# Chờ tóm một đoạn tối đa bao lâu (giây) ở lần thử đầu.
+LLM_CHUNK_TIMEOUT_SEC = 240.0
+# Chờ tóm một đoạn ở lần thử lại nhanh (giây); vẫn quá hạn thì chia đoạn nhỏ hơn.
+LLM_CHUNK_FAST_TIMEOUT_SEC = 200.0
+# Chờ tóm một đoạn con (sau khi chia nhỏ) tối đa bao lâu (giây).
+LLM_SUBCHUNK_TIMEOUT_SEC = 120.0
+# Số đoạn tóm song song. Khớp `--max-num-seqs` của vLLM; vượt thì các lời gọi xếp hàng ở máy AI và dễ quá hạn.
+LLM_CHUNK_PARALLEL = 2
+
+# --- Lấy đoạn liên quan của tài liệu dài bằng mô hình nhúng (chỉ suy luận, không huấn luyện)
+# Bật việc chọn trang liên quan bằng BM25 + vector. Tắt thì quay về bộ chọn bằng AI (chậm và kém chính xác hơn).
+SOURCE_RETRIEVAL_ENABLED = True
+# Bật phần vector (cần tải model nhúng). Tắt thì chỉ dùng BM25 theo từ khoá; dùng khi môi trường không tải được model.
+SOURCE_EMBEDDING_ENABLED = True
+# Model nhúng đa ngôn ngữ BGE-M3 (int8 ONNX, ~570 MB, xem services/source/retrieval.py): trên 19 câu hỏi qua bốn tài
+# liệu dài, nó đưa đúng đoạn vào 8 ứng viên ở 18 câu, so với 15 câu của paraphrase-multilingual-MiniLM-L12-v2.
+SOURCE_EMBEDDING_MODEL = "BAAI/bge-m3"
+# Số đoạn nhúng cùng lúc. Lớn hơn từng làm container 4 GB hết bộ nhớ với một tài liệu dài; nhỏ hơn thì chậm.
+SOURCE_EMBEDDING_BATCH = 8
+# Độ tin cậy tối thiểu của kết quả tìm trang. Dưới ngưỡng này thì bỏ kết quả và quay về bộ chọn bằng AI.
+SOURCE_RETRIEVAL_MIN_CONFIDENCE = 0.62
+# Số trang tối đa lấy ra làm nguồn cho một lần viết. Nhiều trang thì đủ ý hơn nhưng prompt dài và chậm.
+SOURCE_RETRIEVAL_MAX_PAGES = 8
+
+# --- Giới hạn theo gói (free / pro / ultra)
+# Số slide tối đa của một bài ở từng gói. Yêu cầu vượt thì báo lỗi, hoặc dàn ý AI sửa vượt thì báo OUTLINE_TOO_LONG.
+FREE_SLIDE_LIMIT = 10
+PRO_SLIDE_LIMIT_MAX = 30
+ULTRA_SLIDE_LIMIT_MAX = 50
+# Số ảnh minh hoạ AI tạo tối đa cho một bài ở từng gói (mỗi ảnh là một lần gọi máy FLUX nên tốn thời gian và GPU).
+FREE_IMAGE_LIMIT = 5
+PRO_IMAGE_LIMIT_MAX = 15
+ULTRA_IMAGE_LIMIT_MAX = 35
+# Số ký tự đầu vào tối đa ở từng gói (lời nhắn, hoặc nội dung đọc từ file). Vượt thì từ chối với lỗi 400.
+FREE_CHAR_LIMIT = 10_000
+PRO_CHAR_LIMIT = 100_000
+ULTRA_CHAR_LIMIT = 350_000
+
+# --- Tạo ảnh bằng FLUX
+# Loại máy tạo ảnh; chỉ dùng làm nhãn trong nhật ký và gói gửi đi.
 IMAGE_MODEL_TYPE = "flux"
-IMAGE_SENSITIVE_ALLOW_FLUX = os.getenv("IMAGE_SENSITIVE_ALLOW_FLUX", "true").lower() in ("1", "true", "yes")
-# 1024² giữ chi tiết và ổn định layout khi cắt vào slide.
-IMAGE_WIDTH = int(os.getenv("IMAGE_WIDTH", "1024"))
-IMAGE_HEIGHT = int(os.getenv("IMAGE_HEIGHT", "1024"))
-IMAGE_STEPS = int(os.getenv("IMAGE_STEPS", "4"))
-# FLUX.1-schnell thường dùng guidance 0.
-IMAGE_GUIDANCE_SCALE = float(os.getenv("IMAGE_GUIDANCE_SCALE", "0.0"))
+# Chờ máy FLUX tạo một ảnh tối đa bao lâu (giây).
+IMAGE_GEN_TIMEOUT_SEC = 600.0
+# Số ảnh tạo song song. Tăng thì nhanh hơn nhưng máy GPU dễ quá tải.
+IMAGE_GEN_CONCURRENCY = 3
+# Trần số slide có ảnh trong một bài, bất kể gói.
+IMAGE_MAX_SLIDES_WITH_IMAGES = 35
+# Cho phép tạo ảnh bằng AI cho chủ đề nhạy cảm (người thật, sự kiện...). False thì chủ đề đó chỉ dùng ảnh kho thật.
+IMAGE_SENSITIVE_ALLOW_FLUX = True
+# Kích thước ảnh (px). 1024x1024 giữ chi tiết và ổn định bố cục khi cắt vào khung slide.
+IMAGE_WIDTH = 1024
+IMAGE_HEIGHT = 1024
+# Số bước khử nhiễu của FLUX.1-schnell (bản nhanh, 4 bước là đủ; thêm bước ít cải thiện).
+IMAGE_STEPS = 4
+# Độ bám prompt (guidance). FLUX.1-schnell dùng 0.
+IMAGE_GUIDANCE_SCALE = 0.0
 
-# External image fallback. Wikimedia works without key; Pexels is optional.
-STOCK_PHOTO_ENABLE = os.getenv("STOCK_PHOTO_ENABLE", "true").lower() in ("1", "true", "yes")
-PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "").strip()
+# --- Ảnh dự phòng khi máy FLUX không sẵn sàng: Imagen qua Gemini API (hoặc Vertex AI), rồi ảnh kho
+# Model Imagen dự phòng ("imagen-4.0-generate-001" đẹp hơn nhưng chậm và đắt hơn bản fast).
+IMAGE_FALLBACK_MODEL = "imagen-4.0-fast-generate-001"
+# Chờ Imagen tạo một ảnh tối đa bao lâu (giây).
+IMAGE_FALLBACK_TIMEOUT_SEC = 180.0
+# Bật ảnh kho thật (Wikimedia, Pexels) làm phương án cuối khi ảnh AI không đạt. Tắt thì slide đó không có ảnh.
+STOCK_PHOTO_ENABLE = True
+# Số ảnh kho tối đa được AI chấm cho một slide. Ảnh thứ 25 hiếm khi khá hơn ảnh thứ 6, nên dừng sớm để tiết kiệm.
+STOCK_MAX_JUDGED_PER_SLIDE = 6
 
-# Optional CLIP alignment validation (requires image server to expose /clip-score).
-# When enabled, backend will reject generated images whose CLIP cosine score vs the
-# final prompt is below the threshold, then retry alternate/simplified prompts.
-IMAGE_CLIP_VALIDATE_ENABLE = os.getenv("IMAGE_CLIP_VALIDATE_ENABLE", "true").lower() in ("1", "true", "yes")
-IMAGE_CLIP_MIN_SCORE = float(os.getenv("IMAGE_CLIP_MIN_SCORE", "0.22"))
-IMAGE_CLIP_SCORE_TIMEOUT_SEC = float(os.getenv("IMAGE_CLIP_SCORE_TIMEOUT_SEC", "12"))
+# --- Kiểm tra ảnh đã tạo
+# Bật chấm độ khớp giữa ảnh và prompt bằng CLIP (cần máy ảnh có endpoint /clip-score). Tắt thì bỏ bước này.
+IMAGE_CLIP_VALIDATE_ENABLE = True
+# Điểm CLIP tối thiểu (cosine). Thấp hơn thì ảnh bị loại và thử prompt khác; tăng thì khắt khe hơn nhưng loại nhiều ảnh.
+IMAGE_CLIP_MIN_SCORE = 0.19
+# Chờ máy ảnh trả điểm CLIP tối đa bao lâu (giây).
+IMAGE_CLIP_SCORE_TIMEOUT_SEC = 12.0
+# Bật AI nhìn ảnh để chấm (máy tự host trước, Gemini sau; model chấm là GEMINI_MODEL). Tắt thì chỉ còn cổng kiểm tra nhẹ.
+IMAGE_VLM_JUDGE_ENABLE = True
+# Điểm "ảnh đúng nội dung slide" tối thiểu (0-1). Tăng thì chọn ảnh sát nội dung hơn nhưng dễ bỏ trống slide.
+IMAGE_VLM_JUDGE_MIN_RELEVANCE = 0.60
+# Điểm "ảnh có lỗi vẽ" tối đa chấp nhận được (0-1: méo, chữ lạ, tay chân sai). Giảm thì khắt khe hơn.
+IMAGE_VLM_JUDGE_MAX_ARTIFACT = 0.45
+# Điểm "hợp phong cách chung của cả bài" tối thiểu (0-1). Tăng thì các ảnh đồng điệu hơn nhưng loại nhiều ảnh hơn.
+IMAGE_VLM_JUDGE_MIN_STYLE = 0.65
+# Chờ AI chấm một ảnh tối đa bao lâu (giây).
+IMAGE_VLM_JUDGE_TIMEOUT_SEC = 120.0
+# Cổng kiểm tra nhẹ (chạy trước khi gọi AI chấm, rất rẻ), loại ảnh hỏng thấy rõ. Mỗi ngưỡng một dấu hiệu:
+IMAGE_VALIDATION_MIN_ENTROPY = 2.2                  # độ đa dạng chi tiết; thấp hơn là ảnh trống, một màu
+IMAGE_VALIDATION_MIN_CONTRAST = 18.0                # độ tương phản; thấp hơn là ảnh nhạt, phẳng
+IMAGE_VALIDATION_MIN_EDGE_MEAN = 6.0                # mật độ nét cạnh trung bình; thấp hơn là ảnh nhoè
+IMAGE_VALIDATION_MIN_EDGE_STDDEV = 15.0             # độ biến thiên của nét cạnh; thấp hơn là ảnh đơn điệu
+IMAGE_VALIDATION_MAX_NEAR_WHITE_RATIO = 0.82        # tỉ lệ điểm gần trắng tối đa; cao hơn là ảnh cháy sáng/nền trắng
+IMAGE_VALIDATION_MAX_NEAR_BLACK_RATIO = 0.82        # tỉ lệ điểm gần đen tối đa; cao hơn là ảnh tối đen
+IMAGE_VALIDATION_MIN_SYMMETRY_ERROR = 7.0           # sai khác trái-phải tối thiểu; thấp hơn là ảnh đối xứng giả (hay là hoạ tiết lặp)
+IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN = 7.5          # riêng ảnh cần có người: nét cạnh tối thiểu cao hơn bình thường
 
-# Multimodal quality/fidelity judge (Gemini vision).
-IMAGE_VLM_JUDGE_ENABLE = os.getenv("IMAGE_VLM_JUDGE_ENABLE", "true").lower() in ("1", "true", "yes")
-# Model Gemini chấm ảnh khi máy tự host không chấm được; không phải tên Gemini thì dùng GEMINI_MODEL.
-IMAGE_VLM_JUDGE_MODEL = os.getenv("IMAGE_VLM_JUDGE_MODEL", "").strip()
-IMAGE_VLM_JUDGE_MIN_RELEVANCE = float(os.getenv("IMAGE_VLM_JUDGE_MIN_RELEVANCE", "0.60"))
-IMAGE_VLM_JUDGE_MAX_ARTIFACT = float(os.getenv("IMAGE_VLM_JUDGE_MAX_ARTIFACT", "0.45"))
-IMAGE_VLM_JUDGE_MIN_STYLE = float(os.getenv("IMAGE_VLM_JUDGE_MIN_STYLE", "0.75"))
-IMAGE_VLM_JUDGE_TIMEOUT_SEC = float(os.getenv("IMAGE_VLM_JUDGE_TIMEOUT_SEC", "25"))
+# --- Các lượt soát chất lượng bài
+# Lượt soát mạch lạc cả bài: AI đọc cả bài, tìm slide sai vai trò, nội dung hứa "sau" mà không có, đáp án lạc chỗ.
+DECK_COHERENCE_JUDGE_ENABLE = True
+# Số slide tối đa được viết lại sau một lượt soát mạch lạc. Nhiều hơn thì sửa kỹ hơn nhưng chậm và có thể làm lệch ý.
+DECK_COHERENCE_MAX_REFINES = 3
+# Soát lại các slide vừa viết lại để chắc chúng không tệ hơn bản cũ.
+DECK_COHERENCE_VALIDATE_REFINES = True
+# Số ký tự tối đa của nguồn đưa cho AI làm bằng chứng khi soát mạch lạc (cắt bớt nếu nguồn dài hơn).
+DECK_COHERENCE_SOURCE_MAX_CHARS = 30_000
+# Lượt soát văn bản bằng Gemini (chữ trong slide: lỗi diễn đạt, ghi chú, chính tả).
+TEXT_GEMINI_REVIEW_ENABLE = True
+# Số slide tối đa được soát chữ bằng Gemini trong một bài (chọn các slide đáng ngờ nhất trước).
+TEXT_GEMINI_REVIEW_MAX_SLIDES = 8
+# Số slide soát ghi chú diễn giả trong một lời gọi AI; lớn hơn thì ít lời gọi hơn nhưng AI dễ sót.
+SPEAKER_NOTES_REVIEW_BATCH_SIZE = 4
+# Độ dài ghi chú diễn giả mong muốn (số từ). Ngoài khoảng này thì bị viết lại; slide kiểm tra/bài tập được dài hơn.
+SPEAKER_NOTES_MIN_WORDS = 85
+SPEAKER_NOTES_MAX_WORDS = 140
+# Lượt soát bảng và biểu đồ: AI đối chiếu số liệu với nguồn, loại số bịa.
+VISUAL_DATA_REVIEW_ENABLE = True
+# Số bảng/biểu đồ tối đa được soát trong một bài.
+VISUAL_DATA_REVIEW_MAX_CANDIDATES = 12
 
-# Lightweight image quality gate thresholds (tunable without code edits).
-IMAGE_VALIDATION_MIN_ENTROPY = float(os.getenv("IMAGE_VALIDATION_MIN_ENTROPY", "2.2"))
-IMAGE_VALIDATION_MIN_CONTRAST = float(os.getenv("IMAGE_VALIDATION_MIN_CONTRAST", "18.0"))
-IMAGE_VALIDATION_MIN_EDGE_MEAN = float(os.getenv("IMAGE_VALIDATION_MIN_EDGE_MEAN", "6.0"))
-IMAGE_VALIDATION_MIN_EDGE_STDDEV = float(os.getenv("IMAGE_VALIDATION_MIN_EDGE_STDDEV", "15.0"))
-IMAGE_VALIDATION_MAX_NEAR_WHITE_RATIO = float(os.getenv("IMAGE_VALIDATION_MAX_NEAR_WHITE_RATIO", "0.82"))
-IMAGE_VALIDATION_MAX_NEAR_BLACK_RATIO = float(os.getenv("IMAGE_VALIDATION_MAX_NEAR_BLACK_RATIO", "0.82"))
-IMAGE_VALIDATION_MIN_SYMMETRY_ERROR = float(os.getenv("IMAGE_VALIDATION_MIN_SYMMETRY_ERROR", "7.0"))
-IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN = float(os.getenv("IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN", "7.5"))
 
-# Google Cloud Vertex AI Config
-GCP_VERTEX_AI_ENABLE = os.getenv("GCP_VERTEX_AI_ENABLE", "false").lower() in ("1", "true", "yes")
-GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID", "").strip()
-GCP_REGION = os.getenv("GCP_REGION", "us-central1").strip()
-GCP_SERVICE_ACCOUNT_JSON_PATH = os.getenv("GCP_SERVICE_ACCOUNT_JSON_PATH", "service-account.json").strip()
-
+# --- Trường bắt buộc theo vai trò slide (deck/outline_first.py)
+# True: slide ví dụ (worked_example, demonstration) phải trả kèm "result" là kết quả cụ thể nó đạt tới, slide câu hỏi
+# và luyện tập (knowledge_check, practice) phải trả kèm "answers", mỗi câu một đáp án. Code kiểm các trường này, hỏi bổ
+# sung riêng slide còn thiếu, rồi đưa kết quả lên slide và đáp án vào ghi chú. False: viết tự do như trước.
+ROLE_FIELDS_ENABLE = True

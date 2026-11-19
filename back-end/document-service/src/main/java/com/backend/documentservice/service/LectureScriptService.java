@@ -86,7 +86,7 @@ public class LectureScriptService {
 
     public JsonNode status(String taskId) {
         try {
-            return objectMapper.readTree(restTemplate.getForObject(url("/api/status/" + taskId), String.class));
+            return AiReply.data(objectMapper.readTree(restTemplate.getForObject(url("/api/status/" + taskId), String.class)));
         } catch (HttpStatusCodeException exception) {
             throw failure(exception);
         } catch (Exception exception) {
@@ -151,7 +151,7 @@ public class LectureScriptService {
 
     private JsonNode call(String path, HttpEntity<?> entity) {
         try {
-            return objectMapper.readTree(restTemplate.postForObject(url(path), entity, String.class));
+            return AiReply.data(objectMapper.readTree(restTemplate.postForObject(url(path), entity, String.class)));
         } catch (HttpStatusCodeException exception) {
             throw failure(exception);
         } catch (Exception exception) {
@@ -160,13 +160,14 @@ public class LectureScriptService {
         }
     }
 
-    /** The reason ai-service gave ({"detail": "..."}) reaches the user as it is. */
+    /** The reason ai-service gave ({"code": "...", "message": "...", "data": ...}) reaches the user as it is. */
     private AppException failure(HttpStatusCodeException exception) {
         String message = "Không xử lý được yêu cầu";
         try {
-            JsonNode detail = objectMapper.readTree(exception.getResponseBodyAsString(StandardCharsets.UTF_8)).path("detail");
-            if (detail.isTextual() && !detail.asText().isBlank()) {
-                message = detail.asText();
+            String reason = AiReply.errorMessage(
+                    objectMapper.readTree(exception.getResponseBodyAsString(StandardCharsets.UTF_8)));
+            if (reason != null) {
+                message = reason;
             }
         } catch (Exception ignored) {
             // keep the generic message

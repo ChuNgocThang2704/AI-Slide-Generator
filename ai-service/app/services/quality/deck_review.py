@@ -4,9 +4,12 @@ Các lượt viết chỉ trau chuốt câu chữ của mô hình, không lượ
 thì không có gì để đối chiếu. Lượt này đọc bài như một chuyên gia của môn học và trả các sửa đổi dưới dạng cặp
 "câu trích nguyên văn -> câu thay thế", nên phần không có gì sai được giữ nguyên từng chữ.
 
-Kết quả tính lại được thì không chấm bằng cách đọc: đề bài được chép lại không kèm đáp án và giải lại hai lần độc
-lập; slide chỉ bị sửa khi cả hai lời giải khớp nhau và cùng khác slide. Ý kiến thứ hai của một mô hình cũng có
-thể sai, nên khi hai lời giải không khớp thì không sửa gì.
+Kết quả tính lại được thì không chấm bằng cách đọc. Đề bài được chép lại không kèm đáp án, kể cả phép tính slide đặt ra
+mà không ghi kết quả; mô hình viết một chương trình Python tính từ các giá trị đã cho, máy chạy chương trình trong môi
+trường cách ly (compute_runner.py) và kết quả chạy là kết quả tin cậy: slide ghi khác hoặc bỏ trống thì được sửa theo
+đó. Mô hình đoán chữ chứ không tính, nên số do nó tính có thể sai; số do máy tính thì không. Bài nào không viết được
+chương trình chạy được (ví dụ code Java) thì giải lại hai lần độc lập như trước; slide chỉ bị sửa khi cả hai lời giải
+khớp nhau và cùng khác slide.
 
 Bộ tiêu chí nêu các loại lỗi, không nêu lỗi cụ thể: benchmarks/review_defects.json đo nó trên các ca không dùng
 để viết tiêu chí. Gặp lỗi mới thì thêm ca vào đó, không thêm luật riêng ở đây.
@@ -21,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 
 from services.llm.client import primary_host_ready
 from services.llm.json_utils import parse_json_response
+from services.quality.compute_runner import run_python
 
 _BATCH_SIZE = 4
 _SOURCE_LIMIT = 20000
@@ -83,11 +87,16 @@ _REVIEW_RUBRIC = (
 _LECTURE_REVIEW_RUBRIC = _REVIEW_RUBRIC.replace(_UNSUPPORTED_CLAIM_KIND, "")
 
 _EXTRACT_PROBLEMS = (
-    "Find every result in these slides that can be recomputed or traced independently: a calculation, a formula "
-    "applied to values, a limit, an optimum, a unit conversion, a percentage, the output of a program. For each, "
-    "write ONLY the problem, as a self-contained statement with every given value and any code in full, in the "
-    "slide's language. Never include the slide's result, a solution step or a conclusion. Skip statements that "
-    "cannot be computed. Return strict JSON: {\"items\":[{\"index\":number,\"problem\":string}]}"
+    "Find every result in these slides that the slide itself works out from given values and that can be recomputed "
+    "or traced independently: a calculation, a formula applied to values, a limit, an optimum, a unit conversion, a "
+    "percentage or change computed from other numbers, the output of a program. Include a computation the slide or its "
+    "notes set up with all its givens but never finish (\"compute the average\", \"add the two numbers\"). For each, "
+    "write ONLY the problem, as "
+    "a self-contained statement with every given value and any code in full, in the slide's language. Never include "
+    "the slide's result, a solution step or a conclusion. Skip statements that cannot be computed, and skip figures "
+    "that are only stated or quoted (a statistic, a reported rate or share, a value read from a table, chart or "
+    "source): they have no givens to recompute them from. "
+    "Return strict JSON: {\"items\":[{\"index\":number,\"problem\":string}]}"
 )
 
 # A solver answers in free text on purpose: asked for a JSON field holding only the result, a model has
@@ -102,6 +111,26 @@ _SOLVE_OTHER_WAY = (
     "equation, test the candidate values; for code, write out every iteration). Keep exact values alongside any "
     "rounded ones. End with one line: RESULT: ..."
 )
+
+_WRITE_CODE = (
+    "Write a short Python 3 program that works out the answer to the problem from its given values and prints it. "
+    "Compute every result from the givens; never type a result in as a literal. Use only these standard modules: "
+    "math, cmath, fractions, decimal, statistics, itertools, functools, operator; no input() and no files. If the "
+    "problem asks for the output of a Python program, the program is that code as written. Print each result the "
+    "problem asks for on its own line with a short label. Reply with one ```python block only."
+)
+
+_APPLY_COMPUTED = (
+    "Each problem below comes with its result worked out by running a program, which is reliable. Compare it with "
+    "what the slide and its notes state for that problem. Equivalent forms and rounding are a match: report nothing "
+    "for it. If the slide states a different result, report edits that correct it and anything derived from it on that "
+    "slide, including its notes. If the slide sets the problem up but never states its result, report an edit that adds "
+    "the result to the bullet that sets it up, and one that adds the key working to the notes. "
+    + _EDIT_FORMAT + " First compare each problem in plain text, then end with one fenced ```json block: "
+    "{\"edits\":[{\"index\":number,\"field\":string,\"quote\":string,\"replacement\":string,\"reason\":string}]}"
+)
+
+_PYTHON_BLOCK = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.DOTALL)
 
 _SCREEN = (
     "Each problem below was solved once by someone who did not see the slide. For each problem, compare the final "
@@ -231,8 +260,22 @@ def _batches(items: List[Dict[str, Any]]) -> Iterable[List[Dict[str, Any]]]:
         yield items[start : start + _BATCH_SIZE]
 
 
+async def _computed_by_code(extractor: Any, problem: Dict[str, Any], gate: asyncio.Semaphore) -> Optional[str]:
+    """Nhờ mô hình viết chương trình tính một bài toán rồi chạy nó; trả về những gì chương trình in ra, hoặc None."""
+    async with gate:
+        text = await extractor._llm_completion_plain_text(
+            [{"role": "system", "content": _WRITE_CODE}, {"role": "user", "content": problem["problem"]}],
+            max_tokens=1200,
+            temperature=0.0,
+        )
+    blocks = _PYTHON_BLOCK.findall(str(text or ""))
+    code = blocks[-1] if blocks else ""
+    return await asyncio.to_thread(run_python, code) if code else None
+
+
 async def _recomputed_edits(extractor: Any, views: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Trích các bài toán, ví dụ tính có đáp số trong slide, nhờ AI giải lại độc lập rồi so với kết quả trên slide; chỗ lệch thành chỉnh sửa."""
+    """Trích các phép tính trong slide (kể cả phép tính đặt ra mà chưa ghi kết quả), tính bằng code, rồi sửa chỗ slide
+    ghi khác hoặc bỏ trống; bài toán không viết được code chạy được thì giải lại hai lần bằng mô hình như trước."""
     found = await asyncio.gather(*(
         _ask(extractor, _EXTRACT_PROBLEMS, {"slides": batch}, max_tokens=2500) for batch in _batches(views)
     ), return_exceptions=True)
@@ -255,6 +298,31 @@ async def _recomputed_edits(extractor: Any, views: List[Dict[str, Any]]) -> List
     if not problems:
         return []
     gate = asyncio.Semaphore(_SOLVER_CONCURRENCY)
+    outputs = await asyncio.gather(*(_computed_by_code(extractor, problem, gate) for problem in problems),
+                                   return_exceptions=True)
+    computed = [dict(problem, computed_result=output) for problem, output in zip(problems, outputs)
+                if isinstance(output, str) and output]
+    unsolved = [problem for problem, output in zip(problems, outputs) if not (isinstance(output, str) and output)]
+    print(f"[deck_review] recompute: {len(problems)} problems, {len(computed)} computed by code")
+    edits: List[Dict[str, Any]] = []
+    if computed:
+        posed = {problem["index"] for problem in computed}
+        edits += await _edits_after_reasoning(
+            extractor,
+            _APPLY_COMPUTED,
+            {"problems": computed, "slides": [view for view in views if view["index"] in posed]},
+            max_tokens=5000,
+        )
+    if unsolved:
+        edits += await _recomputed_by_model(extractor, views, unsolved, gate)
+    return [dict(edit, kind="wrong_result") for edit in edits]
+
+
+async def _recomputed_by_model(
+    extractor: Any, views: List[Dict[str, Any]], problems: List[Dict[str, Any]], gate: asyncio.Semaphore
+) -> List[Dict[str, Any]]:
+    """Giải lại bằng mô hình những bài toán không tính được bằng code: giải một lần, so với slide, bài nào lệch thì giải
+    lần hai theo cách khác; slide chỉ bị sửa khi hai lời giải khớp nhau và cùng khác slide."""
 
     async def solve(system: str, problem: Dict[str, Any]) -> Dict[str, Any]:
         """Nhờ AI giải một bài toán độc lập, không cho xem đáp số trên slide."""
@@ -285,14 +353,14 @@ async def _recomputed_edits(extractor: Any, views: List[Dict[str, Any]]) -> List
             flagged.add(int(value))
         except (TypeError, ValueError):
             continue
-    print(f"[deck_review] recompute: {len(problems)} problems, {len(flagged)} differ from the slide after one solve")
+    print(f"[deck_review] model recompute: {len(problems)} problems, {len(flagged)} differ from the slide after one solve")
     problems = [problem for problem in problems if problem["id"] in flagged]
     if not problems:
         return []
     first = [solution for solution in first if solution["id"] in flagged]
     second = await asyncio.gather(*(solve(_SOLVE_OTHER_WAY, problem) for problem in problems))
     posed = {problem["index"] for problem in problems}
-    edits = await _edits_after_reasoning(
+    return await _edits_after_reasoning(
         extractor,
         _COMPARE,
         {
@@ -303,7 +371,6 @@ async def _recomputed_edits(extractor: Any, views: List[Dict[str, Any]]) -> List
         },
         max_tokens=5000,
     )
-    return [dict(edit, kind="wrong_result") for edit in edits]
 
 
 async def _reviewed_edits(

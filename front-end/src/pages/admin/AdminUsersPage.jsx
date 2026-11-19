@@ -12,6 +12,8 @@ import {
 } from './adminShared.js';
 import AdminPageFrame from './AdminPageFrame.jsx';
 import './Admin.css';
+import SelectMenu from '../../components/common/SelectMenu';
+import DatePicker from '../../components/common/DatePicker';
 
 export default function AdminUsersPage() {
   const { tr, locale } = useI18n();
@@ -199,15 +201,12 @@ export default function AdminUsersPage() {
           <Search size={15} />
           <input name="search" value={userFilters.search} onChange={updateUserFilter} placeholder={tr('Tìm theo tên hoặc email')} aria-label={tr('Tìm theo tên hoặc email')} />
         </label>
-        <select name="status" value={userFilters.status} onChange={updateUserFilter} aria-label={tr('Lọc theo trạng thái')}>
-          <option value="">{tr('Tất cả trạng thái')}</option>
-          {Object.entries(USER_STATUS_META).map(([value, meta]) => <option key={value} value={value}>{tr(meta.label)}</option>)}
-        </select>
-        <select name="role" value={userFilters.role} onChange={updateUserFilter} aria-label={tr('Lọc theo vai trò')}>
-          <option value="">{tr('Tất cả vai trò')}</option>
-          <option value="USER">User</option>
-          <option value="ADMIN">Admin</option>
-        </select>
+        <SelectMenu size="sm" className="member-filter-select" ariaLabel={tr('Lọc theo trạng thái')} value={userFilters.status}
+          options={[{ value: '', label: tr('Tất cả trạng thái') }, ...Object.entries(USER_STATUS_META).map(([value, meta]) => ({ value, label: tr(meta.label) }))]}
+          onChange={(value) => setUserFilters((current) => ({ ...current, status: value }))} />
+        <SelectMenu size="sm" className="member-filter-select" ariaLabel={tr('Lọc theo vai trò')} value={userFilters.role}
+          options={[{ value: '', label: tr('Tất cả vai trò') }, { value: 'USER', label: tr('Người dùng') }, { value: 'ADMIN', label: tr('Quản trị viên') }]}
+          onChange={(value) => setUserFilters((current) => ({ ...current, role: value }))} />
         <button type="submit" className="admin-primary-btn"><Search size={14} /> {tr('Áp dụng')}</button>
         <button type="button" className="admin-secondary-btn" onClick={() => void loadUsersPage(initialUserFilters)}><RotateCcw size={14} /> {tr('Đặt lại')}</button>
       </form>
@@ -292,7 +291,7 @@ export default function AdminUsersPage() {
           {tr('Hiển thị')} <strong>{usersList.length}</strong> / <strong>{usersPagination.totalElements}</strong> {tr('người dùng')}
         </div>
         <div className="member-page-controls">
-          <label>{tr('Số dòng')}<select value={userFilters.size} onChange={({ target }) => applyUserFilters({ size: Number(target.value) })}><option value="10">10</option><option value="20">20</option><option value="50">50</option></select></label>
+          <span className="member-page-size">{tr('Số dòng')}<SelectMenu size="xs" ariaLabel={tr('Số dòng')} value={String(userFilters.size)} options={['10', '20', '50'].map((v) => ({ value: v, label: v }))} onChange={(v) => applyUserFilters({ size: Number(v) })} /></span>
           <button type="button" className="admin-icon-btn" onClick={() => void loadUsersPage({ page: usersPagination.page - 1 })} disabled={usersPagination.page <= 0} aria-label={tr('Trang trước')}><ChevronLeft size={16} /></button>
           <span>{tr('Trang')} <strong>{usersPagination.totalPages ? usersPagination.page + 1 : 0}</strong> / <strong>{usersPagination.totalPages}</strong></span>
           <button type="button" className="admin-icon-btn" onClick={() => void loadUsersPage({ page: usersPagination.page + 1 })} disabled={usersPagination.page + 1 >= usersPagination.totalPages} aria-label={tr('Trang sau')}><ChevronRight size={16} /></button>
@@ -321,8 +320,8 @@ export default function AdminUsersPage() {
                   <label><span>Email *</span><input type="email" name="email" value={userForm.email} onChange={handleUserField} disabled={userDialog.mode === 'view'} required /></label>
                   {userDialog.mode !== 'view' && <label><span>{tr(userDialog.mode === 'create' ? 'Mật khẩu *' : 'Mật khẩu mới')}</span><input type="password" name="password" value={userForm.password} onChange={handleUserField} required={userDialog.mode === 'create'} minLength={6} placeholder={userDialog.mode === 'edit' ? tr('Để trống nếu không đổi') : ''} /></label>}
                   <label><span>{tr('Số điện thoại')}</span><input name="phoneNumber" value={userForm.phoneNumber} onChange={handleUserField} disabled={userDialog.mode === 'view'} /></label>
-                  <label><span>{tr('Ngày sinh')}</span><input type="date" name="dateOfBirth" value={userForm.dateOfBirth} onChange={handleUserField} disabled={userDialog.mode === 'view'} /></label>
-                  <label><span>{tr('Trạng thái')}</span><select name="status" value={userForm.status} onChange={handleUserField} disabled={userDialog.mode === 'view'}>{Object.entries(USER_STATUS_META).map(([value, meta]) => <option key={value} value={value}>{tr(meta.label)}</option>)}</select></label>
+                  <div className="admin-user-form-field"><span>{tr('Ngày sinh')}</span><DatePicker className="admin-user-form-date" value={userForm.dateOfBirth} max={new Date().toLocaleDateString('sv-SE')} clearable disabled={userDialog.mode === 'view'} ariaLabel={tr('Ngày sinh')} onChange={(value) => setUserForm((current) => ({ ...current, dateOfBirth: value }))} /></div>
+                  <div className="admin-user-form-field"><span>{tr('Trạng thái')}</span><SelectMenu size="sm" className="admin-user-form-select" ariaLabel={tr('Trạng thái')} value={userForm.status} disabled={userDialog.mode === 'view'} options={Object.entries(USER_STATUS_META).map(([value, meta]) => ({ value, label: tr(meta.label) }))} onChange={(value) => setUserForm((current) => ({ ...current, status: value }))} /></div>
                   <label className="admin-check-field"><input type="checkbox" name="emailVerified" checked={userForm.emailVerified} onChange={handleUserField} disabled={userDialog.mode === 'view'} /><span>{tr('Email đã xác thực')}</span></label>
                   <label className="admin-check-field"><input type="checkbox" name="isAdmin" checked={userForm.isAdmin} onChange={handleUserField} disabled={userDialog.mode === 'view' || userDialog.member?.email === user?.email} /><span>{tr('Quyền quản trị viên')}</span></label>
                 </div>

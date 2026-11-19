@@ -1,7 +1,8 @@
 """Kiểm tra sau khi viết xong rằng bài làm từ tài liệu không nói điều tài liệu không có, và sửa các khẳng định đó.
 
-Đây là kiểm tra theo nghĩa bằng AI, không phải chứng minh chặt chẽ. Kết quả kiểm tra không đọc được thì coi như
-không đạt, thay vì lặng lẽ cho qua một bài đáng ngờ.
+Đây là kiểm tra theo nghĩa bằng AI, không phải chứng minh chặt chẽ. Câu trả lời của AI không đọc được thì hỏi lại
+một lần; vẫn hỏng thì giữ bài như đã sửa tới đó và ghi log. Trước đây một câu trả lời hỏng làm hỏng cả bài (người dùng
+mất bài vì một lượt soát), trong khi mọi lượt soát khác đều không được chặn bài.
 """
 
 from __future__ import annotations
@@ -41,10 +42,14 @@ async def _audit(extractor: Any, deck: dict[str, Any], source: str) -> list[dict
         "and recommendations presented as if they came from the document. "
         "Return JSON only: {\"unsupported\":[{\"index\":0,\"reason\":\"...\"}]}."
     )}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-    raw = await extractor._llm_completion_plain_text(
-        messages, max_tokens=1800, temperature=0.0, json_mode=True
-    )
-    parsed = parse_json_response(raw, clean_result_text=_clean)
+    parsed = None
+    for _attempt in range(2):
+        raw = await extractor._llm_completion_plain_text(
+            messages, max_tokens=1800, temperature=0.0, json_mode=True
+        )
+        parsed = parse_json_response(raw, clean_result_text=_clean)
+        if isinstance(parsed, dict) and isinstance(parsed.get("unsupported"), list):
+            break
     if not isinstance(parsed, dict) or not isinstance(parsed.get("unsupported"), list):
         raise RuntimeError("Source-faithfulness audit returned an invalid response")
     issues = []
@@ -75,12 +80,16 @@ async def enforce_source_faithfulness(
         # A truncated source cannot establish that a claim is unsupported.
         return deck
     current = deck
-    for _attempt in range(2):
-        issues = await _audit(extractor, current, source)
-        if not issues:
-            return current
-        current = await _repair_once(extractor, current, source, issues)
-    remaining = await _audit(extractor, current, source)
+    try:
+        for _attempt in range(2):
+            issues = await _audit(extractor, current, source)
+            if not issues:
+                return current
+            current = await _repair_once(extractor, current, source, issues)
+        remaining = await _audit(extractor, current, source)
+    except RuntimeError as error:
+        print(f"[source_faithfulness] check stopped, deck kept as repaired so far: {error}")
+        return current
     if remaining:
         print(f"[source_faithfulness] unresolved after two repairs, kept as repaired: {remaining}")
     return current

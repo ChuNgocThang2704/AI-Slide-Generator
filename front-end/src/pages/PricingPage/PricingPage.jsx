@@ -5,7 +5,7 @@ import { useAuthStore, useUIStore } from '../../store';
 import { Check, Sparkles, Zap, Crown, Loader2 } from 'lucide-react';
 import { subscriptionService } from '../../services/subscriptionService';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme } from '../../theme/ThemeContext';
+import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
 import './PricingPage.css';
 
@@ -91,7 +91,7 @@ export default function PricingPage() {
 
   const [loadingPlan, setLoadingPlan] = useState(null);
   const [subDetail, setSubDetail] = useState(null);
-  const [loadingSub, setLoadingSub] = useState(false);
+  const [loadingSub, setLoadingSub] = useState(isAuthenticated);
   const [actionLoading, setActionLoading] = useState(false);
   const [quotas, setQuotas] = useState([]);
   const [history, setHistory] = useState([]);
@@ -142,8 +142,34 @@ export default function PricingPage() {
   };
 
   useEffect(() => {
-    loadSubscription();
-  }, [isAuthenticated]);
+    if (!isAuthenticated) return undefined;
+    let active = true;
+
+    subscriptionService.getMySubscription()
+      .then(async (data) => {
+        if (!active) return;
+        setSubDetail(data);
+        if (data?.packageCode) updateUser({ plan: data.packageCode.toLowerCase() });
+
+        const [quotaResult, historyResult] = await Promise.allSettled([
+          subscriptionService.getMyQuotas(),
+          subscriptionService.getMyHistory(),
+        ]);
+        if (!active) return;
+        if (quotaResult.status === 'fulfilled') setQuotas(quotaResult.value || []);
+        if (historyResult.status === 'fulfilled') setHistory(historyResult.value || []);
+      })
+      .catch((error) => {
+        console.error('Lỗi lấy subscription:', error);
+      })
+      .finally(() => {
+        if (active) setLoadingSub(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, updateUser]);
 
   // Pricing remains public, so load it independently from the signed-in user's subscription.
   useEffect(() => {

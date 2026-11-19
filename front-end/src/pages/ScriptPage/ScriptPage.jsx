@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Check, Clapperboard, Cloud, CloudOff, Download, FileUp, FolderOpen, Languages, Loader2, Plus, RefreshCw,
+  AlertTriangle, ArrowLeft, ArrowUpDown, Check, Clapperboard, Clock3, Cloud, CloudOff, Download, FileUp, Files, FolderOpen, Languages, Loader2, Plus, RefreshCw,
   Presentation, RotateCw,
   Search, Sparkles, Trash2, Wand2, X,
 } from 'lucide-react';
@@ -11,9 +11,10 @@ import { lectureScriptService } from '../../services/lectureScriptService';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   applyTranslations, byFileName, countWords, estimatedMinutes, firstShownNumber, normalizeRow, renumberRows, rowsToTranslate,
-  rowsWithScript, safeFileName, sheetNameFromFile, suggestedSetName, totalWords, translationStatus,
+  rowsWithScript, safeFileName, SCRIPT_SET_SORT_OPTIONS, sheetNameFromFile, sortScriptSets, suggestedSetName, summarizeScriptSets, totalWords, translationStatus,
 } from '../../utils/lectureScript';
 import './ScriptPage.css';
+import SelectMenu from '../../components/common/SelectMenu';
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_FILES = 20;
@@ -83,6 +84,8 @@ export default function ScriptPage() {
   const [sets, setSets] = useState([]);
   const [setsLoading, setSetsLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [setSort, setSetSort] = useState('updatedAt:desc');
+  const [deletingSetId, setDeletingSetId] = useState(null);
   const [opening, setOpening] = useState(false);
   const [setName, setSetName] = useState('');
   const [savedText, setSavedText] = useState('');           // what the server holds, as sent
@@ -372,16 +375,26 @@ export default function ScriptPage() {
       confirmLabel: 'Xoá',
       danger: true,
     }))) return;
+    setDeletingSetId(set.id);
     try {
       await lectureScriptService.deleteSet(set.id);
       setSets((current) => current.filter((item) => item.id !== set.id));
       addToast('Đã xoá bộ kịch bản', 'success');
     } catch (error) {
       addToast(error.message || 'Không xoá được', 'error');
+    } finally {
+      setDeletingSetId(null);
     }
   };
 
-  const shownSets = sets.filter((set) => set.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const setSummary = useMemo(() => summarizeScriptSets(sets), [sets]);
+  const shownSets = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase(locale);
+    const matches = query
+      ? sets.filter((set) => String(set.name || '').toLocaleLowerCase(locale).includes(query))
+      : sets;
+    return sortScriptSets(matches, setSort, locale);
+  }, [locale, search, setSort, sets]);
 
   const reviseActive = async () => {
     const target = active;
@@ -706,13 +719,32 @@ export default function ScriptPage() {
 
         {view === 'list' && (
           <section className="sp-library" aria-labelledby="sp-library-title">
+            {!setsLoading && sets.length > 0 && (
+              <div className="sp-library-summary" aria-label={tr('Tổng quan thư viện kịch bản')}>
+                <div><span className="sp-summary-icon"><FolderOpen size={18} /></span><strong>{setSummary.setCount}</strong><small>{tr('Tổng số bộ')}</small></div>
+                <div><span className="sp-summary-icon"><Files size={18} /></span><strong>{setSummary.itemCount}</strong><small>{tr('Tổng kịch bản')}</small></div>
+                <div><span className="sp-summary-icon"><Clock3 size={18} /></span><strong>{setSummary.totalMinutes}</strong><small>{tr('Tổng thời lượng (phút)')}</small></div>
+              </div>
+            )}
             <div className="sp-library-bar">
-              <h2 id="sp-library-title"><FolderOpen size={18} /> {tr('Bộ kịch bản đã lưu')} {sets.length > 0 && <small>{sets.length}</small>}</h2>
+              <div className="sp-library-heading">
+                <h2 id="sp-library-title"><FolderOpen size={18} /> {tr('Bộ kịch bản đã lưu')} {sets.length > 0 && <small>{sets.length}</small>}</h2>
+                {search && <span>{shownSets.length} {tr('kết quả')}</span>}
+              </div>
               {sets.length > 0 && (
-                <label className="sp-search">
-                  <Search size={14} />
-                  <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm theo tên…')} aria-label={tr('Tìm bộ kịch bản')} />
-                </label>
+                <div className="sp-library-controls">
+                  <label className="sp-search">
+                    <Search size={14} />
+                    <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm theo tên…')} aria-label={tr('Tìm bộ kịch bản')} />
+                    {search && <button type="button" onClick={() => setSearch('')} title={tr('Xóa tìm kiếm')} aria-label={tr('Xóa tìm kiếm')}><X size={14} /></button>}
+                  </label>
+                  <div className="sp-sort">
+                    <ArrowUpDown size={14} aria-hidden="true" />
+                    <SelectMenu bare size="sm" align="end" ariaLabel={tr('Sắp xếp bộ kịch bản')} value={setSort}
+                      options={SCRIPT_SET_SORT_OPTIONS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+                      onChange={setSetSort} />
+                  </div>
+                </div>
               )}
             </div>
             {setsLoading && (
@@ -746,7 +778,9 @@ export default function ScriptPage() {
                       </span>
                       <small>{tr('Sửa lần cuối')} {new Date(set.updatedAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</small>
                     </button>
-                    <button type="button" className="sp-set-del" title={tr('Xoá bộ này')} aria-label={`${tr('Xoá bộ này')}: ${set.name}`} onClick={() => deleteSet(set)}><Trash2 size={15} /></button>
+                    <button type="button" className="sp-set-del" title={tr('Xoá bộ này')} aria-label={`${tr('Xoá bộ này')}: ${set.name}`} disabled={deletingSetId === set.id} onClick={() => deleteSet(set)}>
+                      {deletingSetId === set.id ? <Loader2 size={15} className="spin" /> : <Trash2 size={15} />}
+                    </button>
                   </li>
                 ))}
               </ul>

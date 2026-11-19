@@ -55,7 +55,7 @@ from core.config import (
     LLM_NUM_CTX,
     LLM_REPEAT_PENALTY,
     LLM_CHUNK_THRESHOLD,
-    VLLM_TIMEOUT_SEC,
+    LLM_PRIMARY_TIMEOUT_SEC,
     GEMINI_API_KEY,
     GEMINI_MODEL,
     SOURCE_RETRIEVAL_ENABLED,
@@ -63,7 +63,7 @@ from core.config import (
     SOURCE_EMBEDDING_MODEL,
     SOURCE_RETRIEVAL_MIN_CONFIDENCE,
     SOURCE_RETRIEVAL_MAX_PAGES,
-    VLLM_USE_GUIDED_JSON,
+    LLM_PRIMARY_GUIDED_JSON,
 )
 
 _DECK_LANG_RULE = (
@@ -118,9 +118,6 @@ _VN_ASCII_LANGUAGE_PATTERNS = (
     r"\bchinh\s+sua\b",
     r"\bgiu\s+nguyen\b",
 )
-
-AUTO_MIN_SLIDES = 5
-
 
 class ContentExtractor(
     ChunkingMixin,
@@ -600,10 +597,13 @@ class ContentExtractor(
         chosen_mode = str(getattr(self, "_chosen_mode", "") or "").strip().lower()
         mode_task: Optional[asyncio.Task] = None
         if chosen_mode in {"lecture", "presentation"}:
-            # The lecturer picked the kind of deck on the create form: no guessing.
-            self._mode_decision = {
+            # The lecturer picked the kind of deck on the create form: no guessing. The decision goes into the
+            # generation context, not only onto the attribute: every later context update copies the context back
+            # onto the attribute, and a choice kept only on the attribute was wiped, so a chosen lecture came out as
+            # a presentation.
+            self._set_generation_context(self._generation_context.evolve(mode_decision={
                 "mode": chosen_mode, "confidence": 1.0, "provider": "user", "reason": "Chosen by the user.",
-            }
+            }))
         else:
             # Việc đoán chế độ chạy song song với bước thu hẹp tài liệu hoặc viết trước nội dung: hai bước đó không
             # dùng chế độ. Kết quả được chờ ở `settle_mode()`, ngay trước bước đầu tiên cần đến nó.
@@ -661,13 +661,18 @@ class ContentExtractor(
         should_stop: Optional[Callable[[], Awaitable[bool]]],
         source_is_document: bool,
     ) -> Dict[str, Any]:
-        """Các bước 2–7 của `extract_and_structure` (xem mô tả ở đó). `settle_mode` phải được gọi trước khi dùng chế độ."""
+        """Các bước 2–7 của `extract_and_structure` (xem mô tả ở đó). `settle_mode` phải được gọi trước khi dùng chế độ.
+
+        Mỗi lần đổi ngữ cảnh đều đi từ ngữ cảnh hiện tại (`self._generation_context`), không từ tham số `context` (bản lúc
+        bắt đầu): ghi bản cũ đè lên sẽ xoá những gì đã ghi sau đó, như chế độ người dùng chọn hay ngôn ngữ của bài.
+        """
+        del context  # the starting snapshot; always evolve the current context instead
         original_language_hint = self._resolve_output_language_hint(
             raw_content or "",
             self._user_instruction,
         )
         if original_language_hint in ("vi", "en"):
-            self._slide_lang_hint = original_language_hint
+            self._set_generation_context(self._generation_context.evolve(output_language=original_language_hint))
             print(f"Slide language hint: {self._slide_lang_hint} (requested/source)")
         raw_content = self._strip_meta_instruction_lines(raw_content or "")
 
@@ -688,10 +693,9 @@ class ContentExtractor(
         # An uploaded file remains authoritative even when it is shorter than
         # the heuristic 800-character prompt threshold.
         self._is_document_mode = source_is_document or not self._is_prompt_input(raw_content)
-        context = context.evolve(
+        self._set_generation_context(self._generation_context.evolve(
             mode=GenerationMode.DOCUMENT if self._is_document_mode else GenerationMode.PROMPT
-        )
-        self._set_generation_context(context)
+        ))
         if self._is_document_mode:
             print("[pipeline] document mode: expand will be skipped to preserve technical detail")
             if self._user_instruction:
@@ -707,10 +711,11 @@ class ContentExtractor(
                     )
                     raw_content = focused_content
                     self._focused_source_content = focused_content
-                    context = context.evolve(focused_source_text=focused_content)
-                    self._set_generation_context(context)
+                    self._set_generation_context(
+                        self._generation_context.evolve(focused_source_text=focused_content)
+                    )
 
-        if self.llm_available and not self._is_document_mode and not getattr(self, "_fast_draft", False):
+        if self.llm_available and not self._is_document_mode:
             print(f"Detected prompt/outline input. Pre-generating detailed content for {target_slides} slides...")
             if progress_cb:
                 await progress_cb(1, 18)
@@ -725,7 +730,6 @@ class ContentExtractor(
 
         # Từ đây trở đi (dàn ý, viết bài, chốt bài) đều cần chế độ đã quyết.
         await settle_mode()
-        context = self._generation_context
 
         self._slide_lang_hint = (
             original_language_hint
@@ -1013,7 +1017,7 @@ class ContentExtractor(
             "bullets": BULLETS_JSON_SCHEMA,
         }
         guided_schema = schema_map.get(structured_output or "")
-        use_guided = bool(VLLM_USE_GUIDED_JSON) and guided_schema is not None
+        use_guided = bool(LLM_PRIMARY_GUIDED_JSON) and guided_schema is not None
 
         result_text = ""
         # Máy tự host được thử trước, có ràng buộc lược đồ JSON; không trả lời được thì gọi Gemini.
@@ -1023,7 +1027,7 @@ class ContentExtractor(
             if use_guided else {"type": "json_object"}
         )
         primary_text = None if getattr(self, "_gemini_only", False) else await _primary_host_completion(
-            primary_payload, owner=self, purpose=purpose, timeout_sec=float(VLLM_TIMEOUT_SEC),
+            primary_payload, owner=self, purpose=purpose, timeout_sec=float(LLM_PRIMARY_TIMEOUT_SEC),
         )
         if primary_text is not None:
             result_text, finish_reason = primary_text, "stop"

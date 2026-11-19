@@ -29,7 +29,6 @@ from core.config import (
     IMAGE_VLM_JUDGE_MAX_ARTIFACT,
     IMAGE_VLM_JUDGE_MIN_RELEVANCE,
     IMAGE_VLM_JUDGE_MIN_STYLE,
-    IMAGE_VLM_JUDGE_MODEL,
     IMAGE_VLM_JUDGE_TIMEOUT_SEC,
     GEMINI_API_KEY,
     GEMINI_MODEL,
@@ -259,9 +258,8 @@ async def _vlm_judge_image(
     máy không trả lời thì Gemini chấm, kết quả của máy tự host không đọc được thì Gemini chấm lại."""
     if not IMAGE_VLM_JUDGE_ENABLE:
         return None
-    # Gemini chấm bằng IMAGE_VLM_JUDGE_MODEL khi đó là một model Gemini, không thì bằng GEMINI_MODEL.
-    judge_model = (IMAGE_VLM_JUDGE_MODEL or "").strip()
-    model = (model_override or (judge_model if judge_model.lower().startswith("gemini") else GEMINI_MODEL) or "").strip()
+    # Gemini chấm bằng GEMINI_MODEL, trừ khi nơi gọi chỉ định model khác.
+    model = (model_override or GEMINI_MODEL or "").strip()
     use_vertex = bool(GCP_VERTEX_AI_ENABLE and GCP_PROJECT_ID)
     gemini_ready = bool(model and (use_vertex or GEMINI_API_KEY))
     # Máy tự host (đọc được ảnh) chấm trước; Gemini chấm khi máy không trả lời hoặc trả kết quả không đọc được.
@@ -436,7 +434,7 @@ async def _vlm_judge_image(
             primary_txt = await _primary_host_completion(
                 {"model": model, "messages": vlm_messages, "temperature": 0.0, "max_tokens": 320, "stream": False,
                  "response_format": {"type": "json_object"}},
-                None, purpose="vlm_judge", timeout_sec=float(IMAGE_VLM_JUDGE_TIMEOUT_SEC),
+                owner=None, purpose="vlm_judge", timeout_sec=float(IMAGE_VLM_JUDGE_TIMEOUT_SEC),
             )
         if primary_txt is not None:
             txt = primary_txt

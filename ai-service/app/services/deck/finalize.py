@@ -15,7 +15,7 @@ import copy
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from services.quality.math_text import plain_math_in_deck
 from services.quality.deck_coherence import (
@@ -50,6 +50,7 @@ from services.quality.pass_telemetry import run_measured_deck_pass
 
 @dataclass(frozen=True)
 class FinalizationPolicy:
+    """Cách chốt một bài: tên chính sách, lượt soát mạch lạc, lượt soát độ phủ nội dung (và số lượt tối đa), và có đếm số slide nghiêm ngặt trước khi soát hay không."""
     name: str
     coherence_pass: str
     coverage_pass: str
@@ -248,7 +249,6 @@ async def _review_finished_deck(
             request=user_instruction or "",
             source=source if authoritative else "",
         ),
-        skip_reason="quick_draft" if getattr(content_extractor, "_fast_draft", False) else "",
     )
 
 
@@ -298,6 +298,18 @@ def _lock_final_deck(
     return deck
 
 
+def _changed_slides(before: Dict[str, Any], after: Dict[str, Any]) -> Set[int]:
+    """Vị trí các slide có chữ khác nhau giữa hai bản của cùng một bài đã khoá cấu trúc (cùng số slide)."""
+    old = before.get("slides") or [] if isinstance(before, dict) else []
+    new = after.get("slides") or [] if isinstance(after, dict) else []
+    fields = ("title", "bullets", "notes", "table")
+    return {
+        index for index, slide in enumerate(new)
+        if not isinstance(slide, dict) or index >= len(old) or not isinstance(old[index], dict)
+        or any(slide.get(key) != old[index].get(key) for key in fields)
+    }
+
+
 async def finalize_deck_for_visuals(
     content_extractor,
     structured: Dict[str, Any],
@@ -327,6 +339,7 @@ async def finalize_deck_for_visuals(
             plan=plan,
             target_slides=target_slides,
         )
+        before_notes = deck
         deck = await run_measured_deck_pass(
             content_extractor,
             "locked_speaker_notes_quality",
@@ -337,15 +350,14 @@ async def finalize_deck_for_visuals(
                 source_language=(getattr(content_extractor, "_slide_lang_hint", "auto") or "auto"),
             ),
             skip_reason=(
-                "quick_draft"
-                if getattr(content_extractor, "_fast_draft", False)
-                else "all_speaker_notes_pass_deterministic_checks"
+                "all_speaker_notes_pass_deterministic_checks"
                 if not deck_needs_speaker_notes_review(deck)
                 else ""
             ),
         )
-        # Viết lại ghi chú có thể làm mất đáp án, lời giải; kiểm lại hợp đồng vai trò sau bước đó.
-        deck = await enforce_role_contracts(content_extractor, deck)
+        # Viết lại ghi chú có thể làm mất đáp án, lời giải; kiểm lại hợp đồng vai trò sau bước đó. Lượt soát mạch
+        # lạc vừa hỏi mọi slide câu "hứa kết quả, ghi chú mâu thuẫn", nên chỉ hỏi lại slide bước ghi chú đã đổi.
+        deck = await enforce_role_contracts(content_extractor, deck, recheck_body=_changed_slides(before_notes, deck))
         deck = await _review_finished_deck(content_extractor, deck, raw_content, user_instruction)
         deck = await enforce_source_faithfulness(content_extractor, deck, raw_content or "")
         if not policy_for_extractor(content_extractor, raw_content or "").source_is_authoritative:
@@ -441,9 +453,7 @@ async def finalize_deck_for_visuals(
             source_language=(getattr(content_extractor, "_slide_lang_hint", "auto") or "auto"),
         ),
         skip_reason=(
-            "quick_draft"
-            if getattr(content_extractor, "_fast_draft", False)
-            else "all_speaker_notes_pass_deterministic_checks"
+            "all_speaker_notes_pass_deterministic_checks"
             if not deck_needs_speaker_notes_review(deck)
             else ""
         ),

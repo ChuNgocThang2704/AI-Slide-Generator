@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import math
-import os
 import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Callable, List, Optional, Sequence
+
+from core.config import SOURCE_EMBEDDING_BATCH, SOURCE_EMBEDDING_CACHE_DIR
 
 
 _PAGE_RE = re.compile(r"\[\[SOURCE_PAGE:\s*(\d+)\s*\]\]", re.IGNORECASE)
@@ -30,12 +31,14 @@ _STOPWORDS = {
 
 @dataclass(frozen=True)
 class SourceChunk:
+    """Một đoạn văn bản của tài liệu và trang chứa nó."""
     page: int
     text: str
 
 
 @dataclass(frozen=True)
 class RetrievalResult:
+    """Kết quả tìm trang: danh sách trang, độ tin cậy và phương pháp đã dùng."""
     pages: List[int]
     confidence: float
     method: str
@@ -139,7 +142,7 @@ _ONNX_MODELS = {
 }
 # Texts per inference batch. A large model on long chunks takes a lot of memory per batch; fastembed's default of 256
 # ran a 4 GB container out of memory on one long document.
-_EMBED_BATCH = max(1, int(os.getenv("SOURCE_EMBEDDING_BATCH", "8")))
+_EMBED_BATCH = SOURCE_EMBEDDING_BATCH
 
 
 def _register_onnx_model(model_name: str) -> str:
@@ -175,8 +178,9 @@ def _load_fastembed_model(model_name: str) -> Any:
 
     with _MODEL_LOCK:
         if model_name not in _LOADED_MODELS:
-            cache_dir = os.getenv("SOURCE_EMBEDDING_CACHE_DIR", "").strip() or None
-            _LOADED_MODELS[model_name] = TextEmbedding(model_name=_register_onnx_model(model_name), cache_dir=cache_dir)
+            _LOADED_MODELS[model_name] = TextEmbedding(
+                model_name=_register_onnx_model(model_name), cache_dir=SOURCE_EMBEDDING_CACHE_DIR,
+            )
         return _LOADED_MODELS[model_name]
 
 
@@ -222,6 +226,7 @@ def same_content_similarity(model_name: str) -> float:
 
 
 class HybridSourceRetriever:
+    """Tìm các trang tài liệu liên quan tới yêu cầu bằng BM25 kết hợp vector nhúng (gộp thứ hạng bằng RRF)."""
     def __init__(
         self,
         *,

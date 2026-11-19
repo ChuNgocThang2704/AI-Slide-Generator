@@ -6,21 +6,23 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from core.config import (
+    DECK_COHERENCE_JUDGE_ENABLE,
+    DECK_COHERENCE_MAX_REFINES,
+    DECK_COHERENCE_SOURCE_MAX_CHARS,
+    DECK_COHERENCE_VALIDATE_REFINES,
+)
 from services.llm.json_utils import parse_json_response
 from services.quality.issues import normalize_quality_issue
 
-_ENABLED = os.getenv("DECK_COHERENCE_JUDGE_ENABLE", "true").lower() in ("1", "true", "yes")
-_MAX_REFINES = max(0, int(os.getenv("DECK_COHERENCE_MAX_REFINES", "3")))
-_VALIDATE_REFINES = os.getenv("DECK_COHERENCE_VALIDATE_REFINES", "true").lower() in ("1", "true", "yes")
-_SOURCE_EVIDENCE_MAX_CHARS = max(
-    12000,
-    int(os.getenv("DECK_COHERENCE_SOURCE_MAX_CHARS", "30000")),
-)
+_ENABLED = DECK_COHERENCE_JUDGE_ENABLE
+_MAX_REFINES = DECK_COHERENCE_MAX_REFINES
+_VALIDATE_REFINES = DECK_COHERENCE_VALIDATE_REFINES
+_SOURCE_EVIDENCE_MAX_CHARS = DECK_COHERENCE_SOURCE_MAX_CHARS
 _DEBUG_DIR = Path("outputs") / "debug"
 _TEACHING_SUPPORT_ROLES = {
     "worked_example",
@@ -506,8 +508,13 @@ async def _audit_role_contracts(
     content_extractor,
     structured: Dict[str, Any],
     allowed_indices: Optional[Set[int]],
+    body_indices: Optional[Set[int]] = None,
 ) -> List[Dict[str, Any]]:
-    """Chạy song song `_role_contract_gaps` cho mọi slide ví dụ, luyện tập, kiểm tra được phép sửa."""
+    """Chạy song song `_role_contract_gaps` cho mọi slide ví dụ, luyện tập, kiểm tra được phép sửa.
+
+    `body_indices`: nếu có, câu hỏi "hứa kết quả mà không nêu, ghi chú mâu thuẫn" chỉ hỏi cho các slide này (những
+    slide đã đổi từ lần hỏi trước); kiểm tra theo vai trò vẫn chạy cho mọi slide ví dụ, luyện tập, kiểm tra.
+    """
     slides = structured.get("slides") or []
     targets = [
         (index, slide)
@@ -524,6 +531,7 @@ async def _audit_role_contracts(
         (index, slide)
         for index, slide in enumerate(slides[1:-1], start=1)
         if isinstance(slide, dict) and (allowed_indices is None or index in allowed_indices)
+        and (body_indices is None or index in body_indices)
     ]
     if not targets and not body:
         return []
@@ -608,14 +616,19 @@ async def _append_answer_key(content_extractor, slides: List[Any], index: int, t
     return True
 
 
-async def enforce_role_contracts(content_extractor, structured: Dict[str, Any]) -> Dict[str, Any]:
+async def enforce_role_contracts(
+    content_extractor, structured: Dict[str, Any], recheck_body: Optional[Set[int]] = None
+) -> Dict[str, Any]:
     """Lượt cuối sau khi ghi chú đã được viết lại: slide ví dụ, luyện tập, kiểm tra còn thiếu dữ kiện, lời giải
     hay đáp án thì sửa đúng các trường đó, mỗi slide một lời gọi. Câu nào sau đó vẫn chưa có đáp án thì AI giải riêng
-    và code ghi "Đáp án: …" vào ghi chú, để một bài tập không bao giờ thiếu đáp án vì lời sửa bị bỏ qua."""
+    và code ghi "Đáp án: …" vào ghi chú, để một bài tập không bao giờ thiếu đáp án vì lời sửa bị bỏ qua.
+
+    `recheck_body`: các slide đã đổi kể từ lượt soát mạch lạc (lượt đó đã hỏi câu "hứa kết quả, ghi chú mâu thuẫn"
+    cho mọi slide); chỉ những slide này được hỏi lại câu đó. Để None thì hỏi mọi slide như trước."""
     if not _ENABLED or not isinstance(structured, dict) or not hasattr(content_extractor, "_llm_completion_plain_text"):
         return structured
     try:
-        issues = await _audit_role_contracts(content_extractor, structured, None)
+        issues = await _audit_role_contracts(content_extractor, structured, None, recheck_body)
         if not issues:
             return structured
         improved, changed = await _refine_one_by_one(content_extractor, structured, issues)

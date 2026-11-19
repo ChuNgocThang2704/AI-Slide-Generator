@@ -75,3 +75,4 @@ tạo bản riêng bằng `services/content/factory.py`.
 |---|---|
 | `main.py` | Điểm vào của AI service (FastAPI). |
 | `worker.py` | Tiến trình worker: lấy task tạo bài và sửa bài từ hàng đợi Redis rồi chạy chúng. |
+| `.env.example` | Mẫu file `.env` duy nhất của AI service: khoá bí mật, địa chỉ máy chủ mô hình và tên model. Chép thành `.env` rồi điền. |

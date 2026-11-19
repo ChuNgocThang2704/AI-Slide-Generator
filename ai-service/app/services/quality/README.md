@@ -10,7 +10,8 @@ nào do mã. Thứ tự các lượt soát nằm trong `../deck/finalize.py`.
 | File | Dùng để làm gì |
 |---|---|
 | `deck_coherence.py` | AI soát cả mạch bài (trùng ý, lạc đề, thiếu tiền đề, ví dụ chưa đủ) và kiểm tra bài đã đáp ứng từng yêu cầu của người dùng chưa; sửa slide có lỗi. `improve_locked_outline_deck` là lượt dùng cho đường chính: không đổi số slide. |
-| `deck_review.py` | Soát độc lập một bài đã hoàn thành: những gì bài nói có đúng không. |
+| `deck_review.py` | Soát độc lập một bài đã hoàn thành: những gì bài nói có đúng không. Phép tính (kể cả phép tính slide đặt ra mà chưa ghi kết quả) được kiểm bằng chương trình chạy thật qua `compute_runner.py`, không bằng lời giải của mô hình. |
+| `compute_runner.py` | Chạy đoạn Python ngắn do AI viết để tính kết quả một bài toán, trong môi trường cách ly (chỉ module toán học, tiến trình riêng, giới hạn thời gian, bộ nhớ và không ghi file). Kết quả chạy là kết quả tin cậy cho bước kiểm phép tính. |
 | `density.py` | Giữ chữ trên slide đủ ngắn để đọc được: ý quá dài được viết gọn lại, không bao giờ bị cắt cụt. |
 | `duplicate_content.py` | Phát hiện các slide trùng nội dung: so khớp chính xác trước, sau đó dùng độ tương đồng vector (mô hình nhúng) để tìm cặp trùng ý; slide đứng sau trong cặp là slide cần sửa. |
 | `final_duplicates.py` | Dò và sửa slide trùng ý lần cuối, sau mọi lượt sửa chữ. |
@@ -21,7 +22,6 @@ nào do mã. Thứ tự các lượt soát nằm trong `../deck/finalize.py`.
 | `pass_telemetry.py` | Đo các lượt soát và sửa bài mà không ghi nội dung: lượt nào chạy, đổi bao nhiêu slide và trường nào, mất bao lâu, bị bỏ qua vì lý do gì. |
 | `slide_text.py` | Lấy chữ hiển thị của slide (bỏ Markdown, thẻ HTML, ký hiệu trang trí) và so khớp chữ không dấu. |
 | `source_faithfulness.py` | Kiểm tra sau khi viết xong rằng bài làm từ tài liệu không nói điều tài liệu không có, và sửa các khẳng định đó. |
-| `source_grounding.py` | Một lượt AI viết lại chữ trên slide cho sát tài liệu nguồn hơn, giữ nguyên bố cục và lượng chữ của từng slide. |
 | `technical.py` | Slide chứa code: nhận diện khối code, kiểm tra, và nhờ AI sửa cho đúng theo nguồn. |
 | `text_review.py` | Kiểm tra chất lượng và tinh chỉnh giới hạn cho văn bản slide đã được tạo. |
 | `title_case.py` | Viết hoa tiêu đề tiếng Việt theo kiểu tiếng Việt (chỉ chữ đầu câu và tên riêng). |

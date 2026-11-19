@@ -1,0 +1,40 @@
+@startuml thong-ke-ca-nhan-server
+!include _style.iuml
+participant "Client" as C
+control "Gateway" as G
+box "Statistic-service" #FFFFFF
+control "StatisticController" as SC
+control "StatisticService" as SS
+end box
+participant "Document-service" as DOC
+C -> G : get my statistics
+activate C
+activate G
+G -> G : call statistic-service
+activate G
+G -> SC : call
+activate SC
+SC -> SC : getMyDashboard()
+activate SC
+SC -> SS : call
+activate SS
+SS -> SS : getMyDashboard()
+activate SS
+SS -> DOC : call
+activate DOC
+DOC -> DOC : getUserProjectStats()
+activate DOC
+deactivate DOC
+DOC --> SS : return
+deactivate DOC
+deactivate SS
+SS --> SC : return
+deactivate SS
+deactivate SC
+SC --> G : return
+deactivate SC
+deactivate G
+G --> C : return
+deactivate G
+deactivate C
+@enduml
