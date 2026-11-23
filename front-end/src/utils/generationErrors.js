@@ -28,6 +28,14 @@ export function explainGenerationError(raw, { status } = {}) {
     };
   }
 
+  if (/free plan presentation limit|het 5 bai|max_slides_total/.test(text)) {
+    return {
+      title: 'Bạn đã dùng hết 5 bài trình chiếu của gói Free',
+      detail: 'Gói Free có tổng cộng 5 bài cho mỗi tài khoản. Nâng cấp gói để tiếp tục tạo bài.',
+      action: 'upgrade',
+    };
+  }
+
   if (/het luot|daily slide generation limit|gioi han (tao|sinh) slide|quota.*(exceed|exhaust)|exceeded.*quota|max_slides_per_day/.test(text)) {
     return {
       title: 'Bạn đã dùng hết lượt tạo slide hôm nay',

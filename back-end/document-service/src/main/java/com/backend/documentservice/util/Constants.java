@@ -36,4 +36,10 @@ public class Constants {
         String USER_PRO = "USER_PRO";
         String USER_ULTRA = "USER_ULTRA";
     }
+
+    /** Deck limits kept by subscription-service (package_features). */
+    public interface QUOTA_KEY {
+        String DECKS_PER_DAY = "MAX_SLIDES_PER_DAY";
+        String DECKS_TOTAL = "MAX_SLIDES_TOTAL";
+    }
 }

@@ -13,7 +13,6 @@ Tiến độ đi theo chặng (tasks/progress.py); dàn ý rồi bản nháp đ�
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
-from core.config import FREE_SLIDE_LIMIT
 from services.content.extractor import TaskCancelledError
 from services.content.factory import new_task_extractor
 from services.deck.finalize import assert_deck_structure_locked, paths_by_slide_id, specs_by_slide_id
@@ -25,7 +24,7 @@ from services.images import build_image_paths_for_slides
 from services.quality.text_review import improve_slide_text_quality
 from services.quality.title_case import sentence_case_deck_titles
 from services.revision.rules import apply_explicit_chart_type_targets, explicit_slide_instruction_from_prompt
-from services.source.plan_limits import form_wants_slide_images, resolve_plan_image_limit
+from services.source.plan_limits import form_wants_slide_images, plan_slide_maximum, resolve_plan_image_limit
 from services.tasks.progress import StageProgress
 from services.tasks.queue import RedisQueue, exc_to_error_message
 from services.visuals.charts import build_chart_specs_for_slides
@@ -86,7 +85,7 @@ class GenerationRequest:
             requested = int(data.get("slide_count")) if data.get("slide_count") is not None else None
         except (TypeError, ValueError):
             requested = None
-        target = requested if requested and requested > 0 else (FREE_SLIDE_LIMIT if plan == "free" else None)
+        target = requested if requested and requested > 0 else (plan_slide_maximum("free") if plan == "free" else None)
         return cls(
             task_id=task_id,
             plan=plan,

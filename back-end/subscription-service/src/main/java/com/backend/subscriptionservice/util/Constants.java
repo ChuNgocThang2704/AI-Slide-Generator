@@ -24,10 +24,15 @@ public class Constants {
 
     public interface FEATURE_KEY {
         String MAX_SLIDES_PER_DAY = "MAX_SLIDES_PER_DAY";
+        // No DAY or MONTH in the name, so the usage never resets: a number of decks for the whole account.
+        String MAX_SLIDES_TOTAL = "MAX_SLIDES_TOTAL";
         String MAX_IMAGES_PER_SLIDE = "MAX_IMAGES_PER_SLIDE";
-        String MAX_REVISIONS_PER_DAY = "MAX_REVISIONS_PER_DAY";
-        String ALLOW_EXPORT_PDF = "ALLOW_EXPORT_PDF";
+        // Caps on one deck, read by ai-service (GET /packages); not usage counters.
+        String MAX_SLIDES_PER_DECK = "MAX_SLIDES_PER_DECK";
+        String MAX_CHARS_PER_DECK = "MAX_CHARS_PER_DECK";
+        // 1 = the plan may upload its own PowerPoint template (Ultra), 0 = not included; checked by template-service.
         String ALLOW_CUSTOM_TEMPLATE = "ALLOW_CUSTOM_TEMPLATE";
+        String MAX_REVISIONS_PER_DAY = "MAX_REVISIONS_PER_DAY";
     }
 
     public interface PACKAGE_CODE {

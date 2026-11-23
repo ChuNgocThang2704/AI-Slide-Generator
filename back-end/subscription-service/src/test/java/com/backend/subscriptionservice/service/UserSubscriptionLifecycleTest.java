@@ -24,11 +24,15 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -204,6 +208,32 @@ class UserSubscriptionLifecycleTest {
         when(usageRepository.save(any(UserFeatureUsage.class))).thenAnswer(call -> call.getArgument(0));
 
         QuotaConsumeResponse response = service.consumeQuota(userId, "MAX_IMAGES_PER_SLIDE", 1);
+
+        assertEquals(5, response.getNewUsageValue());
+    }
+
+    @Test
+    void theDailyCounterStartsAgainAtMidnightInVietnamNotAtMidnightUtc() {
+        ZoneId utc = ZoneId.of("UTC");
+        // 16:30 UTC is 23:30 in Vietnam; 17:30 UTC is already 00:30 the next day there.
+        LocalDateTime usedAt = ZonedDateTime.of(2026, 11, 23, 16, 30, 0, 0, utc)
+                .withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+        ZonedDateTime sameVietnamDay = ZonedDateTime.of(2026, 11, 23, 16, 50, 0, 0, utc);
+        ZonedDateTime nextVietnamDay = ZonedDateTime.of(2026, 11, 23, 17, 30, 0, 0, utc);
+
+        assertFalse(UserSubscriptionService.shouldResetUsage("MAX_REVISIONS_PER_DAY", usedAt, sameVietnamDay));
+        assertTrue(UserSubscriptionService.shouldResetUsage("MAX_REVISIONS_PER_DAY", usedAt, nextVietnamDay));
+        assertFalse(UserSubscriptionService.shouldResetUsage("MAX_SLIDES_TOTAL", usedAt, nextVietnamDay.plusYears(1)));
+    }
+
+    @Test
+    void theFreeTrialDeckTotalNeverStartsAgain() {
+        UserFeatureUsage usage = UserFeatureUsage.builder().userId(userId).featureKey(Constants.FEATURE_KEY.MAX_SLIDES_TOTAL)
+                .usageValue(4).lastResetTime(LocalDateTime.now().minusMonths(2)).build();
+        when(usageRepository.findByUserIdAndFeatureKey(userId, Constants.FEATURE_KEY.MAX_SLIDES_TOTAL)).thenReturn(Optional.of(usage));
+        when(usageRepository.save(any(UserFeatureUsage.class))).thenAnswer(call -> call.getArgument(0));
+
+        QuotaConsumeResponse response = service.consumeQuota(userId, Constants.FEATURE_KEY.MAX_SLIDES_TOTAL, 1);
 
         assertEquals(5, response.getNewUsageValue());
     }

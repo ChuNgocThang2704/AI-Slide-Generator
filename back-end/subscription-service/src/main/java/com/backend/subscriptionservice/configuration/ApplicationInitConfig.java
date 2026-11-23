@@ -24,46 +24,62 @@ public class ApplicationInitConfig {
     private final PackageFeatureRepository featureRepository;
     private final JdbcTemplate jdbcTemplate;
 
+    private static final String FREE_DESCRIPTION = "Dành cho trải nghiệm cơ bản (tổng cộng 5 bài trình chiếu)";
+    private static final int ULTRA_DECKS_PER_DAY = 50;
+    private static final int PRO_DECKS_PER_DAY = 10;
+    private static final String PRO_DESCRIPTION = "Tính năng nâng cao (10 bài trình chiếu/ngày, tối đa 30 slide mỗi bài)";
+    private static final String ULTRA_DESCRIPTION = "Đầy đủ quyền năng (50 bài trình chiếu/ngày, tải template riêng)";
+
     @Bean
     ApplicationRunner initDatabase() {
         return args -> {
             log.info("Start initializing subscription-service packages and features...");
             migratePackageBillingCycleConstraint();
             migrateUserSubscriptionVersions();
+            retireUnusedFeatureKeys();
 
             // 1. Khởi tạo Gói FREE ($0 USD / 0 VNĐ)
             SubscriptionPackage freePack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.FREE, Constants.BILLING_CYCLE.MONTHLY).orElseGet(() ->
                     packageRepository.save(SubscriptionPackage.builder()
                             .code(Constants.PACKAGE_CODE.FREE)
                             .name("Gói Miễn Phí")
-                            .description("Dành cho trải nghiệm cơ bản (3 bài trình chiếu/ngày)")
+                            .description(FREE_DESCRIPTION)
                             .priceVnd(BigDecimal.ZERO)
                             .priceUsd(BigDecimal.ZERO)
                             .billingCycle(Constants.BILLING_CYCLE.MONTHLY)
                             .build())
             );
             updatePackagePricesIfNull(freePack, BigDecimal.ZERO, BigDecimal.ZERO);
-            initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 3);
+            // Free is a trial: a number of decks for the whole account instead of a daily allowance.
+            initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_TOTAL, 5);
+            removeFeatureIfValue(freePack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 3);
+            replaceDescriptionIf(freePack, "Dành cho trải nghiệm cơ bản (3 bài trình chiếu/ngày)", FREE_DESCRIPTION);
             initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 5);
             initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 2);
-            initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 0); // 0: False
+            initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DECK, 10);
+            initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 10000);
+            initFeatureIfNotExist(freePack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 0);
 
             // 2. Khởi tạo Gói PRO ($10 USD / 199.000 VNĐ)
             SubscriptionPackage proPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.PRO, Constants.BILLING_CYCLE.MONTHLY).orElseGet(() ->
                     packageRepository.save(SubscriptionPackage.builder()
                             .code(Constants.PACKAGE_CODE.PRO)
                             .name("Gói Chuyên Nghiệp")
-                            .description("Tính năng nâng cao (20 bài trình chiếu/ngày, ảnh HD, Xuất PDF)")
+                            .description(PRO_DESCRIPTION)
                             .priceVnd(new BigDecimal("199000"))
                             .priceUsd(new BigDecimal("10"))
                             .billingCycle(Constants.BILLING_CYCLE.MONTHLY)
                             .build())
             );
             updatePackagePricesIfNull(proPack, new BigDecimal("199000"), new BigDecimal("10"));
-            initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 20);
+            replaceDescriptionIf(proPack, "Tính năng nâng cao (20 bài trình chiếu/ngày, ảnh HD, Xuất PDF)", PRO_DESCRIPTION);
+            initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, PRO_DECKS_PER_DAY);
+            updateFeatureIfValue(proPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 20, PRO_DECKS_PER_DAY);
             initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 15);
             initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 10);
-            initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1); // 1: True
+            initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DECK, 30);
+            initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 100000);
+            initFeatureIfNotExist(proPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 0);
 
             SubscriptionPackage proYearlyPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.PRO, Constants.BILLING_CYCLE.YEARLY).orElseGet(() ->
                     packageRepository.save(SubscriptionPackage.builder()
@@ -76,27 +92,33 @@ public class ApplicationInitConfig {
                             .build())
             );
             updatePackagePricesIfNull(proYearlyPack, new BigDecimal("1990000"), new BigDecimal("100"));
-            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 20);
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, PRO_DECKS_PER_DAY);
+            updateFeatureIfValue(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 20, PRO_DECKS_PER_DAY);
             initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 15);
             initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 10);
-            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1);
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DECK, 30);
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 100000);
+            initFeatureIfNotExist(proYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 0);
 
             // 3. Khởi tạo Gói ULTRA ($20 USD / 499.000 VNĐ)
             SubscriptionPackage ultraPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.ULTRA, Constants.BILLING_CYCLE.MONTHLY).orElseGet(() ->
                     packageRepository.save(SubscriptionPackage.builder()
                             .code(Constants.PACKAGE_CODE.ULTRA)
                             .name("Gói Vô Cực")
-                            .description("Đầy đủ quyền năng thiết kế slide không giới hạn")
+                            .description(ULTRA_DESCRIPTION)
                             .priceVnd(new BigDecimal("499000"))
                             .priceUsd(new BigDecimal("20"))
                             .billingCycle(Constants.BILLING_CYCLE.MONTHLY)
                             .build())
             );
             updatePackagePricesIfNull(ultraPack, new BigDecimal("499000"), new BigDecimal("20"));
-            initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 999999);
+            initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, ULTRA_DECKS_PER_DAY);
+            updateFeatureIfValue(ultraPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 999999, ULTRA_DECKS_PER_DAY);
+            replaceDescriptionIf(ultraPack, "Đầy đủ quyền năng thiết kế slide không giới hạn", ULTRA_DESCRIPTION);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 35);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 30);
-            initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1);
+            initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DECK, 50);
+            initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 350000);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 1);
 
             SubscriptionPackage ultraYearlyPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.ULTRA, Constants.BILLING_CYCLE.YEARLY).orElseGet(() ->
@@ -110,10 +132,12 @@ public class ApplicationInitConfig {
                             .build())
             );
             updatePackagePricesIfNull(ultraYearlyPack, new BigDecimal("4990000"), new BigDecimal("200"));
-            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 999999);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, ULTRA_DECKS_PER_DAY);
+            updateFeatureIfValue(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY, 999999, ULTRA_DECKS_PER_DAY);
             initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 35);
             initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 30);
-            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_EXPORT_PDF, 1);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DECK, 50);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 350000);
             initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 1);
 
             log.info("Subscription-service database initialization completed successfully.");
@@ -149,6 +173,17 @@ public class ApplicationInitConfig {
         log.info("Subscription package uniqueness now uses code and billing_cycle.");
     }
 
+    /** PDF export is open to every plan and nothing ever read this key; older databases still list it. */
+    private void retireUnusedFeatureKeys() {
+        int retired = jdbcTemplate.update("""
+                UPDATE package_features SET is_active = false
+                WHERE feature_key = 'ALLOW_EXPORT_PDF' AND is_active = true
+                """);
+        if (retired > 0) {
+            log.info("Retired {} unused package feature row(s).", retired);
+        }
+    }
+
     /** Backfills rows created before optimistic locking was added to subscriptions. */
     private void migrateUserSubscriptionVersions() {
         int updated = jdbcTemplate.update("UPDATE user_subscriptions SET version = 0 WHERE version IS NULL");
@@ -172,8 +207,47 @@ public class ApplicationInitConfig {
         }
     }
 
+    /**
+     * The helpers below move a database seeded by an older version to the current plan limits. Each one only
+     * touches a value still equal to the old default, so a limit an administrator has changed is kept.
+     */
+    private void removeFeatureIfValue(UUID packageId, String featureKey, int oldDefault) {
+        featureRepository.findByPackageIdAndFeatureKey(packageId, featureKey)
+                .filter(feature -> feature.getFeatureValue() != null && feature.getFeatureValue() == oldDefault)
+                .ifPresent(feature -> {
+                    featureRepository.delete(feature);
+                    log.info("Removed {} = {} from package {}.", featureKey, oldDefault, packageId);
+                });
+    }
+
+    private void updateFeatureIfValue(UUID packageId, String featureKey, int oldDefault, int newValue) {
+        featureRepository.findByPackageIdAndFeatureKey(packageId, featureKey)
+                .filter(feature -> feature.getFeatureValue() != null && feature.getFeatureValue() == oldDefault)
+                .ifPresent(feature -> {
+                    feature.setFeatureValue(newValue);
+                    featureRepository.save(feature);
+                    log.info("Changed {} of package {} from {} to {}.", featureKey, packageId, oldDefault, newValue);
+                });
+    }
+
+    private void replaceDescriptionIf(SubscriptionPackage pack, String oldDescription, String newDescription) {
+        if (oldDescription.equals(pack.getDescription())) {
+            pack.setDescription(newDescription);
+            packageRepository.save(pack);
+        }
+    }
+
     private void initFeatureIfNotExist(UUID packageId, String featureKey, Integer value) {
         if (featureRepository.findByPackageIdAndFeatureKey(packageId, featureKey).isEmpty()) {
+            // A switched-off row still holds the (package_id, feature_key) unique key: switch it back on instead.
+            int revived = jdbcTemplate.update(
+                    "UPDATE package_features SET is_active = true, feature_value = ? "
+                            + "WHERE package_id = ? AND feature_key = ? AND is_active = false",
+                    value, packageId, featureKey);
+            if (revived > 0) {
+                log.info("Switched {} = {} back on for package {}.", featureKey, value, packageId);
+                return;
+            }
             featureRepository.save(PackageFeature.builder()
                     .packageId(packageId)
                     .featureKey(featureKey)
