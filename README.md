@@ -148,6 +148,14 @@ Không commit `.env`, `ai-service/app/.env`, `service-account.json` hay `scripts
 chứa tên biến. Các secret PayOS, Stripe, Google, AWS và JWT đã từng được chia sẻ ra ngoài nên cần rotate trước khi
 dùng cho môi trường thật.
 
+## Nhóm thực hiện
+
+| Thành viên | GitHub | Phụ trách |
+|---|---|---|
+| Nguyễn Trí Dũng | [dungnguyen2112](https://github.com/dungnguyen2112) | Đánh giá, lựa chọn và triển khai mô hình AI; quy trình sinh slide bằng AI (lập dàn ý, sinh slide theo dàn ý, kiểm soát chất lượng); thống kê doanh thu, thống kê hoạt động, quản lý hồ sơ cá nhân; triển khai hệ thống |
+| Chu Ngọc Thắng | [ChuNgocThang2704](https://github.com/ChuNgocThang2704) | Khung kiến trúc microservices; quản lý thành viên và giao diện quản trị; chỉnh sửa slide (đồng bộ trang slide, AI sửa slide, áp dụng template người dùng hoặc AI tạo); thanh toán gói dịch vụ |
+| Đào Đức Hiếu | [hieudwc](https://github.com/hieudwc) | Giao diện cơ bản (thanh điều hướng, chủ đề sáng/tối, đa ngôn ngữ, giao diện thích ứng, trang quản lý bài trình chiếu); quản lý tài liệu; quản lý template; tạo kịch bản bài giảng bằng AI và xuất Excel |
+
 ## Tài liệu
 
 - [ai-service/README.md](ai-service/README.md): pipeline AI, mô hình, máy chủ FLUX.
