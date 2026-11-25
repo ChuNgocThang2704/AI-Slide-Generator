@@ -77,7 +77,7 @@ Dựng máy chủ vLLM trên máy GPU: xem `deploy/gpu-host/README.md` ở thư 
 Mỗi ảnh qua ba lớp kiểm tra: chỉ số điểm ảnh (tương phản, entropy, cạnh), CLIP score so với mô tả,
 và một mô hình thị giác chấm độ liên quan, lỗi hình, phong cách. Ảnh trùng trong cùng bài bị loại.
 
-Máy chủ FLUX nằm ở `scripts/` (hướng dẫn chép lên máy GPU: `scripts/COPY_TO_SERVER.md`). Biến môi
+Máy chủ FLUX nằm ở `scripts/` (yêu cầu máy và cách cài: `scripts/README.md`). Biến môi
 trường liệt kê trong `scripts/flux-server.env.example`: khi chạy bằng supervisor
 (`flux-api-supervisor.conf`), script khởi động nạp file `/root/flux-server.env`; khi chạy tay thì
 `export` các biến đó rồi:
