@@ -42,6 +42,8 @@ class TemplateServiceOwnershipTest {
     private TemplateLayoutMatcher layoutMatcher;
     @Mock
     private AuditorAware<String> auditorProvider;
+    @Mock
+    private PlanAccess planAccess;
 
     private TemplateService templateService;
 
@@ -55,7 +57,8 @@ class TemplateServiceOwnershipTest {
                 templateParser,
                 layoutMatcher,
                 new ObjectMapper(),
-                auditorProvider
+                auditorProvider,
+                planAccess
         );
     }
 
@@ -144,5 +147,23 @@ class TemplateServiceOwnershipTest {
 
         verify(s3Service, never()).deleteFile(anyString());
         verify(templateRepository, never()).delete(any());
+    }
+
+    @Test
+    void refusesAnOwnTemplateWhenThePlanDoesNotIncludeIt() throws Exception {
+        org.mockito.Mockito.doThrow(new com.backend.templateservice.exception.CustomException(
+                        com.backend.templateservice.exception.ErrorCode.CUSTOM_TEMPLATE_NOT_IN_PLAN))
+                .when(planAccess).ensureIncluded(PlanAccess.CUSTOM_TEMPLATE,
+                        com.backend.templateservice.exception.ErrorCode.CUSTOM_TEMPLATE_NOT_IN_PLAN);
+        org.springframework.mock.web.MockMultipartFile file = new org.springframework.mock.web.MockMultipartFile(
+                "file", "mine.pptx", "application/octet-stream", new byte[]{1, 2, 3});
+
+        com.backend.templateservice.exception.CustomException error = org.junit.jupiter.api.Assertions.assertThrows(
+                com.backend.templateservice.exception.CustomException.class,
+                () -> templateService.uploadCustomTemplate(file, "Mine"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                com.backend.templateservice.exception.ErrorCode.CUSTOM_TEMPLATE_NOT_IN_PLAN, error.getErrorCode());
+        org.mockito.Mockito.verifyNoInteractions(templateParser, s3Service, templateRepository);
     }
 }

@@ -11,11 +11,11 @@ A -> R : click "Activity & AI usage" on sidebar
 activate R
 R -> R : useEffect()
 activate R
-R -> R : load()
+R -> R : load(start, end)
 activate R
 R -> S : call
 activate S
-S -> S : getUsersDashboard()
+S -> S : getUsersDashboard(startDate, endDate)
 activate S
 S -> SV : call
 activate SV
@@ -33,7 +33,7 @@ opt Change date range
   activate F
   F -> DR : call
   activate DR
-  DR -> DR : applyPreset()
+  DR -> DR : applyPreset(preset)
   activate DR
   deactivate DR
   DR --> F : return new range
@@ -42,11 +42,11 @@ opt Change date range
   activate R
   R -> R : useEffect()
   activate R
-  R -> R : load()
+  R -> R : load(start, end)
   activate R
   R -> S : call
   activate S
-  S -> S : getUsersDashboard()
+  S -> S : getUsersDashboard(startDate, endDate)
   activate S
   S -> SV : call
   activate SV
@@ -69,7 +69,7 @@ opt Export Excel
   activate F
   F -> S : call
   activate S
-  S -> S : exportDashboard()
+  S -> S : exportDashboard(report, startDate, endDate)
   activate S
   S -> SV : call
   activate SV

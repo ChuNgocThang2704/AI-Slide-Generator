@@ -17,15 +17,15 @@ G -> G : call user-service
 activate G
 G -> UC : call
 activate UC
-UC -> UC : updateUser()
+UC -> UC : updateUser(userId, request)
 activate UC
 UC -> US : call
 activate US
-US -> US : updateUser()
+US -> US : updateUser(userId, request)
 activate US
 US -> UR : call
 activate UR
-UR -> UR : findById()
+UR -> UR : findById(userId)
 activate UR
 UR -> UE : call
 activate UE
@@ -37,9 +37,18 @@ deactivate UE
 deactivate UR
 UR --> US : return
 deactivate UR
+opt user has no profile yet
+  US -> UPE : call
+  activate UPE
+  UPE -> UPE : UserProfileEntity()
+  activate UPE
+  deactivate UPE
+  UPE --> US : return
+  deactivate UPE
+end
 US -> UR : call
 activate UR
-UR -> UR : save()
+UR -> UR : save(user)
 activate UR
 UR -> UE : call
 activate UE
@@ -53,7 +62,7 @@ UR --> US : return
 deactivate UR
 US -> UPR : call
 activate UPR
-UPR -> UPR : save()
+UPR -> UPR : save(profile)
 activate UPR
 UPR -> UPE : call
 activate UPE

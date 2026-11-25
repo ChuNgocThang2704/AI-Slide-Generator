@@ -177,6 +177,10 @@ ULTRA_IMAGE_LIMIT_MAX = 35
 FREE_CHAR_LIMIT = 10_000
 PRO_CHAR_LIMIT = 100_000
 ULTRA_CHAR_LIMIT = 350_000
+# Các số trên chỉ là dự phòng: số thật của mỗi gói đọc từ subscription-service (GET /packages, bảng package_features)
+# và giữ trong bộ nhớ PLAN_LIMITS_TTL_SECONDS giây. Để trống địa chỉ thì chỉ dùng số trên (chạy một mình, chạy test).
+SUBSCRIPTION_SERVICE_URL = _env("SUBSCRIPTION_SERVICE_URL", "")
+PLAN_LIMITS_TTL_SECONDS = 300.0
 
 # --- Tạo ảnh bằng FLUX
 # Loại máy tạo ảnh; chỉ dùng làm nhãn trong nhật ký và gói gửi đi.

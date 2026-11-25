@@ -118,10 +118,15 @@ function SubscriptionSync() {
     let cancelled = false;
     subscriptionService.getMySubscription()
       .then((subscription) => {
+        if (cancelled) return;
         const packageCode = subscription?.packageCode?.toLowerCase();
-        if (!cancelled && packageCode && packageCode !== user.plan) {
-          updateUser({ plan: packageCode });
-        }
+        const updates = {};
+        if (packageCode && packageCode !== user.plan) updates.plan = packageCode;
+        // What the plan includes (e.g. uploading an own template), so locked features show as locked.
+        const features = subscription?.features;
+        const known = useAuthStore.getState().user?.features;
+        if (features && JSON.stringify(features) !== JSON.stringify(known)) updates.features = features;
+        if (Object.keys(updates).length) updateUser(updates);
       })
       .catch((error) => {
         console.warn('Cannot synchronize active subscription:', error);

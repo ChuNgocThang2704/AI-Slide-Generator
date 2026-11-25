@@ -6,6 +6,9 @@ box "Statistic-service" #FFFFFF
 control "StatisticController" as SC
 control "StatisticExportService" as EX
 control "StatisticService" as SS
+control "DocumentClient" as DOC_CL
+control "UserClient" as USR_S_CL
+control "SubscriptionClient" as SUB_CL
 end box
 participant "Document-service" as DOC
 participant "User-service" as USR_S
@@ -17,33 +20,45 @@ G -> G : call statistic-service
 activate G
 G -> SC : call
 activate SC
-SC -> SC : getUsersDashboard()
+SC -> SC : getUsersDashboard(startDate, endDate)
 activate SC
 SC -> SS : call
 activate SS
-SS -> SS : getUsersDashboard()
+SS -> SS : getUsersDashboard(startDate, endDate)
 activate SS
-SS -> DOC : call
+SS -> DOC_CL : call
+activate DOC_CL
+DOC_CL -> DOC_CL : getProjectDashboardStats(startDate, endDate, year, topUsersLimit)
+activate DOC_CL
+DOC_CL -> DOC : call
 activate DOC
-DOC -> DOC : getProjectDashboardStats()
-activate DOC
+DOC --> DOC_CL : return
 deactivate DOC
-DOC --> SS : return
-deactivate DOC
-SS -> USR_S : call
+deactivate DOC_CL
+DOC_CL --> SS : return
+deactivate DOC_CL
+SS -> USR_S_CL : call
+activate USR_S_CL
+USR_S_CL -> USR_S_CL : getUserDashboardStats(startDate, endDate, userIds)
+activate USR_S_CL
+USR_S_CL -> USR_S : call
 activate USR_S
-USR_S -> USR_S : getUserDashboardStats()
-activate USR_S
+USR_S --> USR_S_CL : return
 deactivate USR_S
-USR_S --> SS : return
-deactivate USR_S
-SS -> SUB : call
+deactivate USR_S_CL
+USR_S_CL --> SS : return
+deactivate USR_S_CL
+SS -> SUB_CL : call
+activate SUB_CL
+SUB_CL -> SUB_CL : getSubscriptionDashboardStats(startDate, endDate, userIds)
+activate SUB_CL
+SUB_CL -> SUB : call
 activate SUB
-SUB -> SUB : getSubscriptionDashboardStats()
-activate SUB
+SUB --> SUB_CL : return
 deactivate SUB
-SUB --> SS : return
-deactivate SUB
+deactivate SUB_CL
+SUB_CL --> SS : return
+deactivate SUB_CL
 deactivate SS
 SS --> SC : return
 deactivate SS
@@ -62,37 +77,49 @@ opt Export Excel
   activate G
   G -> SC : call
   activate SC
-  SC -> SC : export()
+  SC -> SC : export(report, startDate, endDate)
   activate SC
   SC -> EX : call
   activate EX
-  EX -> EX : export()
+  EX -> EX : export(report, startDate, endDate)
   activate EX
   EX -> SS : call
   activate SS
-  SS -> SS : getUsersDashboard()
+  SS -> SS : getUsersDashboard(startDate, endDate)
   activate SS
-  SS -> DOC : call
+  SS -> DOC_CL : call
+  activate DOC_CL
+  DOC_CL -> DOC_CL : getProjectDashboardStats(startDate, endDate, year, topUsersLimit)
+  activate DOC_CL
+  DOC_CL -> DOC : call
   activate DOC
-  DOC -> DOC : getProjectDashboardStats()
-  activate DOC
+  DOC --> DOC_CL : return
   deactivate DOC
-  DOC --> SS : return
-  deactivate DOC
-  SS -> USR_S : call
+  deactivate DOC_CL
+  DOC_CL --> SS : return
+  deactivate DOC_CL
+  SS -> USR_S_CL : call
+  activate USR_S_CL
+  USR_S_CL -> USR_S_CL : getUserDashboardStats(startDate, endDate, userIds)
+  activate USR_S_CL
+  USR_S_CL -> USR_S : call
   activate USR_S
-  USR_S -> USR_S : getUserDashboardStats()
-  activate USR_S
+  USR_S --> USR_S_CL : return
   deactivate USR_S
-  USR_S --> SS : return
-  deactivate USR_S
-  SS -> SUB : call
+  deactivate USR_S_CL
+  USR_S_CL --> SS : return
+  deactivate USR_S_CL
+  SS -> SUB_CL : call
+  activate SUB_CL
+  SUB_CL -> SUB_CL : getSubscriptionDashboardStats(startDate, endDate, userIds)
+  activate SUB_CL
+  SUB_CL -> SUB : call
   activate SUB
-  SUB -> SUB : getSubscriptionDashboardStats()
-  activate SUB
+  SUB --> SUB_CL : return
   deactivate SUB
-  SUB --> SS : return
-  deactivate SUB
+  deactivate SUB_CL
+  SUB_CL --> SS : return
+  deactivate SUB_CL
   deactivate SS
   SS --> EX : return
   deactivate SS

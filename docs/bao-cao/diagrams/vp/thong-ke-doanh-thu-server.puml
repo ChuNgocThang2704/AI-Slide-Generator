@@ -6,6 +6,7 @@ box "Statistic-service" #FFFFFF
 control "StatisticController" as SC
 control "StatisticExportService" as EX
 control "StatisticService" as SS
+control "SubscriptionClient" as SUB_CL
 end box
 participant "Subscription-service" as SUB
 C -> G : get statistics
@@ -15,19 +16,23 @@ G -> G : call statistic-service
 activate G
 G -> SC : call
 activate SC
-SC -> SC : getRevenueDashboard()
+SC -> SC : getRevenueDashboard(startDate, endDate)
 activate SC
 SC -> SS : call
 activate SS
-SS -> SS : getRevenueDashboard()
+SS -> SS : getRevenueDashboard(startDate, endDate)
 activate SS
-SS -> SUB : call
+SS -> SUB_CL : call
+activate SUB_CL
+SUB_CL -> SUB_CL : getSubscriptionDashboardStats(startDate, endDate, userIds)
+activate SUB_CL
+SUB_CL -> SUB : call
 activate SUB
-SUB -> SUB : getSubscriptionDashboardStats()
-activate SUB
+SUB --> SUB_CL : return
 deactivate SUB
-SUB --> SS : return
-deactivate SUB
+deactivate SUB_CL
+SUB_CL --> SS : return
+deactivate SUB_CL
 deactivate SS
 SS --> SC : return
 deactivate SS
@@ -46,23 +51,27 @@ opt Export Excel
   activate G
   G -> SC : call
   activate SC
-  SC -> SC : export()
+  SC -> SC : export(report, startDate, endDate)
   activate SC
   SC -> EX : call
   activate EX
-  EX -> EX : export()
+  EX -> EX : export(report, startDate, endDate)
   activate EX
   EX -> SS : call
   activate SS
-  SS -> SS : getRevenueDashboard()
+  SS -> SS : getRevenueDashboard(startDate, endDate)
   activate SS
-  SS -> SUB : call
+  SS -> SUB_CL : call
+  activate SUB_CL
+  SUB_CL -> SUB_CL : getSubscriptionDashboardStats(startDate, endDate, userIds)
+  activate SUB_CL
+  SUB_CL -> SUB : call
   activate SUB
-  SUB -> SUB : getSubscriptionDashboardStats()
-  activate SUB
+  SUB --> SUB_CL : return
   deactivate SUB
-  SUB --> SS : return
-  deactivate SUB
+  deactivate SUB_CL
+  SUB_CL --> SS : return
+  deactivate SUB_CL
   deactivate SS
   SS --> EX : return
   deactivate SS

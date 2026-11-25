@@ -38,6 +38,8 @@ import { GenerationPreview, GenerationSteps } from '../../components/generation/
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import './EditorPage.css';
 import SelectMenu from '../../components/common/SelectMenu';
+import PlanLocked from '../../components/common/PlanLocked';
+import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 
 const DEFAULT_LEFT_PANEL_WIDTH = 180;
 const DEFAULT_RIGHT_PANEL_WIDTH = 390;
@@ -184,6 +186,7 @@ export default function EditorPage() {
   const { projects, setProjects, updateProject } = useProjectStore();
   const { addToast } = useUIStore();
   const { tr } = useI18n();
+  const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
 
   // ── State ──
   const [activeIdx, setActiveIdx] = useState(0);
@@ -2251,17 +2254,23 @@ export default function EditorPage() {
                       <>
                         <div className="e2-template-custom-head">
                           <p className="e2-panel-hint">{tr('Template PowerPoint của bạn')}</p>
-                          <label className={`e2-template-upload-btn ${(templateUploading || applyingTemplate) ? 'disabled' : ''}`}>
-                            {templateUploading ? <Loader2 size={15} className="spin" /> : <UploadCloud size={15} />}
-                            {templateUploading ? tr('Đang xử lý...') : tr('Upload')}
-                            <input
-                              type="file"
-                              accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-                              onChange={handleTemplateUpload}
-                              disabled={templateUploading || applyingTemplate}
-                              hidden
-                            />
-                          </label>
+                          {customTemplate.allowed ? (
+                            <label className={`e2-template-upload-btn ${(templateUploading || applyingTemplate) ? 'disabled' : ''}`}>
+                              {templateUploading ? <Loader2 size={15} className="spin" /> : <UploadCloud size={15} />}
+                              {templateUploading ? tr('Đang xử lý...') : tr('Upload')}
+                              <input
+                                type="file"
+                                accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                                onChange={handleTemplateUpload}
+                                disabled={templateUploading || applyingTemplate}
+                                hidden
+                              />
+                            </label>
+                          ) : (
+                            <PlanLocked className="e2-template-upload-btn" reason={customTemplate.reason} below>
+                              {tr('Upload')}
+                            </PlanLocked>
+                          )}
                         </div>
 
                         {customTemplateOptions.length ? (

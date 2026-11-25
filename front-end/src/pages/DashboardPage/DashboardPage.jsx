@@ -30,9 +30,9 @@ import {
 } from '../../utils/projectLibrary';
 
 const PLAN_INFO = {
-  free: { label: 'Free', color: '#6c63ff', desc: '3 bài trình chiếu/ngày', price: 'Miễn phí' },
-  pro: { label: 'Pro', color: '#f72585', desc: '20 bài trình chiếu/ngày', price: '199.000đ/tháng' },
-  ultra: { label: 'Ultra', color: '#fbbf24', desc: 'Không giới hạn lượt tạo', price: '499.000đ/tháng' },
+  free: { label: 'Free', color: '#6c63ff', desc: '5 bài trình chiếu miễn phí', price: 'Miễn phí' },
+  pro: { label: 'Pro', color: '#f72585', desc: '10 bài trình chiếu/ngày', price: '199.000đ/tháng' },
+  ultra: { label: 'Ultra', color: '#fbbf24', desc: '50 bài trình chiếu/ngày', price: '499.000đ/tháng' },
 };
 
 const getStatusBadge = (status, tr) => {
@@ -349,7 +349,7 @@ export default function DashboardPage() {
       ? { title: tr('Đã mở khóa Ultra'), description: tr('Toàn bộ tính năng cao cấp'), clickable: false }
     : user?.plan === 'pro'
       ? { title: tr('Nâng cấp Ultra'), description: tr('Giới hạn cao nhất + ảnh chất lượng cao'), clickable: true }
-      : { title: tr('Nâng cấp Pro'), description: tr('20 bài trình chiếu/ngày'), clickable: true };
+      : { title: tr('Nâng cấp Pro'), description: tr('10 bài trình chiếu/ngày'), clickable: true };
 
   // A deck opened from a PPTX keeps a private, hidden template behind it (its pictures live
   // there). It is not in the user's template picker, so once its deck is gone nothing else

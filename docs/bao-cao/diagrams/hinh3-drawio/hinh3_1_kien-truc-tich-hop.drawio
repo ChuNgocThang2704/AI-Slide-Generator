@@ -1,0 +1,82 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="Hình 3.1" id="0">
+    <mxGraphModel dx="1776" dy="1028" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="850" pageHeight="1100" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="Frontend&lt;br&gt;(React)" vertex="1">
+          <mxGeometry height="130" width="345" x="50" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="API Gateway +&lt;br&gt;Spring Boot services" vertex="1">
+          <mxGeometry height="130" width="380" x="465" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="Redis&lt;br&gt;(hàng đợi tác vụ)" vertex="1">
+          <mxGeometry height="130" width="285" x="915" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=1;" value="AI Worker&lt;br&gt;(FastAPI, Python)" vertex="1">
+          <mxGeometry height="130" width="285" x="1255" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" edge="1" parent="1" source="c2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=2;" target="c3" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c7" edge="1" parent="1" source="c3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=2;" target="c4" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c8" edge="1" parent="1" source="c4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=2;" target="c5" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c9" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#f5f5f5;strokeColor=default;fontFamily=Arial;fontSize=20;fontStyle=0;dashed=1;container=0;" value="" vertex="1">
+          <mxGeometry height="495" width="1490" x="50" y="295" as="geometry" />
+        </mxCell>
+        <mxCell id="c10" edge="1" parent="1" source="c5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=2;exitX=0.5;exitY=1;entryX=0.913;entryY=0;" target="c9" value="">
+          <mxGeometry relative="1" x="0.1349" as="geometry">
+            <Array as="points">
+              <mxPoint x="1410" y="200" />
+              <mxPoint x="1410" y="270" />
+              <mxPoint x="1410.4" y="250" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c11" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=20;fontStyle=1;" value="Lớp gọi mô hình trong AI Worker" vertex="1">
+          <mxGeometry height="60" width="600" x="80" y="305" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=20;fontStyle=1;" value="Mô hình ngôn ngữ (văn bản, đọc ảnh)" vertex="1">
+          <mxGeometry height="50" width="440" x="95" y="385" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="(1) Qwen3.5-9B (FP8)&lt;br&gt;tự triển khai bằng vLLM" vertex="1">
+          <mxGeometry height="125" width="440" x="95" y="445" as="geometry" />
+        </mxCell>
+        <mxCell id="c14" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="(2) Gemini 3.5 Flash-Lite&lt;br&gt;qua Gemini API" vertex="1">
+          <mxGeometry height="125" width="440" x="95" y="630" as="geometry" />
+        </mxCell>
+        <mxCell id="c15" edge="1" parent="1" source="c13" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=2;" target="c14" value="lỗi kết nối / hết thời gian chờ">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c16" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=20;fontStyle=1;" value="Mô hình sinh ảnh" vertex="1">
+          <mxGeometry height="50" width="390" x="600" y="385" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="(1) FLUX.1-schnell&lt;br&gt;tự triển khai, GPU riêng" vertex="1">
+          <mxGeometry height="125" width="390" x="600" y="445" as="geometry" />
+        </mxCell>
+        <mxCell id="c18" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="(2) Imagen 4&lt;br&gt;qua Gemini API" vertex="1">
+          <mxGeometry height="125" width="390" x="600" y="630" as="geometry" />
+        </mxCell>
+        <mxCell id="c19" edge="1" parent="1" source="c17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=2;" target="c18" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c20" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Arial;fontSize=20;fontStyle=1;" value="Truy hồi và kiểm duyệt" vertex="1">
+          <mxGeometry height="50" width="440" x="1055" y="385" as="geometry" />
+        </mxCell>
+        <mxCell id="c21" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="Mô hình nhúng đa ngôn ngữ&lt;br&gt;BGE-M3 int8 (1024 chiều)" vertex="1">
+          <mxGeometry height="125" width="440" x="1055" y="445" as="geometry" />
+        </mxCell>
+        <mxCell id="c22" parent="1" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=0;" value="BM25 + vector (gộp RRF);&lt;br&gt;lọc cặp slide nghi trùng" vertex="1">
+          <mxGeometry height="125" width="440" x="1055" y="630" as="geometry" />
+        </mxCell>
+        <mxCell id="c23" edge="1" parent="1" source="c21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;fontFamily=Arial;fontSize=20;fontStyle=2;" target="c22" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

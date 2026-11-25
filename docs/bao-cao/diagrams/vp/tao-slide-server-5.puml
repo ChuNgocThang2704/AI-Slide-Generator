@@ -1,0 +1,203 @@
+@startuml tao-slide-server-5
+!include _style.iuml
+participant "Client" as C
+control "Gateway" as G
+box "Document-service" #FFFFFF
+control "DocumentController" as DC
+control "ProjectService" as PS
+control "AiService" as AS
+control "ProjectRepository" as PR
+control "AITaskLogRepository" as ATR
+entity "Project" as PJE
+entity "AITaskLog" as ATE
+end box
+participant "AI-service" as AI
+opt no template chosen
+  C -> G : get theme brief
+  activate C
+  activate G
+  G -> G : call document-service
+  activate G
+  G -> DC : call
+  activate DC
+  DC -> DC : themeBrief(body)
+  activate DC
+  DC -> PS : call
+  activate PS
+  PS -> PS : requestThemeBrief(subject)
+  activate PS
+  PS -> AS : call
+  activate AS
+  AS -> AS : themeBrief(subject)
+  activate AS
+  AS -> AI : call
+  activate AI
+  AI -> AI : pick a theme (call LLM)
+  activate AI
+  deactivate AI
+  AI --> AS : return json
+  deactivate AI
+  deactivate AS
+  AS --> PS : return
+  deactivate AS
+  deactivate PS
+  PS --> DC : return
+  deactivate PS
+  deactivate DC
+  DC --> G : return
+  deactivate DC
+  deactivate G
+  G --> C : return
+  deactivate G
+  deactivate C
+  C -> G : update project template
+  activate C
+  activate G
+  G -> G : call document-service
+  activate G
+  G -> DC : call
+  activate DC
+  DC -> DC : updateProject(id, request)
+  activate DC
+  DC -> PS : call
+  activate PS
+  PS -> PS : updateProject(id, userId, request)
+  activate PS
+  PS -> PR : call
+  activate PR
+  PR -> PR : findById(id)
+  activate PR
+  PR -> PJE : call
+  activate PJE
+  PJE -> PJE : Project()
+  activate PJE
+  deactivate PJE
+  PJE --> PR : return
+  deactivate PJE
+  deactivate PR
+  PR --> PS : return
+  deactivate PR
+  PS -> PR : call
+  activate PR
+  PR -> PR : save(project)
+  activate PR
+  PR -> PJE : call
+  activate PJE
+  PJE -> PJE : Project()
+  activate PJE
+  deactivate PJE
+  PJE --> PR : return
+  deactivate PJE
+  deactivate PR
+  PR --> PS : return
+  deactivate PR
+  deactivate PS
+  PS --> DC : return
+  deactivate PS
+  deactivate DC
+  DC --> G : return
+  deactivate DC
+  deactivate G
+  G --> C : return
+  deactivate G
+  deactivate C
+end
+loop until generation completes
+  C -> G : get progress
+  activate C
+  activate G
+  G -> G : call document-service
+  activate G
+  G -> DC : call
+  activate DC
+  DC -> DC : getProjectProgress(id)
+  activate DC
+  DC -> PS : call
+  activate PS
+  PS -> PS : getProjectProgress(projectId, userId)
+  activate PS
+  PS -> PR : call
+  activate PR
+  PR -> PR : findById(id)
+  activate PR
+  PR -> PJE : call
+  activate PJE
+  PJE -> PJE : Project()
+  activate PJE
+  deactivate PJE
+  PJE --> PR : return
+  deactivate PJE
+  deactivate PR
+  PR --> PS : return
+  deactivate PR
+  alt project is DONE
+    PS -> ATR : call
+    activate ATR
+    ATR -> ATR : findByProjectIdOrderByStartedAtDesc(projectId)
+    activate ATR
+    ATR -> ATE : call
+    activate ATE
+    ATE -> ATE : AITaskLog()
+    activate ATE
+    deactivate ATE
+    ATE --> ATR : return
+    deactivate ATE
+    deactivate ATR
+    ATR --> PS : return
+    deactivate ATR
+  else project is still generating
+    PS -> AS : call
+    activate AS
+    AS -> AS : checkAiTaskStatus(taskId)
+    activate AS
+    AS -> AI : call
+    activate AI
+    AI -> AI : get task status
+    activate AI
+    deactivate AI
+    AI --> AS : return json
+    deactivate AI
+    deactivate AS
+    AS --> PS : return
+    deactivate AS
+    PS -> ATR : call
+    activate ATR
+    ATR -> ATR : findByProjectIdOrderByStartedAtDesc(projectId)
+    activate ATR
+    ATR -> ATE : call
+    activate ATE
+    ATE -> ATE : AITaskLog()
+    activate ATE
+    deactivate ATE
+    ATE --> ATR : return
+    deactivate ATE
+    deactivate ATR
+    ATR --> PS : return
+    deactivate ATR
+    PS -> ATR : call
+    activate ATR
+    ATR -> ATR : save(log)
+    activate ATR
+    ATR -> ATE : call
+    activate ATE
+    ATE -> ATE : AITaskLog()
+    activate ATE
+    deactivate ATE
+    ATE --> ATR : return
+    deactivate ATE
+    deactivate ATR
+    ATR --> PS : return
+    deactivate ATR
+  end
+  deactivate PS
+  PS --> DC : return
+  deactivate PS
+  deactivate DC
+  DC --> G : return
+  deactivate DC
+  deactivate G
+  G --> C : return
+  deactivate G
+  deactivate C
+end
+@enduml
