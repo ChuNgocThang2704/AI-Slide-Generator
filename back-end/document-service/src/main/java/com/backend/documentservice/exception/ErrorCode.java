@@ -20,6 +20,7 @@ public enum ErrorCode {
     INVALID_GENERATION_PROMPT(400, "Yêu cầu tạo slide chưa đủ rõ", HttpStatus.BAD_REQUEST),
     CONFIG_NOT_FOUND(404, "AI Configuration not found", HttpStatus.NOT_FOUND),
     QUOTA_EXCEEDED(400, "Daily slide generation limit reached", HttpStatus.BAD_REQUEST),
+    TRIAL_QUOTA_EXCEEDED(400, "Free plan presentation limit reached", HttpStatus.BAD_REQUEST),
     AI_API_ERROR(400, "Lỗi từ AI Engine", HttpStatus.BAD_REQUEST),
     ;
 

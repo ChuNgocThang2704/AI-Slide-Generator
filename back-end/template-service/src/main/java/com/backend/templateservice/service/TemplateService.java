@@ -46,6 +46,7 @@ public class TemplateService {
     private final TemplateLayoutMatcher layoutMatcher;
     private final ObjectMapper objectMapper;
     private final AuditorAware<String> auditorProvider;
+    private final PlanAccess planAccess;
 
     public Map<String, Object> uploadFileOnly(MultipartFile file) {
         log.info("[template-service] upload file lên S3: {}", file.getOriginalFilename());
@@ -74,6 +75,8 @@ public class TemplateService {
         if (!isPowerPointTemplate(originalFilename)) {
             throw new CustomException(ErrorCode.INVALID_FILE_FORMAT);
         }
+        // An own PowerPoint template is an Ultra feature; templates made earlier stay usable on any plan.
+        planAccess.ensureIncluded(PlanAccess.CUSTOM_TEMPLATE, ErrorCode.CUSTOM_TEMPLATE_NOT_IN_PLAN);
 
         try {
             PowerPointTemplateParser.ParsedTemplate parsed = templateParser.parseWithAssets(file.getBytes());

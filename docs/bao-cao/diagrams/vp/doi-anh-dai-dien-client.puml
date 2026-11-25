@@ -13,18 +13,18 @@ P --> U : display
 deactivate P
 U -> P : click "Upload picture", choose image
 activate P
-P -> P : handleAvatar()
+P -> P : handleAvatar(event)
 activate P
 P -> IMG : call
 activate IMG
-IMG -> IMG : toAvatarBlob()
+IMG -> IMG : toAvatarBlob(file)
 activate IMG
 deactivate IMG
 IMG --> P : return 256x256 JPEG
 deactivate IMG
 P -> S : call
 activate S
-S -> S : uploadAvatar()
+S -> S : uploadAvatar(blob)
 activate S
 S -> SV : call
 activate SV
@@ -35,7 +35,7 @@ S --> P : return
 deactivate S
 P -> ST : call
 activate ST
-ST -> ST : updateUser()
+ST -> ST : updateUser(updated)
 activate ST
 deactivate ST
 ST --> P : return

@@ -1,6 +1,6 @@
 # AI Service API Specification
 
-Tai lieu nay mo ta API noi bo ma Java Document Service dung de sinh va sua slide dang JSON. FE khong goi AI Service truc tiep; FE goi Document Service (`../back-end/document-service/document_api_spec.md`).
+Tai lieu nay mo ta API noi bo ma Java Document Service dung de sinh va sua slide dang JSON. FE khong goi AI Service truc tiep; FE goi Document Service (`../back-end/document-service/README.md`).
 
 Base URL vi du:
 

@@ -16,7 +16,7 @@ P -> P : handlePlanOutline()
 activate P
 P -> S : call
 activate S
-S -> S : planOutline()
+S -> S : planOutline({ prompt, fileUrl, fileName, sourceDocId, presentationMode })
 activate S
 S -> SV : call
 activate SV
@@ -28,7 +28,7 @@ deactivate S
 loop until outline is ready
   P -> S : call
   activate S
-  S -> S : getOutline()
+  S -> S : getOutline(taskId)
   activate S
   S -> SV : call
   activate SV
@@ -40,6 +40,9 @@ loop until outline is ready
 end
 P -> D : call
 activate D
+D -> D : OutlineReview({ draft, setDraft, prompt, fileName, onBack, onApprove })
+activate D
+deactivate D
 D --> P : return
 deactivate D
 deactivate P
@@ -52,7 +55,7 @@ opt AI revises outline
   activate D
   D -> S : call
   activate S
-  S -> S : reviseOutline()
+  S -> S : reviseOutline(taskId, slides, instruction)
   activate S
   S -> SV : call
   activate SV

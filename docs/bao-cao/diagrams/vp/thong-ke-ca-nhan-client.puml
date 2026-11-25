@@ -18,7 +18,7 @@ M -> M : useEffect() (last 30 days)
 activate M
 M -> ST : call
 activate ST
-ST -> ST : getMyDashboard()
+ST -> ST : getMyDashboard(startDate, endDate)
 activate ST
 ST -> SV : call
 activate SV
@@ -34,13 +34,13 @@ deactivate P
 opt Change the number of days
   U -> M : choose 7, 30 or 90 days
   activate M
-  M -> M : load()
+  M -> M : load(nextDays)
   activate M
   M -> M : useEffect()
   activate M
   M -> ST : call
   activate ST
-  ST -> ST : getMyDashboard()
+  ST -> ST : getMyDashboard(startDate, endDate)
   activate ST
   ST -> SV : call
   activate SV

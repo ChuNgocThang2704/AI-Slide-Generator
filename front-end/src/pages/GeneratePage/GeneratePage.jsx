@@ -20,6 +20,8 @@ import {
   ListChecks,
 } from 'lucide-react';
 import './GeneratePage.css';
+import PlanLocked from '../../components/common/PlanLocked';
+import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 
 // What kind of deck to build. "auto" (the default) follows what the user wrote in the prompt and
 // becomes a neutral informative deck when it cannot tell; picking a kind here overrides the prompt.
@@ -54,6 +56,7 @@ export default function GeneratePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { tr, locale } = useI18n();
+  const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
   const initialSelection = location.state || {};
   const initialFile = initialSelection.preSelectedFile;
 
@@ -811,11 +814,17 @@ export default function GeneratePage() {
             ))}
           </div>
 
-          <label className={`gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
-            {templateUploading ? <Loader2 size={14} className="spin" /> : <UploadCloud size={14} />}
-            {templateUploading ? tr('Đang phân tích...') : tr('Tải mẫu PPTX lên')}
-            <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
-          </label>
+          {customTemplate.allowed ? (
+            <label className={`gen2-tpl-upload${templateUploading || loading ? ' disabled' : ''}`}>
+              {templateUploading ? <Loader2 size={14} className="spin" /> : <UploadCloud size={14} />}
+              {templateUploading ? tr('Đang phân tích...') : tr('Tải mẫu PPTX lên')}
+              <input type="file" accept=".pptx,.potx" hidden onChange={handleTemplateUpload} disabled={templateUploading || loading} />
+            </label>
+          ) : (
+            <PlanLocked className="gen2-tpl-upload" reason={customTemplate.reason} block iconSize={14}>
+              {tr('Tải mẫu PPTX lên')}
+            </PlanLocked>
+          )}
 
           <div className="gen2-setup-summary">
             <div className="gen2-summary-row">

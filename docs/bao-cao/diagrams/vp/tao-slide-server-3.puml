@@ -1,0 +1,143 @@
+@startuml tao-slide-server-3
+!include _style.iuml
+box "Document-service" #FFFFFF
+control "ProjectService" as PS
+control "SlideDeckService" as SDS
+control "AiService" as AS
+control "ProjectRepository" as PR
+control "AITaskLogRepository" as ATR
+entity "Project" as PJE
+entity "AITaskLog" as ATE
+end box
+participant "AI-service" as AI
+activate PS
+activate PS
+PS -> ATE : call
+activate ATE
+ATE -> ATE : AITaskLog()
+activate ATE
+deactivate ATE
+ATE --> PS : return
+deactivate ATE
+PS -> ATR : call
+activate ATR
+ATR -> ATR : save(log)
+activate ATR
+ATR -> ATE : call
+activate ATE
+ATE -> ATE : AITaskLog()
+activate ATE
+deactivate ATE
+ATE --> ATR : return
+deactivate ATE
+deactivate ATR
+ATR --> PS : return
+deactivate ATR
+PS -> AS : call
+activate AS
+AS -> AS : generateSlides(prompt, documentUrl, fileName, userRole, presentationMode, outlineTaskId, outlineJson, taskIdConsumer)
+activate AS
+AS -> AI : call
+activate AI
+AI -> AI : create slide task, push to queue
+activate AI
+deactivate AI
+AI --> AS : return task_id
+deactivate AI
+AS -> PS : call
+activate PS
+PS -> PS : taskIdConsumer(taskId)
+activate PS
+PS -> PR : call
+activate PR
+PR -> PR : findById(id)
+activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
+deactivate PR
+PR --> PS : return
+deactivate PR
+PS -> PR : call
+activate PR
+PR -> PR : save(project)
+activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
+deactivate PR
+PR --> PS : return
+deactivate PR
+deactivate PS
+PS --> AS : return
+deactivate PS
+loop until generation completes
+  AS -> AI : call
+  activate AI
+  AI -> AI : get task status
+  activate AI
+  deactivate AI
+  AI --> AS : return json
+  deactivate AI
+end
+deactivate AS
+AS --> PS : return
+deactivate AS
+PS -> PR : call
+activate PR
+PR -> PR : findById(id)
+activate PR
+PR -> PJE : call
+activate PJE
+PJE -> PJE : Project()
+activate PJE
+deactivate PJE
+PJE --> PR : return
+deactivate PJE
+deactivate PR
+PR --> PS : return
+deactivate PR
+PS -> SDS : call
+activate SDS
+SDS -> SDS : applyDeckMetadata(project, deckNode)
+activate SDS
+deactivate SDS
+SDS --> PS : return
+deactivate SDS
+PS -> ATR : call
+activate ATR
+ATR -> ATR : findByProjectIdOrderByStartedAtDesc(projectId)
+activate ATR
+ATR -> ATE : call
+activate ATE
+ATE -> ATE : AITaskLog()
+activate ATE
+deactivate ATE
+ATE --> ATR : return
+deactivate ATE
+deactivate ATR
+ATR --> PS : return
+deactivate ATR
+PS -> ATR : call
+activate ATR
+ATR -> ATR : save(log)
+activate ATR
+ATR -> ATE : call
+activate ATE
+ATE -> ATE : AITaskLog()
+activate ATE
+deactivate ATE
+ATE --> ATR : return
+deactivate ATE
+deactivate ATR
+ATR --> PS : return
+deactivate ATR
+@enduml

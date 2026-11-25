@@ -25,8 +25,10 @@ public class UserSubscriptionController {
 
     @GetMapping
     public ApiResponse<UserSubscriptionResponse> getMySubscription() {
+        UserSubscriptionResponse subscription = subscriptionService.getOrCreateActiveSubscription(getLoggedInUserId());
+        subscription.setFeatures(subscriptionService.getPlanFeatures(subscription.getPackageId()));
         return ApiResponse.<UserSubscriptionResponse>builder()
-                .data(subscriptionService.getOrCreateActiveSubscription(getLoggedInUserId()))
+                .data(subscription)
                 .build();
     }
 

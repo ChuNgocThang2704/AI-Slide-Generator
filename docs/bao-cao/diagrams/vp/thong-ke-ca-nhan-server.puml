@@ -5,6 +5,7 @@ control "Gateway" as G
 box "Statistic-service" #FFFFFF
 control "StatisticController" as SC
 control "StatisticService" as SS
+control "DocumentClient" as DOC_CL
 end box
 participant "Document-service" as DOC
 C -> G : get my statistics
@@ -14,19 +15,23 @@ G -> G : call statistic-service
 activate G
 G -> SC : call
 activate SC
-SC -> SC : getMyDashboard()
+SC -> SC : getMyDashboard(startDate, endDate)
 activate SC
 SC -> SS : call
 activate SS
-SS -> SS : getMyDashboard()
+SS -> SS : getMyDashboard(userId, startDate, endDate)
 activate SS
-SS -> DOC : call
+SS -> DOC_CL : call
+activate DOC_CL
+DOC_CL -> DOC_CL : getUserProjectStats(userId, startDate, endDate)
+activate DOC_CL
+DOC_CL -> DOC : call
 activate DOC
-DOC -> DOC : getUserProjectStats()
-activate DOC
+DOC --> DOC_CL : return
 deactivate DOC
-DOC --> SS : return
-deactivate DOC
+deactivate DOC_CL
+DOC_CL --> SS : return
+deactivate DOC_CL
 deactivate SS
 SS --> SC : return
 deactivate SS
