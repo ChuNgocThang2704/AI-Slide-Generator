@@ -1,8 +1,15 @@
 # services/images/ — ảnh minh hoạ
 
-Quy trình cho mỗi slide cần ảnh (`pipeline.py`): AI hiểu nội dung slide (`semantics.py`) → viết mô tả ảnh
-(`prompts.py`) → lấy ảnh theo thứ tự: ảnh trong tài liệu, ảnh kho, FLUX tự host, Imagen 4 (`providers.py`) → AI chấm
-ảnh về độ liên quan, lỗi hình, phong cách (`validation.py`). Ảnh lỗi thì slide giữ bố cục chữ, không làm hỏng bài.
+Trước tiên cả bài được ghép với hình có sẵn trong tài liệu nguồn (`services/source/figures.py`); slide đã nhận hình
+tài liệu thì không cần làm ảnh. Quy trình cho mỗi slide còn lại (`pipeline.py`): AI hiểu nội dung slide
+(`semantics.py`) → viết mô tả ảnh (`prompts.py`) → lấy ảnh theo thứ tự: FLUX tự host, Imagen 4 qua Gemini API, ảnh kho
+Pexels/Wikimedia (`providers.py`) → AI chấm ảnh về độ liên quan, lỗi hình, phong cách (`validation.py`). Gói Free chỉ
+dùng ảnh kho; chủ đề cần ảnh thật (lịch sử, bản đồ, người thật...) thử ảnh kho trước FLUX.
+
+Đã xuống tới ảnh kho thì slide luôn có ảnh: ảnh kho qua AI chấm; không có thì ảnh đã chấm khá nhất (không lỗi nặng,
+liên quan từ 0,30); không có nữa thì tìm thêm tối đa 3 ảnh theo từ khoá tiếng Anh của slide và 2 ảnh theo từ khoá chung
+của lĩnh vực, AI chấm cùng lúc rồi lấy ảnh điểm cao nhất trong mọi ảnh đã chấm, không ngưỡng loại. Slide chỉ thiếu ảnh
+khi cả Pexels lẫn Wikimedia không trả được ảnh nào.
 
 ## Các file
 

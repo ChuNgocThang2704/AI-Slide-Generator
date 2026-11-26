@@ -36,7 +36,8 @@ flowchart LR
 - FE chỉ gọi Java BE qua API Gateway; Document Service là nơi duy nhất gọi AI Service.
 - Document Service lưu project, slide và điều phối tác vụ AI; Redis Queue tách API khỏi các tác vụ AI chạy lâu.
 - Mọi lời gọi mô hình thử Qwen3.5-9B tự host (vLLM, máy GPU riêng) trước, lỗi kết nối thì sang thẳng Gemini API.
-- Ảnh minh hoạ: ảnh trong tài liệu, ảnh kho, FLUX.1-schnell tự host (máy GPU riêng), Imagen 4 dự phòng.
+- Ảnh minh hoạ: hình trong tài liệu nguồn nếu khớp slide, rồi FLUX.1-schnell tự host (máy GPU riêng), Imagen 4 dự
+  phòng, cuối cùng là ảnh kho Pexels/Wikimedia (đã tới bước này thì slide luôn có ảnh); gói Free không dùng ảnh AI.
 - Dữ liệu: PostgreSQL (người dùng, gói), MySQL (tài liệu, template), file trên Amazon S3, email qua RabbitMQ.
 - Triển khai: FE trên Vercel; BE bằng Docker Compose ([docker/AZURE.md](docker/AZURE.md));
   máy chủ mô hình theo [deploy/gpu-host/README.md](deploy/gpu-host/README.md).
