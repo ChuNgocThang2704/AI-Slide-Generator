@@ -50,7 +50,6 @@ front-end/       React/Vite application
 ai-service/      FastAPI, worker và pipeline AI; scripts/ là máy chủ ảnh FLUX
 deploy/gpu-host/ Cài vLLM + Qwen3.5-9B trên máy GPU
 docker/          Khởi tạo database, cấu hình triển khai
-docs/bao-cao/    Mã nguồn sơ đồ của báo cáo
 ```
 
 ## Chạy local
