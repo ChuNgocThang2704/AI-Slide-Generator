@@ -24,7 +24,7 @@ from core.config import (
     GCP_REGION,
 )
 
-from services.visuals.stock_photos import fetch_external_image
+from services.visuals.stock_photos import fetch_external_image, fetch_usable_images
 from .semantics import (
     _semantic_context,
     _semantic_list,
@@ -282,18 +282,7 @@ def _stock_photo_queries(
             queries.append(part.strip())
 
     # Ưu tiên 4: Các phương án dự phòng theo domain chung (an toàn tối đa)
-    # Các truy vấn dự phòng theo domain chung
-    domain = str(semantic.get("domain") or "general").strip().lower()
-    if domain == "business":
-        queries.extend(["business office meeting", "corporate workspace", "business professional"])
-    elif domain == "technology":
-        queries.extend(["technology computer coding", "digital workspace", "programming coding"])
-    elif domain == "medical":
-        queries.extend(["healthcare medical clinic", "doctor hospital", "medical laboratory"])
-    elif domain == "education":
-        queries.extend(["classroom school university", "students studying", "classroom teaching"])
-    else:
-        queries.extend(["workspace documentation", "office desk laptop", "office presentation"])
+    queries.extend(_domain_stock_queries(semantic))
 
     # Lọc và giữ nguyên thứ tự: thử các truy vấn cụ thể (>=2 từ) trước, sau đó là các từ đơn dự phòng
     seen = set()
@@ -316,6 +305,52 @@ def _stock_photo_queries(
         
     return ordered
 
+
+
+def _domain_stock_queries(semantic: Dict[str, Any]) -> List[str]:
+    """Từ khoá chung theo lĩnh vực của slide: luôn tìm ra ảnh trên kho, dùng khi từ khoá sát nội dung không ra ảnh."""
+    domain = str(semantic.get("domain") or "general").strip().lower()
+    if domain == "business":
+        return ["business office meeting", "corporate workspace", "business professional"]
+    if domain == "technology":
+        return ["technology computer coding", "digital workspace", "programming coding"]
+    if domain == "medical":
+        return ["healthcare medical clinic", "doctor hospital", "medical laboratory"]
+    if domain == "education":
+        return ["classroom school university", "students studying", "classroom teaching"]
+    return ["workspace documentation", "office desk laptop", "office presentation"]
+
+
+async def _must_have_stock_photos(
+    client: httpx.AsyncClient,
+    slide: Dict[str, Any],
+    semantic: Dict[str, Any],
+    content_type: str,
+    risk: Optional[str],
+    accept_fn: Optional[Callable[[bytes], bool]] = None,
+) -> List[Dict[str, Any]]:
+    """Ảnh ứng viên cho bước cuối của ảnh kho (pipeline cho AI chấm rồi lấy ảnh điểm cao nhất, không ngưỡng loại):
+    tối đa 3 ảnh theo từ khoá tiếng Anh AI đã viết cho slide, thêm 2 ảnh theo từ khoá chung của lĩnh vực.
+
+    Không dùng tiêu đề slide làm từ khoá: Pexels trả ảnh cho cả chữ tiếng Việt bỏ dấu, ảnh ra thường lạc đề.
+    Danh sách rỗng chỉ khi cả Pexels lẫn Wikimedia đều không trả được ảnh nào (mất mạng, cả hai lỗi).
+    """
+    if not STOCK_PHOTO_ENABLE:
+        return []
+    english = [q for q in (_remove_vietnamese_diacritics(x) for x in _semantic_list(semantic.get("stock_queries")))
+               if q and _is_mostly_ascii(q)]
+    found: List[Dict[str, Any]] = []
+    if english:
+        found = await fetch_usable_images(
+            client, queries=english[:3], providers=_stock_photo_providers(content_type, risk),
+            pexels_api_key=PEXELS_API_KEY, accept_fn=accept_fn, limit=3,
+        )
+    # Từ khoá chung luôn ra ảnh; Pexels có ảnh minh hoạ đời thường tốt hơn Wikimedia nên thử trước.
+    found += await fetch_usable_images(
+        client, queries=_domain_stock_queries(semantic) + ["books library", "education"],
+        providers=["pexels", "wikimedia"], pexels_api_key=PEXELS_API_KEY, accept_fn=accept_fn, limit=2,
+    )
+    return found
 
 
 def _stock_photo_providers(content_type: str, risk: Optional[str]) -> List[str]:
