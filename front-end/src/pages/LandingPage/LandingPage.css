@@ -47,6 +47,7 @@
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: -1px;
+  text-wrap: balance;
 }
 
 .hero-desc { color: rgba(255,255,255,0.6); font-size: 1.05rem; line-height: 1.75; max-width: 480px; }

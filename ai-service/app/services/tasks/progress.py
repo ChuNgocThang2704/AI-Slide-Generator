@@ -14,7 +14,9 @@ Write = Callable[[int, Optional[Dict[str, Any]]], Awaitable[None]]
 
 
 class StageProgress:
+    """Thanh tiến độ của một task: chia thành các chặng, trong mỗi chặng phần trăm tăng dần theo từng lời gọi AI."""
     def __init__(self, write: Write) -> None:
+        """`write` là hàm ghi phần trăm vào trạng thái của task."""
         self._write = write
         self.shown = 0
         self._stage: Optional[tuple] = None

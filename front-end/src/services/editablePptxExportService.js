@@ -10,6 +10,7 @@ import { isBackdrop } from '../utils/templateArt';
 import { ICON_COMPONENTS } from '../components/slides/iconMap';
 import { buildGeneratedTheme, isGeneratedTheme, withGeneratedThemes } from '../utils/generatedTheme';
 import { fitTextToBox } from '../utils/textFit';
+import { chartValueFormat, normalizeChartUnits } from '../utils/chartValues';
 
 const PX_PER_INCH = 72;
 const SLIDE_W = 13.333333;
@@ -660,7 +661,9 @@ function chartType(pptx, value) {
 }
 
 function addEditableChart(pptx, pptxSlide, element, slideData, theme) {
-  const chart = element.data || slideData.chart || {};
+  // Same numbers as the canvas: AI percent fractions (0.45) become 45 with a "%" axis.
+  const chart = normalizeChartUnits(element.data || slideData.chart || {});
+  const percent = chartValueFormat(chart).percent;
   const labels = (chart.labels || chart.categories || []).map(String);
   const rawSeries = Array.isArray(chart.series) && chart.series.length
     ? chart.series
@@ -699,6 +702,7 @@ function addEditableChart(pptx, pptxSlide, element, slideData, theme) {
     chartColors: round ? CHART_COLORS : CHART_COLORS.slice(0, Math.max(1, series.length)),
     ...(round ? {} : {
       valAxisMinVal: 0,
+      ...(percent ? { valAxisLabelFormatCode: '0"%"' } : {}),
       ...(largest > 0 ? { valAxisMaxVal: Math.ceil(largest / step) * step, valAxisMajorUnit: step } : {}),
       catAxisLabelColor: theme.textSub,
       valAxisLabelColor: theme.textSub,

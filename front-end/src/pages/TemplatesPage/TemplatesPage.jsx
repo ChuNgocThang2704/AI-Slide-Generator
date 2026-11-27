@@ -15,6 +15,9 @@ import { useUIStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
 import TemplatePreview from '../../components/slides/TemplatePreview';
 import './TemplatesPage.css';
+import PlanLocked from '../../components/common/PlanLocked';
+import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
+import SelectMenu from '../../components/common/SelectMenu';
 
 const TEMPLATE_ACCEPT = '.pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.template';
 
@@ -22,6 +25,7 @@ export default function TemplatesPage() {
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   const { tr, locale } = useI18n();
+  const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
   const detailDialogRef = useRef(null);
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -255,11 +259,17 @@ export default function TemplatesPage() {
               <p>{tr('Chọn mẫu có sẵn hoặc quản lý template PowerPoint của bạn.')}</p>
             </div>
           </div>
-          <label className={`btn btn-primary templates-upload${uploading ? ' is-disabled' : ''}`}>
-            {uploading ? <Loader2 size={17} className="spin" /> : <Plus size={17} />}
-            {uploading ? tr('Đang tải lên...') : tr('Tải template lên')}
-            <input type="file" accept={TEMPLATE_ACCEPT} multiple onChange={handleUpload} disabled={uploading} hidden />
-          </label>
+          {customTemplate.allowed ? (
+            <label className={`btn btn-primary templates-upload${uploading ? ' is-disabled' : ''}`}>
+              {uploading ? <Loader2 size={17} className="spin" /> : <Plus size={17} />}
+              {uploading ? tr('Đang tải lên...') : tr('Tải template lên')}
+              <input type="file" accept={TEMPLATE_ACCEPT} multiple onChange={handleUpload} disabled={uploading} hidden />
+            </label>
+          ) : (
+            <PlanLocked className="btn btn-primary templates-upload" reason={customTemplate.reason} below iconSize={17}>
+              {tr('Tải template lên')}
+            </PlanLocked>
+          )}
         </header>
 
         <div className="templates-toolbar">
@@ -282,17 +292,16 @@ export default function TemplatesPage() {
               <Search size={16} aria-hidden="true" />
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr('Tìm template theo tên')} aria-label={tr('Tìm template theo tên')} />
             </label>
-            <label className="templates-sort">
+            <div className="templates-sort">
               <ArrowUpDown size={15} aria-hidden="true" />
-              <span className="sr-only">{tr('Sắp xếp template')}</span>
-              <select value={sort} onChange={(event) => setSort(event.target.value)}>
-                {availableSortOptions.map((option) => <option value={option.value} key={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
+              <SelectMenu bare size="sm" align="end" ariaLabel={tr('Sắp xếp mẫu slide')} value={sort}
+                options={availableSortOptions.map((option) => ({ value: option.value, label: tr(option.label) }))}
+                onChange={setSort} />
+            </div>
           </div>
         </div>
 
-        {activeSource === 'mine' && (
+        {activeSource === 'mine' && customTemplate.allowed && (
           <div
             className={`templates-dropzone${dragActive ? ' active' : ''}${uploading ? ' disabled' : ''}`}
             onDragEnter={(event) => { event.preventDefault(); if (!uploading) setDragActive(true); }}
@@ -378,13 +387,17 @@ export default function TemplatesPage() {
             <span className="templates-empty-icon"><UploadCloud size={24} /></span>
             <h2>{search ? tr('Không tìm thấy template phù hợp') : tr('Chưa có template nào')}</h2>
             <p>{search ? tr('Thử tìm bằng tên khác.') : tr('Tải file PPTX hoặc POTX lên để dùng lại cho các bài trình chiếu sau.')}</p>
-            {!search && activeSource === 'mine' && (
+            {!search && activeSource === 'mine' && (customTemplate.allowed ? (
               <label className={`btn btn-primary templates-empty-upload${uploading ? ' is-disabled' : ''}`}>
                 {uploading ? <Loader2 size={16} className="spin" /> : <UploadCloud size={16} />}
                 {tr('Tải template lên')}
                 <input type="file" accept={TEMPLATE_ACCEPT} multiple onChange={handleUpload} disabled={uploading} hidden />
               </label>
-            )}
+            ) : (
+              <PlanLocked className="btn btn-primary templates-empty-upload" reason={customTemplate.reason} iconSize={16}>
+                {tr('Tải template lên')}
+              </PlanLocked>
+            ))}
           </div>
         )}
       </div>

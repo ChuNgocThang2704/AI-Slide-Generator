@@ -1,8 +1,8 @@
 """Điểm vào của AI service (FastAPI).
 
 Dựng ứng dụng: tạo các đối tượng dùng chung một lần khi khởi động (dependencies.py) để route nhận qua Depends,
-gắn các nhóm endpoint trong routes/, mở thư mục outputs để front-end tải ảnh đã tạo, và đổi lỗi nghiệp vụ
-(yêu cầu không hợp lệ) thành phản hồi HTTP 400. Việc viết bài chạy ở worker.py; không có worker thì chạy ở nền
+gắn các nhóm endpoint trong routes/, mở thư mục outputs để front-end tải ảnh đã tạo, và đổi mọi lỗi thành
+phản hồi JSON cùng một dạng (api/errors.py, mã lỗi ở core/errors.py). Việc viết bài chạy ở worker.py; không có worker thì chạy ở nền
 trong chính tiến trình này (services/tasks/runner.py).
 """
 import sys
@@ -13,15 +13,14 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 
 from api.deps import build_app_services
+from api.errors import ERROR_RESPONSES, register_error_handlers
 from api.routes import ALL_ROUTERS
-from core.errors import InvalidRequest
 
 
 @asynccontextmanager
@@ -30,17 +29,6 @@ async def lifespan(app: FastAPI):
     if getattr(app.state, "services", None) is None:
         app.state.services = build_app_services()
     yield
-
-
-async def _invalid_request(_request: Request, error: InvalidRequest) -> JSONResponse:
-    """Yêu cầu không hợp lệ (vượt giới hạn gói, quá chung chung...) trả 400 với câu báo cho người dùng."""
-    return JSONResponse(status_code=400, content={"detail": error.detail})
-
-
-async def _unexpected_error(_request: Request, error: Exception) -> JSONResponse:
-    """Lỗi ngoài dự kiến trả 500 kèm nội dung lỗi, như các route vẫn trả trước đây (Document Service đọc `detail`)."""
-    return JSONResponse(status_code=500, content={"detail": str(error)})
-
 
 
 def create_app() -> FastAPI:
@@ -62,9 +50,8 @@ def create_app() -> FastAPI:
     app.mount("/outputs", StaticFiles(directory=str(output_dir)), name="outputs")
 
     for router in ALL_ROUTERS:
-        app.include_router(router)
-    app.add_exception_handler(InvalidRequest, _invalid_request)
-    app.add_exception_handler(Exception, _unexpected_error)
+        app.include_router(router, responses=ERROR_RESPONSES)
+    register_error_handlers(app)
     return app
 
 

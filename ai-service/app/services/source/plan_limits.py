@@ -12,6 +12,26 @@ from core.config import (
     FREE_SLIDE_LIMIT, PRO_SLIDE_LIMIT_MAX, ULTRA_SLIDE_LIMIT_MAX,
     FREE_CHAR_LIMIT, PRO_CHAR_LIMIT, ULTRA_CHAR_LIMIT,
 )
+from services.source.plan_catalog import plan_limit
+
+# Số trong core/config.py chỉ là dự phòng; số thật của mỗi gói nằm trong package_features của subscription-service.
+_DEFAULTS = {
+    "free": {"max_slides": FREE_SLIDE_LIMIT, "max_chars": FREE_CHAR_LIMIT, "max_images": FREE_IMAGE_LIMIT},
+    "pro": {"max_slides": PRO_SLIDE_LIMIT_MAX, "max_chars": PRO_CHAR_LIMIT, "max_images": PRO_IMAGE_LIMIT_MAX},
+    "ultra": {"max_slides": ULTRA_SLIDE_LIMIT_MAX, "max_chars": ULTRA_CHAR_LIMIT, "max_images": ULTRA_IMAGE_LIMIT_MAX},
+}
+
+
+def _plan_name(plan: Optional[str]) -> str:
+    """Tên gói đã chuẩn hoá; gói lạ được coi như Pro, như trước đây."""
+    plan_norm = (plan or "pro").strip().lower()
+    return plan_norm if plan_norm in _DEFAULTS else "pro"
+
+
+def plan_value(plan: Optional[str], name: str) -> int:
+    """Hạn mức `name` (max_slides, max_chars, max_images) của gói, đọc từ subscription-service hoặc lấy số dự phòng."""
+    plan_norm = _plan_name(plan)
+    return plan_limit(plan_norm, name, _DEFAULTS[plan_norm][name])
 
 
 
@@ -36,16 +56,9 @@ def resolve_plan_image_limit(
     image_limit: Optional[int] = None,
 ) -> int:
     """Số ảnh tối đa của bài: theo tỉ lệ trên số slide, giới hạn theo gói và theo yêu cầu của người dùng."""
-    plan_norm = (plan or "pro").strip().lower()
-    if plan_norm == "free":
-        max_limit = max(0, int(FREE_IMAGE_LIMIT))
-        ratio = 0.4
-    elif plan_norm == "ultra":
-        max_limit = max(0, int(ULTRA_IMAGE_LIMIT_MAX))
-        ratio = 0.8
-    else:
-        max_limit = max(0, int(PRO_IMAGE_LIMIT_MAX))
-        ratio = 0.6
+    plan_norm = _plan_name(plan)
+    max_limit = max(0, plan_value(plan_norm, "max_images"))
+    ratio = {"free": 0.4, "ultra": 0.8}.get(plan_norm, 0.6)
 
     total = int(slide_count or 10)
     calculated_limit = max(1, round(total * ratio))
@@ -106,12 +119,7 @@ def validate_plan_limits(
 ) -> Tuple[Optional[int], Optional[int]]:
     """Kiểm tra giới hạn của gói (số ký tự, số slide); vượt thì báo lỗi 400. Chỉ tính số slide khi người dùng yêu cầu rõ."""
     plan_norm = (plan or "pro").strip().lower()
-    if plan_norm == "free":
-        char_limit, slide_limit_max = FREE_CHAR_LIMIT, FREE_SLIDE_LIMIT
-    elif plan_norm == "ultra":
-        char_limit, slide_limit_max = ULTRA_CHAR_LIMIT, ULTRA_SLIDE_LIMIT_MAX
-    else:
-        char_limit, slide_limit_max = PRO_CHAR_LIMIT, PRO_SLIDE_LIMIT_MAX
+    char_limit, slide_limit_max = plan_value(plan_norm, "max_chars"), plan_value(plan_norm, "max_slides")
 
     if raw_content and len(raw_content) > char_limit:
         raise InvalidRequest((
@@ -143,12 +151,7 @@ def validate_plan_limits(
 
 def plan_slide_maximum(plan: str) -> int:
     """Số slide tối đa một bài của gói được có."""
-    plan_norm = (plan or "pro").strip().lower()
-    if plan_norm == "free":
-        return FREE_SLIDE_LIMIT
-    if plan_norm == "ultra":
-        return ULTRA_SLIDE_LIMIT_MAX
-    return PRO_SLIDE_LIMIT_MAX
+    return plan_value(plan, "max_slides")
 
 
 def enforce_plan_slide_limit(content: Dict[str, Any], plan: str) -> Dict[str, Any]:

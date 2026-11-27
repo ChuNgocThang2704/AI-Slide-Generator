@@ -125,9 +125,12 @@ front-end/.pw-scratch/
 # Claude Code local settings
 .claude/
 
-# Access keys of the self-hosted object store (server only)
+# Keys of the old SeaweedFS store, kept only until its files are copied to S3
 docker/seaweedfs-s3.json
 
 # GPU host secrets
 deploy/gpu-host/vllm.env
 deploy/gpu-host/bench-*.json
+
+# Report diagram sources stay local; the report itself lives on Google Docs
+docs/bao-cao/

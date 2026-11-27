@@ -247,6 +247,11 @@ services:
       - ./ai-service/app/.env
     environment:
       REDIS_URL: redis://redis:6379/0
+      # The embedding model (BGE-M3, about 570 MB) lives in the ai-embedding-cache volume mounted below, so a rebuilt
+      # container loads it from disk instead of downloading it again.
+      SOURCE_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
+      # Plan limits (slides, characters, images per deck) are read from subscription-service's package list.
+      SUBSCRIPTION_SERVICE_URL: http://subscription-service:8084/api/subscription
     volumes:
       - ./ai-service/uploads:/app/uploads
       - ./ai-service/outputs:/app/outputs
@@ -268,6 +273,11 @@ services:
       - ./ai-service/app/.env
     environment:
       REDIS_URL: redis://redis:6379/0
+      # The embedding model (BGE-M3, about 570 MB) lives in the ai-embedding-cache volume mounted below, so a rebuilt
+      # container loads it from disk instead of downloading it again.
+      SOURCE_EMBEDDING_CACHE_DIR: /app/.cache/fastembed
+      # Plan limits (slides, characters, images per deck) are read from subscription-service's package list.
+      SUBSCRIPTION_SERVICE_URL: http://subscription-service:8084/api/subscription
     volumes:
       - ./ai-service/uploads:/app/uploads
       - ./ai-service/outputs:/app/outputs
@@ -292,6 +302,8 @@ services:
       TEMPLATE_DB_URL: jdbc:mysql://mysql:3306/template_service_db
       TEMPLATE_DB_USERNAME: ${TEMPLATE_DB_USERNAME:-ai_user}
       TEMPLATE_DB_PASSWORD: ${TEMPLATE_DB_PASSWORD:-ai_password}
+      # Asked whether the user's plan may upload an own template (ALLOW_CUSTOM_TEMPLATE, Ultra only).
+      APP_SUBSCRIPTION_SERVICE_URL: ${APP_SUBSCRIPTION_SERVICE_URL_DOCKER:-http://subscription-service:8084/api/subscription}
     depends_on:
       mysql:
         condition: service_healthy

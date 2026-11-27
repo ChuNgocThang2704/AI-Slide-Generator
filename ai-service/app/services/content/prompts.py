@@ -110,7 +110,7 @@ Single-series shape:
 {
   "title": "short chart title",
   "chart_type": "bar|column|line|line_smooth|area|area_stacked|pie|doughnut|column_stacked|column_stacked_100|bar_horizontal|bar_stacked|bar_stacked_100|radar",
-  "labels": ["2-12 category labels"],
+  "labels": ["2-20 category labels"],
   "values": [number, ...],
   "unit": "percent|number|currency",
   "is_percent": false
@@ -133,7 +133,7 @@ Rules:
 - Extract only real numeric values from the slide.
 - Use chart data only when at least two comparable numeric points are present.
 - Do not invent missing values. Ignore isolated counts that are just ordinary facts, such as "3 features" or "6 months", unless they form a comparable set.
-- labels length must match each series values length (2-12 points).
+- labels length must match each series values length (2-20 points).
 - At most 5 series. pie and doughnut must use single series only.
 - chart_type: time series / years -> line or line_smooth; parts of a whole -> pie or doughnut; compare categories -> bar or bar_horizontal; composition over categories -> column_stacked or bar_stacked; trend with stacked magnitude -> area_stacked.
 - If values are percentages like 25%, set is_percent true and numeric values as 0.25 (or 25 with is_percent false and unit percent - prefer 0.25 + is_percent true).

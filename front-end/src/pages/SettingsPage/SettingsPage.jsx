@@ -7,6 +7,7 @@ import { authService } from '../../services/authService';
 import { useI18n } from '../../i18n/I18nContext';
 import MyStatistics from './MyStatistics';
 import './SettingsPage.css';
+import DatePicker from '../../components/common/DatePicker';
 
 export default function SettingsPage() {
   const { user, updateUser } = useAuthStore();
@@ -91,7 +92,9 @@ export default function SettingsPage() {
             <div className="settings-section-title"><UserRound size={18}/><span>{tr('Thông tin cá nhân')}</span></div>
             <div className="settings-profile-row">
               <button type="button" className="settings-avatar-btn" onClick={() => fileInput.current?.click()} disabled={uploading} aria-label={tr('Đổi ảnh đại diện')}>
-                <img src={form.avatarUrl || user?.avatar} alt="" className="settings-avatar"/>
+                {form.avatarUrl || user?.avatar
+                  ? <img src={form.avatarUrl || user?.avatar} alt="" className="settings-avatar"/>
+                  : <span className="settings-avatar settings-avatar-initial" aria-hidden="true">{(form.fullName || user?.name || user?.email || '?').trim().charAt(0).toUpperCase()}</span>}
                 <span className="settings-avatar-overlay">{uploading ? <Loader2 size={18} className="spin"/> : <Camera size={18}/>}</span>
               </button>
               <div className="settings-avatar-info">
@@ -106,7 +109,7 @@ export default function SettingsPage() {
               <label className="settings-field"><span>{tr('Tên hiển thị')}</span><input value={form.fullName} onChange={change('fullName')} maxLength={100}/></label>
               <label className="settings-field"><span>Email</span><input value={user?.email || ''} disabled/></label>
               <label className="settings-field"><span>{tr('Số điện thoại')}</span><input value={form.phoneNumber} onChange={change('phoneNumber')} maxLength={20}/></label>
-              <label className="settings-field"><span>{tr('Ngày sinh')}</span><input type="date" value={form.dateOfBirth} onChange={change('dateOfBirth')}/></label>
+              <div className="settings-field"><span>{tr('Ngày sinh')}</span><DatePicker className="settings-date" value={form.dateOfBirth} max={new Date().toLocaleDateString('sv-SE')} clearable ariaLabel={tr('Ngày sinh')} onChange={(value) => setForm((current) => ({ ...current, dateOfBirth: value }))}/></div>
             </div>
           </section>
           <section className="settings-section">

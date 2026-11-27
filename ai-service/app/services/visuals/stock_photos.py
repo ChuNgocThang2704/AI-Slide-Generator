@@ -4,11 +4,12 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Callable, Awaitable
 
 import asyncio
-import os
 import httpx
 
 import io
 from PIL import Image
+
+from core.config import STOCK_MAX_JUDGED_PER_SLIDE
 
 _WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 _PEXELS_API = "https://api.pexels.com/v1/search"
@@ -200,7 +201,7 @@ async def fetch_external_image(
 
     # Each judged candidate is one vision call (5-10 s); a slide whose first few photos are all
     # off-topic will not get a better one from the 25th, so stop and let the slide go without.
-    judge_budget = int(os.getenv("STOCK_MAX_JUDGED_PER_SLIDE", "6"))
+    judge_budget = STOCK_MAX_JUDGED_PER_SLIDE
     judged = 0
     for provider in providers:
         provider_l = str(provider or "").strip().lower()
@@ -248,3 +249,51 @@ async def fetch_external_image(
                     **downloaded,
                 }
     return None
+
+
+async def fetch_usable_images(
+    client: httpx.AsyncClient,
+    *,
+    queries: List[str],
+    providers: List[str],
+    pexels_api_key: str = "",
+    accept_fn: Optional[Callable[[bytes], bool]] = None,
+    limit: int = 4,
+    per_query: int = 5,
+) -> List[Dict[str, Any]]:
+    """Bước cuối của ảnh kho: gom tối đa `limit` ảnh tải được và qua `accept_fn` (kiểm tra điểm ảnh), theo thứ tự
+    từ khoá rồi nguồn; dừng ở từ khoá đầu tiên gom đủ. Không ảnh nào qua `accept_fn` thì trả ảnh đầu tiên tải được,
+    để đã xuống tới ảnh kho là slide có ảnh. Danh sách rỗng chỉ khi không nguồn nào trả được ảnh.
+    """
+    usable: List[Dict[str, Any]] = []
+    first_downloaded: Optional[Dict[str, Any]] = None
+    seen_urls = set()
+    for query in [q for q in (_normalize_query(x) for x in queries) if q]:
+        for provider in providers:
+            provider_l = str(provider or "").strip().lower()
+            if provider_l == "pexels":
+                candidates = await _search_pexels(client, query, api_key=pexels_api_key)
+            elif provider_l == "wikimedia":
+                candidates = await _search_wikimedia(client, query)
+            else:
+                continue
+            fresh = []
+            for meta in candidates[:per_query]:
+                url = str(meta.get("image_url") or "")
+                if url and url not in seen_urls:
+                    seen_urls.add(url)
+                    fresh.append(meta)
+            downloads = await asyncio.gather(*[_download_image(client, str(m["image_url"])) for m in fresh],
+                                             return_exceptions=True)
+            for meta, downloaded in zip(fresh, downloads):
+                if not isinstance(downloaded, dict):
+                    continue
+                found = {**meta, **downloaded}
+                first_downloaded = first_downloaded or found
+                if accept_fn is None or accept_fn(downloaded["bytes"]):
+                    usable.append(found)
+            if len(usable) >= limit:
+                return usable[:limit]
+        if usable:
+            return usable
+    return usable or ([first_downloaded] if first_downloaded else [])

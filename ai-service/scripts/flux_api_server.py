@@ -123,7 +123,19 @@ def get_pipe():
         _pipe.vae.enable_slicing()
         _pipe.vae.enable_tiling()
     if torch.cuda.is_available():
-        _pipe.enable_model_cpu_offload()
+        # Cách chuyển trọng số giữa RAM và GPU, chọn theo VRAM (ghi đè bằng FLUX_OFFLOAD=model|sequential|none):
+        #  - model: cả khối transformer (khoảng 24 GB ở bf16) lên GPU một lúc, nhanh nhưng cần GPU từ 32 GB.
+        #  - sequential: từng lớp một, chậm hơn nhưng chạy được trên GPU 16 GB (cần RAM hệ thống từ 32 GB).
+        #  - none: đặt cả model lên GPU, chỉ dùng khi VRAM đủ rộng.
+        vram_gb = torch.cuda.get_device_properties(0).total_memory / 2**30
+        mode = os.getenv("FLUX_OFFLOAD", "").strip().lower() or ("model" if vram_gb >= 32 else "sequential")
+        print(f"[flux] VRAM {vram_gb:.1f} GB, offload={mode}")
+        if mode == "none":
+            _pipe.to("cuda")
+        elif mode == "sequential":
+            _pipe.enable_sequential_cpu_offload()
+        else:
+            _pipe.enable_model_cpu_offload()
     return _pipe
 
 

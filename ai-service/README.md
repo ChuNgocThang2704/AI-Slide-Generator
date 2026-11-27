@@ -77,7 +77,7 @@ Dựng máy chủ vLLM trên máy GPU: xem `deploy/gpu-host/README.md` ở thư 
 Mỗi ảnh qua ba lớp kiểm tra: chỉ số điểm ảnh (tương phản, entropy, cạnh), CLIP score so với mô tả,
 và một mô hình thị giác chấm độ liên quan, lỗi hình, phong cách. Ảnh trùng trong cùng bài bị loại.
 
-Máy chủ FLUX nằm ở `scripts/` (hướng dẫn chép lên máy GPU: `scripts/COPY_TO_SERVER.md`). Biến môi
+Máy chủ FLUX nằm ở `scripts/` (yêu cầu máy và cách cài: `scripts/README.md`). Biến môi
 trường liệt kê trong `scripts/flux-server.env.example`: khi chạy bằng supervisor
 (`flux-api-supervisor.conf`), script khởi động nạp file `/root/flux-server.env`; khi chạy tay thì
 `export` các biến đó rồi:
@@ -96,12 +96,13 @@ Chỉ chạy với tài liệu dài hơn 30.000 ký tự. PDF chia theo trang; D
 các phần khoảng 400 từ. Đoạn liên quan được tìm bằng BM25 kết hợp vector của `BAAI/bge-m3` (bản int8 chạy trên
 CPU, nạp một lần cho mỗi tiến trình), gộp thứ hạng bằng Reciprocal Rank Fusion. Kết quả có độ tin cậy dưới
 `SOURCE_RETRIEVAL_MIN_CONFIDENCE` thì không dùng, hệ thống quay về bộ chọn bằng AI. Model được tải ở lần chạy đầu
-và lưu trong volume `ai-embedding-cache`; worker cần khoảng 2 GB RAM cho nó. Đặt `SOURCE_EMBEDDING_ENABLED=false`
-nếu môi trường không tải được model; khi đó chỉ dùng BM25.
+và lưu trong volume `ai-embedding-cache`; worker cần khoảng 2 GB RAM cho nó. Nếu môi trường không tải được model,
+đặt `SOURCE_EMBEDDING_ENABLED = False` trong `app/core/config.py`; khi đó chỉ dùng BM25.
 
 ## Cấu hình
 
-Chép `app/.env.example` thành `app/.env` rồi điền khoá. Không commit `.env`,
+Chép `app/.env.example` thành `app/.env` (file `.env` duy nhất) rồi điền khoá, địa chỉ máy chủ và tên model. Mọi thông số
+khác là hằng số cố định trong `app/core/config.py`, không chỉnh bằng `.env`. Không commit `.env`,
 `service-account.json` hay `scripts/flux-server.env`.
 
 ## Chạy bằng Docker

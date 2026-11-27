@@ -19,7 +19,7 @@ const PLANS = [
     icon: <Sparkles size={22} />,
     color: '#6c63ff',
       features: [
-        'Tối đa 3 bài trình chiếu / ngày',
+        'Tổng cộng 5 bài trình chiếu',
         'Tối đa 10 slide mỗi bài',
         'Tối đa 5 hình ảnh mỗi bài',
         'Giới hạn 10.000 ký tự nội dung',
@@ -28,7 +28,7 @@ const PLANS = [
         'Chỉnh sửa slide tự do: văn bản, bố cục, biểu đồ, bảng',
         'Xuất PDF và PPTX (PowerPoint)',
     ],
-    notIncluded: ['Không giới hạn số bài mỗi ngày', 'Nhiều lượt chỉnh sửa bằng AI hơn'],
+    notIncluded: ['Lượt tạo bài làm mới mỗi ngày', 'Nhiều lượt chỉnh sửa bằng AI hơn', 'Tải template riêng từ PowerPoint'],
   },
   {
     id: 'pro',
@@ -40,7 +40,7 @@ const PLANS = [
     color: '#f72585',
     popular: true,
       features: [
-        'Tối đa 20 bài trình chiếu / ngày',
+        'Tối đa 10 bài trình chiếu / ngày',
         'Tối đa 30 slide mỗi bài',
         'Tối đa 15 hình ảnh mỗi bài',
         'Giới hạn 100.000 ký tự nội dung',
@@ -49,7 +49,7 @@ const PLANS = [
         'Chỉnh sửa slide tự do: văn bản, bố cục, biểu đồ, bảng',
         'Xuất PDF và PPTX (PowerPoint)',
     ],
-    notIncluded: ['Không giới hạn số bài mỗi ngày'],
+    notIncluded: ['Tạo đến 50 bài mỗi ngày', 'Tải template riêng từ PowerPoint'],
   },
   {
     id: 'ultra',
@@ -60,12 +60,13 @@ const PLANS = [
     icon: <Crown size={22} />,
     color: '#fbbf24',
       features: [
-        'Không giới hạn bài trình chiếu / ngày',
+        'Tối đa 50 bài trình chiếu / ngày',
         'Tối đa 50 slide mỗi bài',
         'Tối đa 35 hình ảnh mỗi bài',
         'Giới hạn 350.000 ký tự nội dung',
         '30 lượt chỉnh sửa bằng AI mỗi ngày',
         'Toàn bộ 12 template thiết kế',
+        'Tải template riêng từ PowerPoint',
         'Chỉnh sửa slide tự do: văn bản, bố cục, biểu đồ, bảng',
         'Xuất PDF và PPTX (PowerPoint)',
     ],
@@ -557,7 +558,7 @@ export default function PricingPage() {
               { q: 'Tôi có thể hủy bất cứ lúc nào không?', a: 'Có, bạn có thể hủy gói bất cứ lúc nào. Gói sẽ vẫn hoạt động đến hết chu kỳ thanh toán.' },
               { q: 'Xuất PDF có giữ nguyên định dạng không?', a: 'Có, slide được xuất PDF với đúng màu sắc, font chữ và bố cục như trên web.' },
               { q: 'AI tạo slide có chính xác không?', a: 'AI tạo bản nháp có cấu trúc từ chủ đề hoặc tài liệu của bạn. Bạn vẫn có thể chỉnh sửa trực tiếp sau khi tạo.' },
-              { q: 'Có giới hạn nào trong gói Free không?', a: 'Gói Free cho phép tạo 3 bài trình chiếu mỗi ngày, tối đa 10 slide và 5 ảnh cho mỗi bài, và 2 lượt chỉnh sửa bằng AI mỗi ngày. Các tính năng chỉnh sửa, template và xuất tệp đều dùng được ở mọi gói.' },
+              { q: 'Có giới hạn nào trong gói Free không?', a: 'Gói Free cho phép tạo tổng cộng 5 bài trình chiếu, tối đa 10 slide và 5 ảnh cho mỗi bài, và 2 lượt chỉnh sửa bằng AI mỗi ngày. Chỉnh sửa, 12 template có sẵn và xuất tệp dùng được ở mọi gói; tải template riêng từ PowerPoint dành cho gói Ultra.' },
             ].map((faq, i) => (
               <div key={i} className="faq-card">
                 <h4 className="faq-q">{tr(faq.q)}</h4>

@@ -86,7 +86,7 @@ public class DocumentController {
             creating.unlock();
         }
         JsonNode reviewedOutline = request.getOutline();
-        projectService.generateSlidesAsync(response.getId(), currentUserRole(), Boolean.TRUE.equals(request.getFastMode()),
+        projectService.generateSlidesAsync(response.getId(), currentUserRole(),
                 request.getPresentationMode(), request.getOutlineTaskId(),
                 reviewedOutline == null || reviewedOutline.isNull() ? null : reviewedOutline.toString());
         return ApiResponse.<ProjectResponse>builder()

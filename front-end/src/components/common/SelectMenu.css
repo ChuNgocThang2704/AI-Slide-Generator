@@ -1,0 +1,91 @@
+/* The app's own drop-down (see SelectMenu.jsx); dark by default, light theme below. The list sits in <body>. */
+.select-menu { position: relative; display: inline-flex; min-width: 0; }
+
+.select-menu-trigger {
+  width: 100%;
+  height: 42px;
+  padding: 0 10px 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, .11);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .035);
+  color: rgba(255, 255, 255, .84);
+  font: inherit;
+  font-size: .9rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.select-menu-trigger:hover:not(:disabled) { border-color: rgba(124, 115, 255, .55); }
+.select-menu-trigger:focus-visible { outline: none; border-color: #7c73ff; box-shadow: 0 0 0 3px rgba(124, 115, 255, .22); }
+.select-menu.is-open .select-menu-trigger { border-color: #7c73ff; box-shadow: 0 0 0 3px rgba(124, 115, 255, .18); }
+.select-menu-trigger:disabled { cursor: not-allowed; opacity: .45; }
+
+.select-menu--sm .select-menu-trigger { height: 36px; padding: 0 8px 0 10px; gap: 7px; border-radius: 8px; font-size: .8rem; }
+.select-menu--xs .select-menu-trigger { height: 28px; padding: 0 5px 0 7px; gap: 4px; border-radius: 6px; font-size: 11px; }
+
+/* Inside a wrapper that already draws the box (and its own icon). */
+.select-menu--bare { flex: 1; }
+.select-menu--bare .select-menu-trigger,
+.select-menu--bare.is-open .select-menu-trigger,
+.select-menu--bare .select-menu-trigger:hover:not(:disabled),
+.select-menu--bare .select-menu-trigger:focus-visible {
+  height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: inherit;
+}
+
+.select-menu-icon { flex: none; color: rgba(255, 255, 255, .5); }
+.select-menu-value { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.select-menu-chevron { flex: none; color: rgba(255, 255, 255, .5); transition: transform .18s ease; }
+.select-menu.is-open .select-menu-chevron { transform: rotate(180deg); }
+
+.select-menu-list {
+  position: fixed;
+  z-index: 3000;
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 11px;
+  background: #171628;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .38);
+  font-family: Inter, 'Be Vietnam Pro', sans-serif;
+  animation: select-menu-in .14s ease-out;
+}
+
+.select-menu-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: rgba(255, 255, 255, .82);
+  font-size: .88rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.select-menu-list--sm .select-menu-option { padding: 7px 9px; font-size: .82rem; }
+.select-menu-list--xs { padding: 4px; border-radius: 9px; }
+.select-menu-list--xs .select-menu-option { padding: 6px 8px; gap: 10px; font-size: 12px; border-radius: 6px; }
+.select-menu-option.is-active { background: rgba(124, 115, 255, .16); }
+.select-menu-option.is-selected { color: #b9b3ff; font-weight: 650; }
+.select-menu-option svg { flex: none; }
+
+html[data-theme='light'] .select-menu-trigger { border-color: #dfe3ec; background: #fff; color: #3e4a61; }
+html[data-theme='light'] .select-menu-trigger:hover:not(:disabled) { border-color: #a9a3f5; }
+html[data-theme='light'] .select-menu-icon, html[data-theme='light'] .select-menu-chevron { color: #8a90a2; }
+html[data-theme='light'] .select-menu-list { border-color: #e4e7ef; background: #fff; box-shadow: 0 14px 34px rgba(30, 41, 59, .14); }
+html[data-theme='light'] .select-menu-option { color: #334155; }
+html[data-theme='light'] .select-menu-option.is-active { background: #f1f0ff; }
+html[data-theme='light'] .select-menu-option.is-selected { color: #5b50e6; }
+
+/* The slide editor's toolbars stay dark in both themes. */
+.select-menu.on-dark .select-menu-trigger { border-color: rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .07); color: rgba(255, 255, 255, .88); }
+.select-menu.on-dark .select-menu-trigger:hover:not(:disabled) { background: rgba(255, 255, 255, .12); border-color: rgba(108, 99, 255, .45); }
+.select-menu.on-dark .select-menu-icon, .select-menu.on-dark .select-menu-chevron { color: rgba(255, 255, 255, .55); }
+
+@keyframes select-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .select-menu-list { animation: none; } .select-menu-chevron { transition: none; } }

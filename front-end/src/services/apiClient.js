@@ -52,6 +52,8 @@ const MESSAGE_TRANSLATIONS = {
   'Project not found': 'Không tìm thấy project',
   'Document not found': 'Không tìm thấy tài liệu',
   'Daily slide generation limit reached': 'Bạn đã dùng hết lượt tạo slide hôm nay',
+  'Uploading your own template is part of the Ultra plan': 'Tải template riêng từ PowerPoint chỉ có ở gói Ultra. Hãy nâng cấp gói để dùng tính năng này',
+  'Free plan presentation limit reached': 'Bạn đã dùng hết 5 bài trình chiếu của gói Free',
   'Internal server error': 'Máy chủ gặp lỗi, vui lòng thử lại sau',
   'Uncategorized error': 'Máy chủ gặp lỗi, vui lòng thử lại sau',
 };

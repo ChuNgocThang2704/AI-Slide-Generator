@@ -1,8 +1,19 @@
 # LecGen
 
-LecGen là hệ thống tạo, quản lý và chỉnh sửa bài giảng/bài thuyết trình bằng AI. Người dùng có thể nhập prompt, dùng lại tài liệu đã tải lên hoặc gửi PDF/DOCX/TXT; hệ thống trả về deck JSON để giao diện web render, chỉnh sửa và xuất PDF/PPTX.
+LecGen là hệ thống tạo, quản lý và chỉnh sửa bài giảng/bài thuyết trình bằng AI. Người dùng nhập yêu cầu, dùng lại
+tài liệu đã tải lên hoặc gửi PDF/DOCX/TXT; hệ thống lập dàn ý để người dùng duyệt, viết bài theo dàn ý bằng mô hình mở
+Qwen3.5-9B tự triển khai, rồi trả về deck JSON để giao diện web hiển thị, chỉnh sửa và xuất PPTX/PDF.
 
-## Kiến trúc hiện tại
+Chức năng chính:
+
+- Tạo slide từ yêu cầu hoặc tài liệu; xem, sửa, kéo thả dàn ý trước khi viết.
+- Trình soạn thảo slide, sửa bài bằng lời nhắn tự nhiên, xuất PPTX và PDF ngay trên trình duyệt.
+- Bảng, biểu đồ chỉnh sửa được; ảnh minh hoạ từ tài liệu, ảnh kho hoặc AI, có kiểm duyệt.
+- Kịch bản bài giảng cho bộ slide có sẵn, xuất Excel.
+- Quản lý tài liệu, mẫu slide, mẫu PowerPoint riêng; gói dịch vụ, thanh toán PayOS/Stripe.
+- Thống kê cá nhân; khu vực quản trị người dùng, gói, doanh thu, hoạt động.
+
+## Kiến trúc
 
 ```mermaid
 flowchart LR
@@ -13,64 +24,86 @@ flowchart LR
     GW --> SUB[Subscription Service :8084]
     GW --> PAY[Payment Service :8085]
     GW --> STAT[Statistic Service :8086]
+    USER -. RabbitMQ .-> NOTI[Notification Service]
     DOC --> AI[FastAPI AI Service :8000]
     AI --> REDIS[(Redis Queue)]
     REDIS --> WORKER[AI Worker]
-    WORKER --> VLLM[Qwen3-VL-8B qua vLLM]
-    WORKER --> FLUX[FLUX image server]
-    WORKER --> STOCK[Pexels/stock fallback]
-    WORKER --> GEMINI[Gemini/Vertex fallback]
+    WORKER --> VLLM[Qwen3.5-9B qua vLLM]
+    WORKER --> FLUX[FLUX.1-schnell]
+    WORKER --> GEMINI[Gemini API dự phòng]
 ```
 
-- FE chỉ gọi Java BE qua API Gateway, không gọi AI Service trực tiếp.
-- Document Service lưu project, slide pages và điều phối task AI.
-- AI Service sinh deck JSON, bảng, biểu đồ, ảnh và speaker notes. FE chịu trách nhiệm render, editor và export.
-- Qwen3-VL là provider chính; Gemini/Vertex là fallback và lớp review khi được cấu hình.
-- FLUX sinh ảnh tổng quát; ảnh stock hoặc ảnh trong tài liệu được ưu tiên khi cần tính xác thực.
-- Redis Queue tách API khỏi các tác vụ AI chạy lâu.
+- FE chỉ gọi Java BE qua API Gateway; Document Service là nơi duy nhất gọi AI Service.
+- Document Service lưu project, slide và điều phối tác vụ AI; Redis Queue tách API khỏi các tác vụ AI chạy lâu.
+- Mọi lời gọi mô hình thử Qwen3.5-9B tự host (vLLM, máy GPU riêng) trước, lỗi kết nối thì sang thẳng Gemini API.
+- Ảnh minh hoạ: hình trong tài liệu nguồn nếu khớp slide, rồi FLUX.1-schnell tự host (máy GPU riêng), Imagen 4 dự
+  phòng, cuối cùng là ảnh kho Pexels/Wikimedia (đã tới bước này thì slide luôn có ảnh); gói Free không dùng ảnh AI.
+- Dữ liệu: PostgreSQL (người dùng, gói), MySQL (tài liệu, template), file trên Amazon S3, email qua RabbitMQ.
+- Triển khai: FE trên Vercel; BE bằng Docker Compose ([docker/AZURE.md](docker/AZURE.md));
+  máy chủ mô hình theo [deploy/gpu-host/README.md](deploy/gpu-host/README.md).
 
 ## Thư mục
 
 ```text
-back-end/       Java microservices
-front-end/      React/Vite application
-ai-service/     FastAPI, worker và AI pipeline
-docker/         Khởi tạo database
-docker-compose.yml
-ai-service/api_specification.md  Contract Java BE -> AI Service
+back-end/        Java microservices (mỗi service có README riêng)
+front-end/       React/Vite application
+ai-service/      FastAPI, worker và pipeline AI; scripts/ là máy chủ ảnh FLUX
+deploy/gpu-host/ Cài vLLM + Qwen3.5-9B trên máy GPU
+docker/          Khởi tạo database, cấu hình triển khai
 ```
 
 ## Chạy local
 
-### 1. Java backend và hạ tầng
+### `.env`
 
-Tạo `.env` ở thư mục gốc, sau đó chạy:
+Chép `.env.example` thành `.env` ở thư mục gốc rồi điền giá trị. Docker Compose đọc file này để thay `${VARIABLE}`,
+và mỗi backend container nhận nó qua `env_file`; phần `environment` trong `docker-compose.yml` ghi đè các địa chỉ cần
+dùng trong mạng Docker.
+
+- Chạy service trực tiếp trên máy: dùng `localhost` và cổng publish.
+- Chạy trong Docker: dùng hostname `postgres`, `mysql`, `redis`, `rabbitmq`, `user-service`, ...; không dùng
+  `localhost` bên trong container để gọi container khác.
+- Statistic-service dùng property riêng `app.subscription-service.base-url` để không bị `APP_SUBSCRIPTION_SERVICE_URL`
+  (có context path) ghi đè, gây lặp `/api/subscription` trong Feign URL.
+
+### Backend và hạ tầng
 
 ```bash
 docker compose up -d --build
 ```
 
-Gateway: `http://localhost:8080`.
+Gateway: `http://localhost:8080`. Muốn chạy backend mà không cần AI, liệt kê service:
 
-### 2. AI Service
+```bash
+docker compose up -d --build postgres mysql redis rabbitmq user-service subscription-service payment-service \
+  document-service template-service notification-service statistic-service api-gateway
+```
 
-Tạo `ai-service/.env` và `ai-service/app/.env` theo môi trường. Các biến quan trọng:
+Khi đó các API tạo nội dung bằng AI không hoạt động; đăng nhập, quản trị, gói, thanh toán, thống kê vẫn chạy.
+
+### AI Service
+
+Chép `ai-service/app/.env.example` thành `ai-service/app/.env` (file `.env` duy nhất của AI service) rồi điền khoá và
+địa chỉ máy chủ:
 
 ```env
 REDIS_URL=redis://redis:6379/0
-LLM_MODEL=Qwen3-VL-8B
-VLLM_API_BASE_URL=http://<vllm-host>:<port>
+LLM_PRIMARY_BASE_URL=http://<vllm-host>:<port>
+LLM_PRIMARY_MODEL=Qwen3.5-9B
+LLM_PRIMARY_API_KEY=<khoá máy vLLM>
+GEMINI_API_KEY=<khoá Gemini>
 IMAGE_GEN_API_BASE_URL=http://<flux-host>:<port>
 ```
 
+Mọi thông số khác (thời gian chờ, ngưỡng chất lượng...) là hằng số trong `ai-service/app/core/config.py`.
+
 ```bash
-cd ai-service
-docker compose up -d --build api worker redis
+docker compose up -d --build ai-service ai-worker redis
 ```
 
-AI Swagger: `http://localhost:8000/docs`.
+AI Swagger: `http://localhost:8000/docs`. `ai-service` và `ai-worker` là hai image riêng: sửa `ai-service/` thì build lại cả hai.
 
-### 3. Frontend
+### Frontend
 
 ```bash
 cd front-end
@@ -78,47 +111,54 @@ npm ci
 npm run dev -- --host 0.0.0.0 --port 5173
 ```
 
-Mặc định FE dùng hostname hiện tại và gateway port `8080`. Chỉ đặt `VITE_API_BASE_URL` khi Gateway nằm ở URL khác.
+FE mặc định dùng hostname hiện tại và cổng gateway `8080`; chỉ đặt `VITE_API_BASE_URL` khi Gateway ở URL khác.
+
+### Database
+
+Lần khởi tạo volume đầu tiên, PostgreSQL tạo `user_service_db`, `subscription_service_db`; MySQL tạo
+`document_service_db`, `template_service_db`. Script trong `docker/*/init` chỉ chạy khi volume còn mới; volume đã có mà
+thiếu database thì tạo tay.
+
+`docker compose down` giữ dữ liệu; `docker compose down -v` xoá các volume và toàn bộ dữ liệu local.
 
 ## Luồng tạo slide
 
-1. FE upload tài liệu nếu có.
-2. FE gọi `POST /api/document/projects` với prompt và metadata file.
-3. FE poll `GET /api/document/projects/{projectId}/progress`.
-4. Khi `projectStatus=1` và `aiStatus=completed`, FE lấy `/pages` và render deck.
-5. FE autosave thay đổi thủ công qua API `pages/sync`.
-6. FE xuất PDF hoặc PPTX từ editor. PPTX editable dùng các object PowerPoint; chi tiết trang trí phức tạp có thể được flatten để giữ hình thức.
+1. FE tải tài liệu lên nếu có, rồi gọi `POST /api/document/projects` với yêu cầu và metadata file.
+2. FE hỏi định kỳ `GET /api/document/projects/{projectId}/progress`; dàn ý và bản nháp hiện mờ trong lúc chờ.
+3. Người dùng xem, sửa và duyệt dàn ý; hệ thống viết bài theo dàn ý đã khoá.
+4. Khi `projectStatus=1` và `aiStatus=completed`, FE lấy `/pages` và hiển thị deck.
+5. FE tự lưu thay đổi thủ công qua `pages/sync`, xuất PDF hoặc PPTX ngay trên trình duyệt.
 
 ## Luồng sửa bằng AI
 
-1. FE gọi `POST /api/document/projects/{projectId}/revise`.
-2. Gửi `revisionScope="auto"`; `contextSlideNumber` chỉ là slide đang mở, không khóa target.
-3. AI tự hiểu cần sửa một slide, nhiều slide, thêm/xóa slide hay toàn bộ deck.
-4. FE poll progress, sau đó tải lại toàn bộ `/pages` thay vì merge delta.
-5. Nếu revise thất bại, BE khôi phục `aiTaskId` của deck thành công gần nhất để người dùng có thể sửa tiếp.
+1. FE gọi `POST /api/document/projects/{projectId}/revise` với `revisionScope="auto"`; `contextSlideNumber` chỉ là
+   slide đang mở, không khoá phạm vi sửa.
+2. AI tự xác định cần sửa một slide, nhiều slide, thêm/xoá slide hay cả bài; slide ngoài phạm vi giữ nguyên theo `slide_id`.
+3. FE hỏi tiến độ rồi tải lại toàn bộ `/pages`. Sửa thất bại thì BE khôi phục `aiTaskId` của bản thành công gần nhất.
 
-## Chất lượng và an toàn dữ liệu
+## Gói và giới hạn
 
-- Table/chart chỉ được trả về khi schema đầy đủ và dữ liệu có bằng chứng.
-- Nếu chart bị loại, nội dung không còn nhắc tới một biểu đồ không tồn tại.
-- Pipeline không được tự bịa thống kê, tỷ lệ, ngày tháng, nghiên cứu hoặc kết quả đo lường.
-- Slide ngoài phạm vi revise được giữ nguyên theo `slide_id`.
-- Tài liệu nguồn có thể được dùng lại từ trang Tài liệu, không cần upload lại.
+Giới hạn của từng gói (số slide, số ký tự, số ảnh, quyền tải mẫu PowerPoint) do Subscription Service quản lý trong
+bảng `package_features` và được xác định từ tài khoản đăng nhập; FE không tự gửi gói. AI Service đọc các giới hạn này
+qua `GET /packages`; số trong `config.py` chỉ là dự phòng khi chạy một mình.
 
-## Gói và giới hạn AI
+## Bảo mật
 
-Giá trị mặc định trong AI Service, có thể thay đổi bằng environment:
+Không commit `.env`, `ai-service/app/.env`, `service-account.json` hay `scripts/flux-server.env`; `.env.example` chỉ
+chứa tên biến. Các secret PayOS, Stripe, Google, AWS và JWT đã từng được chia sẻ ra ngoài nên cần rotate trước khi
+dùng cho môi trường thật.
 
-| Plan | Slide tối đa | Ký tự tối đa | Ảnh tối đa | Tỷ lệ slide có ảnh |
-|---|---:|---:|---:|---:|
-| Free | 10 | 10.000 | 5 | 40% |
-| Pro | 30 | 50.000 | 15 | 60% |
-| Ultra | 50 | 100.000 | 35 | 80% |
+## Nhóm thực hiện
 
-Quota nghiệp vụ và quyền plan do Java Subscription Service xác định từ tài khoản đăng nhập; FE không được tự gửi plan.
+| Thành viên | GitHub | Phụ trách |
+|---|---|---|
+| Nguyễn Trí Dũng | [dungnguyen2112](https://github.com/dungnguyen2112) | Đánh giá, lựa chọn và triển khai mô hình AI; quy trình sinh slide bằng AI (lập dàn ý, sinh slide theo dàn ý, kiểm soát chất lượng); thống kê doanh thu, thống kê hoạt động, quản lý hồ sơ cá nhân; triển khai hệ thống |
+| Chu Ngọc Thắng | [ChuNgocThang2704](https://github.com/ChuNgocThang2704) | Khung kiến trúc microservices; quản lý thành viên và giao diện quản trị; chỉnh sửa slide (đồng bộ trang slide, AI sửa slide, áp dụng template người dùng hoặc AI tạo); thanh toán gói dịch vụ |
+| Đào Đức Hiếu | [hieudwc](https://github.com/hieudwc) | Giao diện cơ bản (thanh điều hướng, chủ đề sáng/tối, đa ngôn ngữ, giao diện thích ứng, trang quản lý bài trình chiếu); quản lý tài liệu; quản lý template; tạo kịch bản bài giảng bằng AI và xuất Excel |
 
-## Tài liệu tích hợp
+## Tài liệu
 
-- [ai-service/api_specification.md](ai-service/api_specification.md): contract Java BE -> AI Service.
-- [back-end/document-service/document_api_spec.md](back-end/document-service/document_api_spec.md): chi tiết Document Service.
-- [ai-service/README.md](ai-service/README.md): vận hành AI/vLLM/FLUX.
+- [ai-service/README.md](ai-service/README.md): pipeline AI, mô hình, máy chủ FLUX.
+- [ai-service/api_specification.md](ai-service/api_specification.md): hợp đồng API Java BE → AI Service.
+- [back-end/document-service/README.md](back-end/document-service/README.md): Document Service.
+- [deploy/gpu-host/README.md](deploy/gpu-host/README.md): cài vLLM trên máy GPU, số đo hiệu năng.

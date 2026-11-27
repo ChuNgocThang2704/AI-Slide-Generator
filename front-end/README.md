@@ -43,7 +43,7 @@ npm run build
 ## Quy tắc tích hợp
 
 - FE chỉ gọi Java API Gateway.
-- Chi tiết request/response: [../back-end/document-service/document_api_spec.md](../back-end/document-service/document_api_spec.md).
+- Chi tiết request/response: [../back-end/document-service/README.md](../back-end/document-service/README.md).
 - Tạo project: `POST /api/document/projects`.
 - Poll: `GET /api/document/projects/{id}/progress`.
 - Lấy deck: `GET /api/document/projects/{id}/pages`.
@@ -54,9 +54,14 @@ npm run build
 ## Cấu trúc
 
 ```text
-src/components/   UI và slide renderer/editor
-src/pages/        Auth, Dashboard, Generate, Editor, Pricing, Admin
-src/services/     API clients
+src/components/   UI dùng chung (common, layout), màn hình tạo bài (generation), slide renderer/editor (slides)
+src/pages/        Mỗi trang một thư mục: Auth, Dashboard, Generate, Editor, Present, Documents, Templates,
+                  Script, Pricing, Settings, admin...
+src/services/     API clients gọi Gateway
 src/store/        Zustand stores
+src/i18n/         Chuyển ngôn ngữ giao diện (Việt/Anh)
+src/theme/        Theme sáng/tối
 src/utils/        Slide mapping, text/image fit và export helpers
+src/assets/       Tệp tĩnh
+tests/            Kiểm thử: *.test.js chạy bằng node --test (npm run test:layouts), *.browser.cjs chạy trên trình duyệt
 ```

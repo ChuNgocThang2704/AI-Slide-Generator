@@ -126,19 +126,26 @@ public class ProjectService {
         return projectMapper.toDto(project);
     }
 
-    /** Throws QUOTA_EXCEEDED when the user has no deck left today, counting decks still being built. */
+    /**
+     * Throws when the user has no deck left, counting decks still being built. A plan limits decks per day
+     * (MAX_SLIDES_PER_DAY), for the whole account (MAX_SLIDES_TOTAL, the Free trial), or both; a key the plan
+     * does not set comes back as allowed, so both are always asked.
+     */
     private void ensureDeckQuotaLeft(UUID ownerId) {
-        ApiResponse<QuotaCheckResponse> quotaCheckResponse = subscriptionClient.checkQuota(ownerId, "MAX_SLIDES_PER_DAY");
-        if (quotaCheckResponse == null || quotaCheckResponse.getData() == null || !quotaCheckResponse.getData().isAllowed()) {
-            throw new AppException(ErrorCode.QUOTA_EXCEEDED);
-        }
         // A deck is charged when it finishes, so decks still being built are not in the usage yet.
         // They count against what is left, or several created together would all pass this check.
         // Only recent ones: a deck left unfinished by a restart must not block the user for good.
         long inProgress = projectRepository.countByOwnerIdAndStatusAndCreatedAtAfter(
                 ownerId, Constants.PROJECT_STATUS.CREATE, Instant.now().minus(Duration.ofMinutes(25)));
-        if (inProgress >= quotaCheckResponse.getData().getRemaining()) {
-            throw new AppException(ErrorCode.QUOTA_EXCEEDED);
+        ensureDeckLeft(ownerId, Constants.QUOTA_KEY.DECKS_PER_DAY, inProgress, ErrorCode.QUOTA_EXCEEDED);
+        ensureDeckLeft(ownerId, Constants.QUOTA_KEY.DECKS_TOTAL, inProgress, ErrorCode.TRIAL_QUOTA_EXCEEDED);
+    }
+
+    private void ensureDeckLeft(UUID ownerId, String featureKey, long inProgress, ErrorCode whenUsedUp) {
+        ApiResponse<QuotaCheckResponse> response = subscriptionClient.checkQuota(ownerId, featureKey);
+        QuotaCheckResponse quota = response == null ? null : response.getData();
+        if (quota == null || !quota.isAllowed() || inProgress >= quota.getRemaining()) {
+            throw new AppException(whenUsedUp);
         }
     }
 
@@ -281,7 +288,7 @@ public class ProjectService {
     }
 
     @Async
-    public void generateSlidesAsync(UUID projectId, String userRole, boolean fastMode, String presentationMode,
+    public void generateSlidesAsync(UUID projectId, String userRole, String presentationMode,
                                     String outlineTaskId, String outlineJson) {
         try {
             Project project = projectRepository.findById(projectId)
@@ -314,7 +321,7 @@ public class ProjectService {
                     project.getInitialPrompt(), 
                     finalDocumentUrl, 
                     finalFileName, 
-                    effectiveUserRole, fastMode, presentationMode, outlineTaskId, outlineJson,
+                    effectiveUserRole, presentationMode, outlineTaskId, outlineJson,
                     taskId -> {
                         Project proj = projectRepository.findById(projectId).orElse(project);
                         proj.setAiTaskId(taskId);
@@ -397,15 +404,18 @@ public class ProjectService {
                 projectRepository.save(proj);
                 log.info("[document-service] Đã lưu thành công các slide.");
 
-                try {
-                    InternalQuotaRequest quotaRequest = InternalQuotaRequest.builder()
-                            .userId(proj.getOwnerId())
-                            .featureKey("MAX_SLIDES_PER_DAY")
-                            .amount(1)
-                            .build();
-                    subscriptionClient.consumeQuota(quotaRequest);
-                } catch (Exception ex) {
-                    log.error("[document-service] Lỗi khi trừ hạn mức của user {}", proj.getOwnerId(), ex);
+                // Both counters move whatever the plan: the account total is what a Free trial spends,
+                // and a paid user who drops back to Free has already had more than the trial.
+                for (String deckKey : List.of(Constants.QUOTA_KEY.DECKS_PER_DAY, Constants.QUOTA_KEY.DECKS_TOTAL)) {
+                    try {
+                        subscriptionClient.consumeQuota(InternalQuotaRequest.builder()
+                                .userId(proj.getOwnerId())
+                                .featureKey(deckKey)
+                                .amount(1)
+                                .build());
+                    } catch (Exception ex) {
+                        log.error("[document-service] Lỗi khi trừ hạn mức {} của user {}", deckKey, proj.getOwnerId(), ex);
+                    }
                 }
             } catch (AppException e) {
                 log.error("[document-service] Lỗi ứng dụng khi sinh slide từ AI cho project ID: {}", projectId, e);

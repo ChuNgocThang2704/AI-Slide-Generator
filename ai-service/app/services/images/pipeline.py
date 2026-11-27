@@ -26,9 +26,7 @@ from core.config import (
     IMAGE_GEN_CONCURRENCY,
     IMAGE_MODEL_TYPE,
     IMAGE_SENSITIVE_ALLOW_FLUX,
-    IMAGE_NEGATIVE_PROMPT,
     IMAGE_STEPS,
-    IMAGE_STYLE_LOCKED,
     IMAGE_WIDTH,
 )
 from .semantics import (
@@ -38,6 +36,8 @@ from .semantics import (
     _slide_type,
 )
 from .prompts import (
+    IMAGE_NEGATIVE_PROMPT,
+    IMAGE_STYLE_LOCKED,
     _DEFAULT_NEGATIVE,
     _ILLUSTRATION_NEGATIVE,
     _merge_negative_prompt,
@@ -56,6 +56,7 @@ from .validation import (
 from .providers import (
     _try_secondary_ai_image_fallback,
     _try_stock_photo_fallback,
+    _must_have_stock_photos,
 )
 from services.source.figures import (
     extract_pdf_visual_candidates,
@@ -314,11 +315,13 @@ class _SlideImageJob:
     5. FLUX tự host: lần đầu với prompt chính, lần sau với prompt đơn giản hơn.
     6. Imagen (ảnh AI dự phòng).
     7. Ảnh kho (Pexels, Wikimedia).
-    Mỗi ảnh đều qua kiểm tra điểm ảnh, CLIP và AI chấm; không đạt thì slide không có ảnh.
+    Ảnh AI qua kiểm tra điểm ảnh, CLIP và AI chấm. Đã xuống tới ảnh kho (bước 3, 7) thì slide luôn có ảnh: ảnh kho
+    đạt AI chấm, không có thì ảnh đã chấm khá nhất, rồi ảnh theo chủ đề hoặc lĩnh vực của slide.
     """
 
     def __init__(self, *, idx, client, extractor, structured, slides, table_specs, chart_specs, deck_title,
                  task_id, base, headers, negative, url, should_stop, plan_tier, force_requested, requested_instruction):
+        """Nhận ngữ cảnh của cả bài (client HTTP, extractor, slide, bảng, biểu đồ, dấu huỷ) cho slide `idx`; kết quả và lỗi của lượt làm ảnh ghi vào `self.record`."""
         self.idx = idx
         self.client = client
         self.extractor = extractor
@@ -354,7 +357,9 @@ class _SlideImageJob:
         if self.sensitive_route:
             await self._try_verified_stock_first()
             if not self.saved and not self.allow_generated:
-                return self._give_up_sensitive()
+                self._skip_generated_for_sensitive()
+                await self._try_stock_fallback()
+                return self.image_path, self.record
         if not self.saved:
             await self._generate_with_flux()
         if not self.saved:
@@ -371,10 +376,12 @@ class _SlideImageJob:
         return self.image_path, self.record
 
     async def _check_stop(self) -> None:
+        """Ném `_Stopped` nếu người dùng đã huỷ task."""
         if self.should_stop is not None and await self.should_stop():
             raise _Stopped()
 
     def _keep_last_error(self) -> None:
+        """Ghi lỗi gần nhất vào nhật ký của lượt làm ảnh, nếu nhật ký chưa có lỗi nào."""
         if self.last_error and not self.record.get("error"):
             self.record["error"] = self.last_error
 
@@ -439,6 +446,7 @@ class _SlideImageJob:
     def _stock_judge(self, min_relevance: float, remember: bool = True):
         """Hàm cho quy trình ảnh kho gọi với từng ảnh tìm được: AI chấm ảnh, trả đạt hay không."""
         async def judge(image_bytes: bytes, meta: Dict[str, Any]) -> bool:
+            """Nhờ AI chấm một ảnh kho: ghi kết quả vào `meta`, nhớ ảnh bị loại để cứu về sau, trả True nếu ảnh đạt."""
             verdict = await _vlm_judge_image(
                 self.client, image_bytes=image_bytes, prompt=self.prompt, slide=self.slide,
                 semantic=self.semantic, min_relevance=min_relevance, is_stock_photo=True,
@@ -469,17 +477,45 @@ class _SlideImageJob:
         """Ảnh người dùng yêu cầu rõ phải sát slide hơn ảnh minh hoạ thường."""
         return 0.80 if self.force_requested else 0.45
 
-    def _best_rejected_stock(self, label: str = "") -> Optional[Dict[str, Any]]:
-        """Không ảnh kho nào đạt: lấy ảnh khá nhất trong số đã chấm nếu nó vẫn đạt và đủ liên quan (từ 0,30)."""
-        if not self.rejected_stock:
+    def _best_rejected_stock(self, label: str = "", min_relevance: float = 0.30,
+                             allow_severe: bool = False) -> Optional[Dict[str, Any]]:
+        """Không ảnh kho nào đạt ngưỡng: lấy ảnh liên quan nhất trong số đã chấm, nếu không lỗi nặng và đủ `min_relevance`."""
+        pool = [c for c in self.rejected_stock
+                if (allow_severe or not c.get("severe_failure", False)) and c.get("relevance_score", 0.0) >= min_relevance]
+        if not pool:
             return None
-        best = sorted(self.rejected_stock, key=lambda c: (not c.get("severe_failure", False), c.get("relevance_score", 0.0)),
-                      reverse=True)[0]
-        verdict = (best.get("meta") or {}).get("external_vlm_judge") or {}
-        if best.get("relevance_score", 0.0) >= 0.30 and bool(verdict.get("pass")):
-            print(f"[slide_images] slide {self.idx} {label}recovering best stock candidate with relevance={best.get('relevance_score')}")
-            return {"bytes": best["bytes"], "extension": best["extension"], **best["meta"]}
-        return None
+        best = max(pool, key=lambda c: (not c.get("severe_failure", False), c.get("relevance_score", 0.0)))
+        print(f"[slide_images] slide {self.idx} {label}recovering best stock candidate with relevance={best.get('relevance_score')}")
+        meta = best["meta"]
+        # _save_stock đọc tên khoá của ảnh vừa tìm (source, query...), không phải tên trong hồ sơ (external_*).
+        return {"bytes": best["bytes"], "extension": best["extension"], **meta,
+                "source": meta.get("external_source"), "query": meta.get("external_query"),
+                "page_url": meta.get("external_page_url"), "license": meta.get("external_license"),
+                "license_url": meta.get("external_license_url"), "author": meta.get("external_author")}
+
+    async def _must_have_stock(self, label: str = "") -> Optional[Dict[str, Any]]:
+        """Đã xuống tới ảnh kho thì slide phải có ảnh. Ảnh đã chấm khá nhất (liên quan từ 0,30) nếu có; không thì tìm
+        thêm vài ảnh theo từ khoá tiếng Anh của slide và từ khoá chung của lĩnh vực, AI chấm cùng lúc, lấy ảnh điểm
+        cao nhất trong mọi ảnh đã chấm (không ngưỡng loại; ảnh lỗi nặng chỉ dùng khi không còn ảnh nào khác).
+        None chỉ khi không kho nào trả được ảnh."""
+        rescued = self._best_rejected_stock(label)
+        if rescued:
+            return rescued
+
+        def pixels_ok(raw: bytes) -> bool:
+            return bool(_validate_output_image(raw, prompt_text=self.prompt, strict=False).get("ok"))
+
+        candidates = await _must_have_stock_photos(
+            self.client, self.slide, self.semantic, self.content_type, self.risk, accept_fn=pixels_ok,
+        )
+        judge = self._stock_judge(self._stock_min_relevance())
+        await asyncio.gather(*[judge(c["bytes"], c) for c in candidates], return_exceptions=True)
+        best = (self._best_rejected_stock(f"{label}(last stock step) ", min_relevance=0.0)
+                or self._best_rejected_stock(f"{label}(last stock step) ", min_relevance=0.0, allow_severe=True))
+        if best is None and candidates:
+            # AI chấm lỗi với mọi ảnh: vẫn lấy ảnh đầu tiên đã qua kiểm tra điểm ảnh.
+            best = {**candidates[0], "external_vlm_judge": {"pass": None, "note": "last stock step, judge failed"}}
+        return best
 
     def _save_stock(self, external: Dict[str, Any], record: Dict[str, Any]) -> None:
         """Lưu ảnh kho đã đạt vào thư mục ảnh và ghi nguồn, giấy phép vào hồ sơ."""
@@ -516,8 +552,8 @@ class _SlideImageJob:
             self.client, self.slide, self.semantic, self.content_type, self.risk,
             vlm_validate_fn=self._stock_judge(self._stock_min_relevance()),
         )
-        external = external or self._best_rejected_stock("(free) ")
-        if external and _validate_output_image(external["bytes"], prompt_text=self.prompt, strict=False).get("ok"):
+        external = external or await self._must_have_stock("(free) ")
+        if external:
             self._save_stock(external, record)
             print(f"[slide_images] slide {idx} (free) saved stock photo (source={external.get('source')})")
             return self.image_path, record
@@ -597,12 +633,10 @@ class _SlideImageJob:
             record["secondary_ai_route"] = "deferred_until_after_flux"
             print(f"[slide_images] slide {self.idx} sensitive route -> try FLUX before secondary AI")
 
-    def _give_up_sensitive(self) -> Tuple[None, Dict[str, Any]]:
-        """Chủ đề nhạy cảm không có ảnh thật đạt và cấu hình không cho dùng ảnh AI: slide không có ảnh."""
-        self.record["status"] = "sensitive_flux_skipped"
-        self.record["error"] = "sensitive topic failed stock validation; FLUX fallback disabled"
+    def _skip_generated_for_sensitive(self) -> None:
+        """Chủ đề nhạy cảm, cấu hình không cho dùng ảnh AI: bỏ FLUX và Imagen, xuống thẳng bước ảnh kho."""
+        self.record["sensitive_generated_skipped"] = True
         print(f"[slide_images] slide {self.idx} sensitive route -> skip generated-model fallback (IMAGE_SENSITIVE_ALLOW_FLUX=false)")
-        return None, self.record
 
     # ---- 5. FLUX tự host ------------------------------------------------------------------------------------
 
@@ -795,21 +829,21 @@ class _SlideImageJob:
             external = None
             record["external_rejection"] = "forced stock fallback timed out after 180s"
             print(f"[slide_images] slide {idx} forced stock fallback timed out")
-        external = external or self._best_rejected_stock()
+        if external:
+            validation = _validate_output_image(external["bytes"], prompt_text=self.prompt, strict=False)
+            record["external_output_validation"] = validation
+            if not validation.get("ok"):
+                print(f"[slide_images] slide {idx} judged stock photo failed pixel check (reasons={validation.get('reasons')})")
+                external = None
+        external = external or await self._must_have_stock()
         if not external:
-            record["external_fallback_rejection"] = "no stock photo found"
+            # Chỉ xảy ra khi cả Pexels và Wikimedia đều không trả được ảnh nào.
+            record["external_fallback_rejection"] = "no stock photo reachable"
             if not record.get("status") or record["status"] == "pending":
                 record["status"] = "failed"
             self._keep_last_error()
             return
-        validation = _validate_output_image(external["bytes"], prompt_text=self.prompt, strict=False)
-        record["external_output_validation"] = validation
-        if not validation.get("ok"):
-            record["status"] = "external_output_validation_failed"
-            self._keep_last_error()
-            print(f"[slide_images] slide {idx} external fallback rejected (reasons={validation.get('reasons')})")
-            return
-        print(f"[slide_images] slide {idx} found valid external fallback candidate "
+        print(f"[slide_images] slide {idx} found external fallback candidate "
               f"(source={external.get('source')}, query={external.get('query')})")
         self._save_stock(external, record)
 

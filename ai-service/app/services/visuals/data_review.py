@@ -8,16 +8,15 @@ chỉ là các ứng viên phải vượt qua cùng một quy tắc kiểm tra.
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 import json
-import os
 import re
 import unicodedata
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
+from core.config import VISUAL_DATA_REVIEW_ENABLE, VISUAL_DATA_REVIEW_MAX_CANDIDATES
 from services.llm.json_utils import parse_json_response
 
-VISUAL_DATA_REVIEW_ENABLE = os.getenv("VISUAL_DATA_REVIEW_ENABLE", "true").lower() in ("1", "true", "yes")
-VISUAL_DATA_REVIEW_MAX_CANDIDATES = int(os.getenv("VISUAL_DATA_REVIEW_MAX_CANDIDATES", "12"))
 _EXPLICIT_TABLE_SCHEMA_RE = re.compile(
     r"(?:\b(?:columns?|headers?|rows?)\b|\b(?:c[oộ]t|h[aà]ng|ti[eê]u\s*ch[ií])\b)",
     re.IGNORECASE,
@@ -189,36 +188,67 @@ def _is_complete_table(spec: Any) -> bool:
     )
 
 
+def _chart_points(spec: Dict[str, Any]) -> Counter:
+    """Các số của một biểu đồ, không kể thứ tự, nhãn hay tên dãy; bảng thì rỗng."""
+    spec = spec or {}
+    series = [item for item in (spec.get("series") or []) if isinstance(item, dict)] or [{"values": spec.get("values") or []}]
+    return Counter(
+        round(float(v), 6) for item in series for v in (item.get("values") or []) if isinstance(v, (int, float))
+    )
+
+
 def _spec_fingerprint(spec: Dict[str, Any]) -> str:
-    """Băm nội dung một bảng hoặc biểu đồ để nhận ra bản trùng."""
-    canonical = json.dumps(spec or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    """Băm phần dữ liệu của một bảng hoặc biểu đồ để nhận ra bản trùng.
+
+    Biểu đồ chỉ tính các số, không kể thứ tự: cùng bộ số vẽ lại với tên, nhãn ("2019" hay "Năm 2019"), thứ tự (xếp
+    theo điểm cao xuống thấp) hay kiểu biểu đồ khác (cột rồi đường) vẫn là trùng. Bảng tính tiêu đề cột và các hàng.
+    """
+    spec = spec or {}
+    data = {
+        "points": sorted(_chart_points(spec).elements()),
+        "headers": [str(x) for x in (spec.get("headers") or [])],
+        "rows": [[str(c) for c in row] for row in (spec.get("rows") or []) if isinstance(row, list)],
+    }
+    canonical = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _covered_by(points: Counter, other: Counter) -> bool:
+    """Mọi số của biểu đồ này đã có trong biểu đồ kia (ví dụ tháng 1-6 nằm trong tháng 1-8)."""
+    return bool(points) and not (points - other)
 
 
 def _remove_duplicate_specs(
     specs: Dict[int, Dict[str, Any]],
     debug_records: List[Dict[str, Any]],
 ) -> Dict[int, Dict[str, Any]]:
-    """Cùng một dữ liệu chỉ giữ ở một slide, các bản sau bị đánh dấu bỏ."""
-    filtered: Dict[int, Dict[str, Any]] = {}
-    owners: Dict[str, int] = {}
+    """Một bộ số chỉ vẽ một lần: bản trùng, hay biểu đồ chỉ vẽ lại một phần số của biểu đồ khác, bị bỏ.
+
+    Biểu đồ đầy đủ hơn được giữ; hai bản bằng nhau thì giữ bản ở slide trước.
+    """
     records_by_index = {
         rec.get("slide_index"): rec
         for rec in debug_records
         if isinstance(rec, dict) and isinstance(rec.get("slide_index"), int)
     }
-    for idx, spec in sorted(specs.items()):
+    kept: Dict[int, Dict[str, Any]] = {}
+    fingerprints: Dict[str, int] = {}
+    for idx, spec in sorted(specs.items(), key=lambda item: (-sum(_chart_points(item[1]).values()), item[0])):
         fingerprint = _spec_fingerprint(spec)
-        if fingerprint not in owners:
-            owners[fingerprint] = idx
-            filtered[idx] = spec
+        points = _chart_points(spec)
+        owner = fingerprints.get(fingerprint)
+        if owner is None:
+            owner = next((other for other in kept if _covered_by(points, _chart_points(kept[other]))), None)
+        if owner is None:
+            fingerprints[fingerprint] = idx
+            kept[idx] = spec
             continue
         rec = records_by_index.get(idx)
         if rec is not None:
             rec["status"] = "duplicate_rejected"
-            rec["duplicate_of_slide_index"] = owners[fingerprint]
-            rec["reject_reason"] = "Identical visual data is already used on another slide"
-    return filtered
+            rec["duplicate_of_slide_index"] = owner
+            rec["reject_reason"] = "The same visual data is already shown on another slide"
+    return dict(sorted(kept.items()))
 
 
 def _drop_hard_local_mismatches(
@@ -250,6 +280,27 @@ def _drop_hard_local_mismatches(
                 f"shared anchors={alignment.get('overlap') or []}"
             )
     return filtered
+
+
+# A cell that is a quantity: one number or a list of numbers, each with an optional short unit ("10", "17 ms", "45%",
+# "0, 3, 27", "1,5 tỷ"). Expressions and examples ("10 / 0", "1 = x", "x² + 1") are not data values.
+_QUANTITY_CELL = re.compile(
+    r"[~≈]?\s*[-−+]?\d+(?:[.,]\d+)*\s*(?:%|[^\W\d_]{1,6})?"
+    r"(?:\s*[,;]\s*[-−+]?\d+(?:[.,]\d+)*\s*(?:%|[^\W\d_]{1,6})?)*"
+)
+
+
+def _numbers_in(text: str) -> Set[str]:
+    """Các số trong một đoạn chữ, viết về một dạng (7,5 và 7.50 đều thành "7.5"; 1.200 thành "1200")."""
+    found: Set[str] = set()
+    for token in re.findall(r"\d+(?:[.,]\d+)*", str(text or "")):
+        if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", token):
+            found.add(re.sub(r"[.,]", "", token))
+        value = token.replace(",", ".") if token.count(",") == 1 and "." not in token else token
+        if value.count(".") == 1:
+            value = value.rstrip("0").rstrip(".")
+        found.add(value)
+    return found
 
 
 async def _repair_rejected_table(
@@ -288,7 +339,25 @@ async def _repair_rejected_table(
             repaired,
             str(candidate.get("slide_text") or ""),
         )
-        return None if alignment.get("hard_mismatch") else repaired
+        if alignment.get("hard_mismatch"):
+            return None
+        # Asked for "no empty cells", a small model fills a cell it has no data for with a made-up number (an average
+        # of 10 ms that nothing on the slide computes). A repair may only use numbers already in the slide, the table
+        # being repaired or the user's input.
+        evidence = " ".join([
+            str(candidate.get("slide_text") or ""),
+            json.dumps(candidate.get("spec") or {}, ensure_ascii=False),
+            str(raw_content or ""),
+        ])
+        quantities = " ".join(
+            str(cell) for row in repaired.get("rows") or [] if isinstance(row, list) for cell in row
+            if _QUANTITY_CELL.fullmatch(str(cell or "").strip())
+        )
+        invented = _numbers_in(quantities) - _numbers_in(evidence)
+        if invented:
+            print(f"[visual_data_review] table repair dropped: numbers not in the slide or source {sorted(invented)[:6]}")
+            return None
+        return repaired
     except Exception as error:
         print(f"[visual_data_review] table repair failed: {error}")
         return None

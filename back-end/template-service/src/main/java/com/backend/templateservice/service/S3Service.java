@@ -32,14 +32,8 @@ public class S3Service {
     @Value("${aws.region}")
     private String region;
 
-    @Value("${aws.s3.endpoint:}")
-    private String endpoint;
-
-    /** Address an object URL starts with: the AWS bucket domain, or {endpoint}/{bucket}/ on a self-hosted store. */
+    /** Address an object URL starts with: the bucket's AWS domain. */
     private String objectUrlPrefix() {
-        if (!endpoint.isBlank()) {
-            return endpoint.replaceAll("/+$", "") + "/" + bucketName + "/";
-        }
         return String.format("https://%s.s3.%s.amazonaws.com/", bucketName, region);
     }
 

@@ -10,6 +10,7 @@ import {
   HardDrive, Loader2, Plus, RefreshCw, Search, Sparkles, Trash2, UploadCloud, X,
 } from 'lucide-react';
 import './DocumentsPage.css';
+import SelectMenu from '../../components/common/SelectMenu';
 
 const PAGE_SIZE = 10;
 
@@ -351,13 +352,12 @@ export default function DocumentsPage() {
                 <Search size={15} className="search-icon" />
                 <input className="input search-input" placeholder={tr('Tìm kiếm tài liệu theo tên...')} value={search} onChange={(event) => setSearch(event.target.value)} />
               </div>
-              <label className="docs-sort">
+              <div className="docs-sort">
                 <ArrowUpDown size={15} />
-                <span className="sr-only">{tr('Sắp xếp tài liệu')}</span>
-                <select value={sort} onChange={(event) => { setLoading(true); setSort(event.target.value); setPage(0); setSelectedIds(new Set()); }}>
-                  {SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-                </select>
-              </label>
+                <SelectMenu bare size="sm" align="end" ariaLabel={tr('Sắp xếp tài liệu')} value={sort}
+                  options={SORT_OPTIONS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+                  onChange={(next) => { setLoading(true); setSort(next); setPage(0); setSelectedIds(new Set()); }} />
+              </div>
             </div>
 
             <div

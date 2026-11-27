@@ -8,6 +8,8 @@ import {
 import { TiptapInlineEditor } from './TiptapEditor';
 import { fitTextToBox } from '../../utils/textFit';
 import { useI18n } from '../../i18n/I18nContext';
+import SelectMenu from '../common/SelectMenu';
+import { chartValueFormat, formatChartValue, normalizeChartUnits } from '../../utils/chartValues';
 
 const COLORS = ['#14b8a6', '#6366f1', '#f59e0b', '#ec4899', '#22c55e', '#38bdf8', '#f97316', '#a855f7'];
 
@@ -174,8 +176,9 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
     : [];
   const [columnWidthDraft, setColumnWidthDraft] = useState(null);
   const [rowHeightDraft, setRowHeightDraft] = useState(null);
-  const columnWidths = columnWidthDraft?.source === table?.columnWidths ? columnWidthDraft.value : incomingColumnWidths;
-  const rowHeights = rowHeightDraft?.source === table?.rowHeights ? rowHeightDraft.value : incomingRowHeights;
+  // A draft only counts when one exists: with no draft and no saved sizes both sides are undefined.
+  const columnWidths = columnWidthDraft && columnWidthDraft.source === table?.columnWidths ? columnWidthDraft.value : incomingColumnWidths;
+  const rowHeights = rowHeightDraft && rowHeightDraft.source === table?.rowHeights ? rowHeightDraft.value : incomingRowHeights;
   const [cellRange, setCellRange] = useState(null);
   const cellRangeRef = useRef(null);
   const selectingRef = useRef(false);
@@ -588,9 +591,12 @@ function chartData(chart, tr) {
   return { labels: labels.map(String), series };
 }
 
-export function ChartVisual({ chart, theme, onChange }) {
+export function ChartVisual({ chart: storedChart, theme, onChange }) {
   const { tr } = useI18n();
   const [editingData, setEditingData] = useState(false);
+  // Percentages stored as fractions (0.45) are shown, edited and saved as 45 with a "%" unit.
+  const chart = normalizeChartUnits(storedChart);
+  const valueFormat = chartValueFormat(chart);
   const { labels, series } = chartData(chart, tr);
   const rawType = String(chart?.chart_type || chart?.type || 'bar').toLowerCase();
   const type = rawType === 'column' ? 'bar' : rawType === 'donut' ? 'doughnut' : rawType;
@@ -604,7 +610,8 @@ export function ChartVisual({ chart, theme, onChange }) {
           ? 'bar_horizontal'
           : type;
   const allValues = series.flatMap((item) => item.values);
-  const unit = chart?.unit ? ` ${chart.unit}` : '';
+  const unit = valueFormat.suffix;
+  const showValue = (value) => formatChartValue(value, valueFormat);
   const labelWidth = Math.max(54, 720 / Math.max(1, labels.length));
   const chartFontSize = Math.min(14, ...labels.map((label) => fitTextToBox(label, {
     width: labelWidth,
@@ -673,15 +680,15 @@ export function ChartVisual({ chart, theme, onChange }) {
   });
   const toolbar = onChange && (
     <DraggableActions>
-      <select value={selectorType} onChange={(event) => changeChartType(event.target.value)} aria-label={tr('Loại biểu đồ')}>
-        <option value="bar">{tr('Cột')}</option>
-        <option value="line">{tr('Đường')}</option>
-        <option value="area">{tr('Miền')}</option>
-        <option value="pie">{tr('Tròn')}</option>
-        <option value="doughnut">Donut</option>
-        <option value="bar_horizontal">{tr('Thanh ngang')}</option>
-        <option value="radar">Radar</option>
-      </select>
+      <SelectMenu
+        className="sv-chart-type on-dark"
+        size="xs"
+        ariaLabel={tr('Loại biểu đồ')}
+        value={selectorType}
+        options={[['bar', 'Cột'], ['line', 'Đường'], ['area', 'Miền'], ['pie', 'Tròn'], ['doughnut', 'Bánh vòng'], ['bar_horizontal', 'Thanh ngang'], ['radar', 'Radar']]
+          .map(([value, label]) => ({ value, label: tr(label) }))}
+        onChange={changeChartType}
+      />
       <button type="button" className={`sv-action-text ${editingData ? 'active' : ''}`} onClick={() => setEditingData((value) => !value)} title={tr('Chỉnh dữ liệu')} aria-label={tr('Chỉnh dữ liệu')}><Pencil size={12} /><span>{tr('Dữ liệu')}</span></button>
       <i className="sv-action-separator" />
       <button type="button" onClick={addCategory} title={tr('Thêm mục dữ liệu')} aria-label={tr('Thêm mục dữ liệu')}><Plus size={12} /></button>
@@ -737,7 +744,7 @@ export function ChartVisual({ chart, theme, onChange }) {
           <div className="sv-pie" style={{ background: rawTotal ? `conic-gradient(${stops})` : theme.surface }} />
           {type === 'doughnut' && (
             <div className="sv-pie-center" style={{ background: theme.bg, color: theme.text }}>
-              <strong>{rawTotal}</strong>
+              <strong>{showValue(rawTotal)}</strong>
               <span style={{ color: theme.textSub }}>{tr('Tổng')}</span>
             </div>
           )}
@@ -748,8 +755,8 @@ export function ChartVisual({ chart, theme, onChange }) {
             <span className="sv-editable-value" contentEditable={Boolean(onChange)} suppressContentEditableWarning
               onBlur={(event) => updateLabel(i, event.currentTarget.innerText.trim())}>{label}</span>
             <strong className="sv-editable-value" contentEditable={Boolean(onChange)} suppressContentEditableWarning
-              onBlur={(event) => updateValue(0, i, event.currentTarget.innerText.replace(unit, '').trim())}>{values[i] ?? 0}{unit}</strong>
-            <small>{Math.round(percentages[i] || 0)}%</small>
+              onBlur={(event) => updateValue(0, i, event.currentTarget.innerText.replace(unit, '').replace(/\.(?=\d{3}(?!\d))/g, '').trim())}>{showValue(values[i] ?? 0)}</strong>
+            {!valueFormat.percent && <small>{Math.round(percentages[i] || 0)}%</small>}
           </div>
         ))}</div>
       </div>
@@ -769,8 +776,9 @@ export function ChartVisual({ chart, theme, onChange }) {
     <>
       <CartesianGrid stroke={gridColor} strokeDasharray="3 4" vertical={false} />
       <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: chartFontSize }} axisLine={{ stroke: gridColor }} tickLine={false} />
-      <YAxis tick={{ fill: axisColor, fontSize: 9 }} axisLine={false} tickLine={false} width={38} />
-      <Tooltip contentStyle={tooltipStyle} />
+      <YAxis tick={{ fill: axisColor, fontSize: 9 }} axisLine={false} tickLine={false} width={38}
+        tickFormatter={(value) => (valueFormat.percent ? showValue(value) : value)} />
+      <Tooltip contentStyle={tooltipStyle} formatter={(value) => showValue(value)} />
       {series.length > 1 && <Legend wrapperStyle={{ color: axisColor, fontSize: 10 }} />}
     </>
   );

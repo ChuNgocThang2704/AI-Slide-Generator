@@ -153,36 +153,9 @@
   stroke-width: 2.2px;
 }
 
-/* Font-family select */
-.ft-select {
-  height: 28px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 11px;
-  font-family: 'Inter', sans-serif;
-  padding: 0 6px;
-  cursor: pointer;
-  outline: none;
-  transition: background 0.12s, border-color 0.12s;
-  max-width: 110px;
-}
-
-.ft-select:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(108, 99, 255, 0.4);
-}
-
-.ft-select option {
-  background: #171725;
-  color: #f5f5f7;
-}
-
-.ft-select.ft-line-height {
-  width:52px;
-  padding-right:4px;
-}
+/* Font family and line height are SelectMenu (size xs, on-dark). */
+.ft-select { width: 112px; flex: none; }
+.ft-select.ft-line-height { width: 62px; }
 
 /* Font-size input */
 .ft-size-control {

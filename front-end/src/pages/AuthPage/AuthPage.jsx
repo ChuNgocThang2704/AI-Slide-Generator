@@ -107,7 +107,7 @@ export default function AuthPage({ mode = 'login' }) {
             </p>
 
             <div className="auth-features">
-              {['Miễn phí 3 bài mỗi ngày', '12 template thiết kế đẹp', 'Xuất PDF chất lượng cao', 'Không cần kỹ năng thiết kế'].map((f) => (
+              {['Miễn phí 5 bài trình chiếu', '12 template thiết kế đẹp', 'Xuất PDF chất lượng cao', 'Không cần kỹ năng thiết kế'].map((f) => (
                 <div key={f} className="auth-feat-item">
                   <div className="auth-feat-dot" />
                   <span>{tr(f)}</span>

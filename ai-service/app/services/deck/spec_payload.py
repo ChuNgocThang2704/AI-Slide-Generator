@@ -186,31 +186,6 @@ def clean_visual_schema_bullets(
     ]
 
 
-_ABSENT_CHART_REFERENCE_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:"
-    r"bieu\s+do\s+(?:minh\s+hoa|cho\s+thay|the\s+hien|so\s+sanh)|"
-    r"(?:the\s+)?chart\s+(?:illustrates?|shows?|presents?|compares?)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-
-def remove_absent_chart_references(
-    bullets: List[str],
-    *,
-    has_chart: bool,
-) -> List[str]:
-    """Bỏ câu nhắc "biểu đồ bên dưới" khi slide thực ra không có biểu đồ (spec không hợp lệ đã bị loại)."""
-    if has_chart:
-        return bullets
-    return [
-        bullet
-        for bullet in bullets
-        if not _ABSENT_CHART_REFERENCE_RE.match(
-            _fold_revision_text(str(bullet or "").strip())
-        )
-    ]
-
 def build_slide_spec_payload(
     *,
     task_id: str,
@@ -254,10 +229,6 @@ def build_slide_spec_payload(
         row["bullets"] = clean_visual_schema_bullets(
             row["bullets"],
             title=row["title"],
-            has_chart=bool(row["chart"]),
-        )
-        row["bullets"] = remove_absent_chart_references(
-            row["bullets"],
             has_chart=bool(row["chart"]),
         )
         if idx in unique_tables:

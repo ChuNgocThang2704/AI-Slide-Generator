@@ -23,7 +23,11 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -31,6 +35,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class UserSubscriptionService {
+
+    static final ZoneId USAGE_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final UserSubscriptionRepository subscriptionRepository;
     private final SubscriptionPackageRepository packageRepository;
@@ -351,6 +357,15 @@ public class UserSubscriptionService {
         saveHistoryLog(userId, Constants.SUBSCRIPTION_ACTION.EXTEND, null, "User reactivated subscription");
     }
 
+    /** Every feature of a plan with its value (limits and on/off switches such as ALLOW_CUSTOM_TEMPLATE). */
+    public Map<String, Integer> getPlanFeatures(UUID packageId) {
+        Map<String, Integer> features = new LinkedHashMap<>();
+        for (PackageFeature feature : featureRepository.findByPackageId(packageId)) {
+            features.put(feature.getFeatureKey(), feature.getFeatureValue());
+        }
+        return features;
+    }
+
     // Transactional so the per-user lock taken in getOrCreateActiveSubscription (a self-call, which
     // bypasses the proxy) lives until the new subscription is committed.
     @Transactional
@@ -363,7 +378,8 @@ public class UserSubscriptionService {
 
         List<QuotaResponse> quotaResponses = new ArrayList<>();
         for (PackageFeature feature : features) {
-            if (feature.getFeatureKey().startsWith("MAX_")) {
+            // A cap on one deck (slides, characters) is not something the user uses up, so it is not listed.
+            if (feature.getFeatureKey().startsWith("MAX_") && !feature.getFeatureKey().endsWith("_PER_DECK")) {
                 UserFeatureUsage usage = getOrInitUsage(userId, feature.getFeatureKey());
                 int limit = feature.getFeatureValue();
                 int current = usage.getUsageValue();
@@ -631,20 +647,32 @@ public class UserSubscriptionService {
         return usageRepository.save(usage);
     }
 
-    private boolean shouldResetUsage(String featureKey, LocalDateTime lastResetTime) {
-        LocalDateTime now = LocalDateTime.now();
+    /**
+     * A daily or monthly counter starts again at midnight in Vietnam, where the users are. lastResetTime is
+     * stored in the server's own zone (UTC in the containers), so it is moved to Vietnam time before the dates
+     * are compared; otherwise the new day would begin at 07:00.
+     */
+    static boolean shouldResetUsage(String featureKey, LocalDateTime lastResetTime, ZonedDateTime now) {
+        LocalDate last = lastResetTime.atZone(ZoneId.systemDefault()).withZoneSameInstant(USAGE_ZONE).toLocalDate();
+        LocalDate today = now.withZoneSameInstant(USAGE_ZONE).toLocalDate();
         if (featureKey.contains("TODAY") || featureKey.contains("DAILY") || featureKey.contains("DAY")) {
-            return lastResetTime.toLocalDate().isBefore(now.toLocalDate());
+            return last.isBefore(today);
         }
         if (featureKey.contains("MONTH")) {
-            return lastResetTime.getYear() < now.getYear() || lastResetTime.getMonthValue() < now.getMonthValue();
+            return YearMonth.from(last).isBefore(YearMonth.from(today));
         }
         return false;
+    }
+
+    private boolean shouldResetUsage(String featureKey, LocalDateTime lastResetTime) {
+        return shouldResetUsage(featureKey, lastResetTime, ZonedDateTime.now());
     }
 
     private String getDisplayName(String featureKey) {
         if (Constants.FEATURE_KEY.MAX_SLIDES_PER_DAY.equals(featureKey)) {
             return "Số bài trình chiếu được tạo trong ngày";
+        } else if (Constants.FEATURE_KEY.MAX_SLIDES_TOTAL.equals(featureKey)) {
+            return "Tổng số bài trình chiếu được tạo";
         } else if (Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE.equals(featureKey)) {
             return "Số ảnh tối đa mỗi bài trình chiếu";
         }

@@ -50,8 +50,6 @@
 .templates-search input { width: 100%; min-width: 0; padding: 0; color: var(--app-text); border: 0; outline: 0; background: transparent; font: inherit; font-size: .82rem; }
 .templates-search input::placeholder { color: var(--app-text-muted); }
 .templates-sort { min-width: 132px; }
-.templates-sort select { width: 100%; color: var(--app-text); border: 0; outline: 0; background: transparent; font: inherit; font-size: .78rem; cursor: pointer; }
-.templates-sort option { color: var(--app-text); background: var(--app-surface); }
 
 .templates-dropzone {
   min-height: 62px;

@@ -15,6 +15,7 @@ public enum ErrorCode {
     CATEGORY_NOT_FOUND(404, "Category not found", HttpStatus.NOT_FOUND),
     INVALID_FILE_FORMAT(400, "Invalid file format. Only .pptx or .potx is allowed", HttpStatus.BAD_REQUEST),
     INVALID_TEMPLATE_FILE(400, "PowerPoint template is invalid or unsupported", HttpStatus.BAD_REQUEST),
+    CUSTOM_TEMPLATE_NOT_IN_PLAN(403, "Uploading your own template is part of the Ultra plan", HttpStatus.FORBIDDEN),
     ;
 
     ErrorCode(int code, String message, HttpStatusCode statusCode) {

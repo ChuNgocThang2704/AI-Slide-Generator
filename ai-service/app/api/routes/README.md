@@ -9,6 +9,7 @@ nền và giao diện hỏi tiến độ ở `/api/status/{task_id}`.
 | `GET /` | `health.py` | Kiểm tra dịch vụ còn sống |
 | `POST /api/generate-slide-spec` | `generation.py` | Tạo bài (hoặc chỉ lập dàn ý để duyệt), trả `task_id` |
 | `POST /api/adopt-slide-spec` | `generation.py` | Nhận bài có sẵn từ trình soạn làm điểm xuất phát cho lần sửa |
+| `POST /api/revise-outline` | `generation.py` | AI sửa dàn ý đang duyệt theo yêu cầu của người dùng, trả dàn ý mới và số lần sửa còn lại |
 | `POST /api/revise-slide-spec` | `revision.py` | Sửa bài đã hoàn thành theo lời nhắn, trả `task_id` |
 | `GET /api/status/{task_id}`, `POST /api/cancel/{task_id}` | `tasks.py` | Tiến độ, kết quả, huỷ task |
 | `POST /api/theme-brief` | `theme.py` | AI chọn phong cách mẫu slide theo chủ đề |

@@ -32,11 +32,14 @@ import {
   LayoutTemplate, Check, Loader2, Maximize2, Minimize2,
   Info, Palette, Save, Sparkles, X, FileText, Play, Presentation, Cloud, CloudOff,
   Undo2, Redo2, Copy, Trash2, GripVertical, Plus, ZoomIn, ZoomOut, UploadCloud,
-  ImagePlus, Scissors, Type, BarChart3, ChevronDown, MonitorPlay, Hash, AlertCircle
+  ImagePlus, Scissors, Type, BarChart3, MonitorPlay, Hash, AlertCircle
 } from 'lucide-react';
 import { GenerationPreview, GenerationSteps } from '../../components/generation/GenerationProgress';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import './EditorPage.css';
+import SelectMenu from '../../components/common/SelectMenu';
+import PlanLocked from '../../components/common/PlanLocked';
+import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 
 const DEFAULT_LEFT_PANEL_WIDTH = 180;
 const DEFAULT_RIGHT_PANEL_WIDTH = 390;
@@ -183,6 +186,7 @@ export default function EditorPage() {
   const { projects, setProjects, updateProject } = useProjectStore();
   const { addToast } = useUIStore();
   const { tr } = useI18n();
+  const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
 
   // ── State ──
   const [activeIdx, setActiveIdx] = useState(0);
@@ -1986,7 +1990,7 @@ export default function EditorPage() {
               {/* Slide indicator */}
               <div className="e2-slide-info">
                 <span className="e2-slide-counter">
-                  {draftShown ? `${draftAt + 1} / ${draftSlides.length}` : `${activeIdx + 1} / ${slides.length || 0}`}
+                  {draftShown ? `${draftAt + 1} / ${draftSlides.length}` : `${slides.length ? activeIdx + 1 : 0} / ${slides.length}`}
                 </span>
                 <div className="e2-zoom-controls">
                   <button type="button" onClick={() => setZoomPercent((value) => Math.max(50, value - 10))} disabled={zoomPercent <= 50} title={tr('Thu nhỏ')} aria-label={tr('Thu nhỏ')}><ZoomOut size={14} /></button>
@@ -2035,8 +2039,8 @@ export default function EditorPage() {
             <div className="e2-right-panel-content" style={{ width: Math.max(230, rightPanelWidth - 70) }}>
               <div className="e2-panel-header">
                 <h3>
-                  {rightTab === 'ai' && 'AI Assistant'}
-                  {rightTab === 'templates' && tr('Template giao diện')}
+                  {rightTab === 'ai' && tr('Trợ lý AI')}
+                  {rightTab === 'templates' && tr('Mẫu slide')}
                   {rightTab === 'info' && tr('Thông tin slide')}
                 </h3>
                 <button className="e2-panel-close-btn" onClick={() => setRightTab(null)}>
@@ -2250,17 +2254,23 @@ export default function EditorPage() {
                       <>
                         <div className="e2-template-custom-head">
                           <p className="e2-panel-hint">{tr('Template PowerPoint của bạn')}</p>
-                          <label className={`e2-template-upload-btn ${(templateUploading || applyingTemplate) ? 'disabled' : ''}`}>
-                            {templateUploading ? <Loader2 size={15} className="spin" /> : <UploadCloud size={15} />}
-                            {templateUploading ? tr('Đang xử lý...') : tr('Upload')}
-                            <input
-                              type="file"
-                              accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-                              onChange={handleTemplateUpload}
-                              disabled={templateUploading || applyingTemplate}
-                              hidden
-                            />
-                          </label>
+                          {customTemplate.allowed ? (
+                            <label className={`e2-template-upload-btn ${(templateUploading || applyingTemplate) ? 'disabled' : ''}`}>
+                              {templateUploading ? <Loader2 size={15} className="spin" /> : <UploadCloud size={15} />}
+                              {templateUploading ? tr('Đang xử lý...') : tr('Upload')}
+                              <input
+                                type="file"
+                                accept=".pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                                onChange={handleTemplateUpload}
+                                disabled={templateUploading || applyingTemplate}
+                                hidden
+                              />
+                            </label>
+                          ) : (
+                            <PlanLocked className="e2-template-upload-btn" reason={customTemplate.reason} below>
+                              {tr('Upload')}
+                            </PlanLocked>
+                          )}
                         </div>
 
                         {customTemplateOptions.length ? (
@@ -2306,16 +2316,18 @@ export default function EditorPage() {
                     <label className="e2-layout-field">
                       <span>{tr('Loại nội dung')}</span>
                       <span className="e2-select-wrap">
-                      <select
-                        value={activeSlide?.type || 'content'}
+                      <SelectMenu
+                        size="sm"
+                        align="end"
+                        className="e2-slide-type"
+                        ariaLabel={tr('Loại nội dung')}
                         title={tr('Đổi loại nội dung sẽ dựng lại khung của slide này')}
-                        onChange={(event) => requestSlideTypeChange(event.target.value)}
-                      >
-                        {SLIDE_LAYOUTS
+                        value={activeSlide?.type || 'content'}
+                        options={SLIDE_LAYOUTS
                           .filter((layout) => layout.value !== 'twoColumn' || activeSlide?.type === 'twoColumn')
-                          .map((layout) => <option key={layout.value} value={layout.value}>{tr(layout.label)}</option>)}
-                      </select>
-                      <ChevronDown size={14} />
+                          .map((layout) => ({ value: layout.value, label: tr(layout.label) }))}
+                        onChange={requestSlideTypeChange}
+                      />
                       </span>
                     </label>
                     <LayoutPicker
@@ -2326,7 +2338,7 @@ export default function EditorPage() {
                       onAutoMix={autoMixLayouts}
                       onResetAll={resetAllLayouts}
                     />
-                    <InfoRow label="Template" value={activeTemplate?.name || (isCustomTemplateId(templateId) ? tr('Từ file PPTX') : templateId)} />
+                    <InfoRow label={tr('Mẫu slide')} value={activeTemplate?.name || (isCustomTemplateId(templateId) ? tr('Từ file PPTX') : templateId)} />
                     <InfoRow label={tr('Tiêu đề')} value={activeSlide?.title || '—'} stacked />
                     {activeSlide?.pedagogicalRole && (
                       <InfoRow
@@ -2367,11 +2379,11 @@ export default function EditorPage() {
           <div className="e2-vertical-tabbar">
             <button className={`e2-vtab-btn ${rightTab === 'ai' ? 'active' : ''}`} onClick={() => handleTabClick('ai')}>
               <Sparkles size={18} />
-              <span>AI Assistant</span>
+              <span>{tr('Trợ lý AI')}</span>
             </button>
             <button className={`e2-vtab-btn ${rightTab === 'templates' ? 'active' : ''}`} onClick={() => handleTabClick('templates')}>
               <Palette size={18} />
-              <span>Template</span>
+              <span>{tr('Mẫu slide')}</span>
             </button>
             <button className={`e2-vtab-btn ${rightTab === 'info' ? 'active' : ''}`} onClick={() => handleTabClick('info')}>
               <Info size={18} />

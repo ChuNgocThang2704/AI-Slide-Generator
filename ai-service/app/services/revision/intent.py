@@ -51,6 +51,7 @@ _MAX_TOTAL_SLIDES = 60
 
 @dataclass
 class RevisionIntent:
+    """Ý định sửa bài mà AI đọc được từ lời nhắn: thêm, xoá, đổi tiêu đề, đổi hình, sửa hay giữ nguyên slide nào (chỉ số tính từ 0)."""
     add_count: int = 0
     add_after: Optional[int] = None          # slide number the new slides follow; 0 = at the start
     delete: List[int] = field(default_factory=list)          # zero-based

@@ -1,10 +1,12 @@
 """Request và response của tính năng kịch bản giảng (/api/lecture-script/*)."""
 from typing import Any, Dict, List, Optional
 
+from fastapi import Form
 from pydantic import BaseModel, Field
 
 
 class ScriptRow(BaseModel):
+    """Một dòng kịch bản: cảnh, slide tương ứng, lời thoại, ghi chú quay và bản dịch (`alt`)."""
     scene: str = ""
     slide: Optional[int] = None
     script: str = ""
@@ -14,6 +16,7 @@ class ScriptRow(BaseModel):
 
 
 class TranslateRequest(BaseModel):
+    """Yêu cầu dịch lời thoại của từng dòng sang ngôn ngữ còn lại để làm phụ đề."""
     scripts: List[str] = Field(default_factory=list)   # scripts to translate, one per row
     target: str = "en"                                 # the language to translate into: "en" or "vi"
     title: str = ""                                    # the lecture, as context
@@ -21,6 +24,7 @@ class TranslateRequest(BaseModel):
 
 
 class ReviseRequest(BaseModel):
+    """Yêu cầu viết lại kịch bản đang xem theo lời nhắn: nội dung slide, các dòng hiện có và lời nhắn."""
     slides: List[Dict[str, Any]] = Field(default_factory=list)
     rows: List[ScriptRow] = Field(default_factory=list)
     prompt: str = ""
@@ -28,6 +32,7 @@ class ReviseRequest(BaseModel):
 
 
 class ExportSheet(BaseModel):
+    """Một trang tính trong file Excel kịch bản: tiêu đề, tên trang, ngôn ngữ của lời thoại và các dòng."""
     title: str = ""
     sheet: str = ""
     language: str = "vi"      # the language of `script`; `alt` is the other one
@@ -37,7 +42,38 @@ class ExportSheet(BaseModel):
 
 class ExportRequest(ExportSheet):
     # Several scripts in one workbook, a sheet each; when empty the request itself is the one sheet.
+    """Yêu cầu xuất Excel: một trang tính, hoặc nhiều trang qua `sheets` (mỗi kịch bản một trang)."""
     sheets: List[ExportSheet] = Field(default_factory=list)
+
+
+class ScriptGenerateRequest(BaseModel):
+    """Yêu cầu viết kịch bản cho bộ slide tải lên (file là tham số riêng của route); các cờ nhận "true"/"false"."""
+
+    prompt: str = ""
+    first_video: str = "false"
+    figures: str = "true"
+
+    @classmethod
+    def as_form(
+        cls, prompt: str = Form(""), first_video: str = Form("false"), figures: str = Form("true"),
+    ) -> "ScriptGenerateRequest":
+        """Đọc các ô form của request."""
+        return cls(prompt=prompt, first_video=first_video, figures=figures)
+
+
+class ExportPptxRequest(BaseModel):
+    """Yêu cầu ghi lời thoại vào ghi chú của file PPTX (file là tham số riêng của route); `rows` là JSON các dòng."""
+
+    rows: str
+    language: str = "vi"
+    subtitles: str = "false"
+
+    @classmethod
+    def as_form(
+        cls, rows: str = Form(...), language: str = Form("vi"), subtitles: str = Form("false"),
+    ) -> "ExportPptxRequest":
+        """Đọc các ô form của request."""
+        return cls(rows=rows, language=language, subtitles=subtitles)
 
 
 class ScriptTaskStarted(BaseModel):

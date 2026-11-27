@@ -19,6 +19,7 @@ _NUMBER_RE = re.compile(
 
 
 class GroundingMode(str, Enum):
+    """Bài dựa vào đâu: lời nhắn của người dùng (`prompt`) hay tài liệu họ tải lên (`document`)."""
     PROMPT = "prompt"
     DOCUMENT = "document"
 
@@ -46,6 +47,7 @@ def extract_numeric_anchors(text: str, *, limit: int = 120) -> Tuple[str, ...]:
 
 @dataclass(frozen=True)
 class GroundingPolicy:
+    """Quy tắc bám nguồn của một bài theo chế độ của nó, kèm các con số trong nguồn để đối chiếu."""
     mode: GroundingMode
     numeric_anchors: Tuple[str, ...] = field(default_factory=tuple, repr=False)
 

@@ -5,6 +5,7 @@ import { useAuthStore, useProjectStore, useUIStore } from '../../store';
 import { projectService } from '../../services/documentService';
 import { isCustomTemplateId, templateService } from '../../services/templateService';
 import ElementCanvas from '../../components/slides/ElementCanvas';
+import SelectMenu from '../../components/common/SelectMenu';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { useI18n } from '../../i18n/I18nContext';
@@ -29,9 +30,9 @@ import {
 } from '../../utils/projectLibrary';
 
 const PLAN_INFO = {
-  free: { label: 'Free', color: '#6c63ff', desc: '3 bài trình chiếu/ngày', price: 'Miễn phí' },
-  pro: { label: 'Pro', color: '#f72585', desc: '20 bài trình chiếu/ngày', price: '199.000đ/tháng' },
-  ultra: { label: 'Ultra', color: '#fbbf24', desc: 'Không giới hạn lượt tạo', price: '499.000đ/tháng' },
+  free: { label: 'Free', color: '#6c63ff', desc: '5 bài trình chiếu miễn phí', price: 'Miễn phí' },
+  pro: { label: 'Pro', color: '#f72585', desc: '10 bài trình chiếu/ngày', price: '199.000đ/tháng' },
+  ultra: { label: 'Ultra', color: '#fbbf24', desc: '50 bài trình chiếu/ngày', price: '499.000đ/tháng' },
 };
 
 const getStatusBadge = (status, tr) => {
@@ -348,7 +349,7 @@ export default function DashboardPage() {
       ? { title: tr('Đã mở khóa Ultra'), description: tr('Toàn bộ tính năng cao cấp'), clickable: false }
     : user?.plan === 'pro'
       ? { title: tr('Nâng cấp Ultra'), description: tr('Giới hạn cao nhất + ảnh chất lượng cao'), clickable: true }
-      : { title: tr('Nâng cấp Pro'), description: tr('20 bài trình chiếu/ngày'), clickable: true };
+      : { title: tr('Nâng cấp Pro'), description: tr('10 bài trình chiếu/ngày'), clickable: true };
 
   // A deck opened from a PPTX keeps a private, hidden template behind it (its pictures live
   // there). It is not in the user's template picker, so once its deck is gone nothing else
@@ -546,8 +547,8 @@ export default function DashboardPage() {
               <FileText size={20} />
             </div>
             <div>
-              <div className="dsc-value">{loading ? '-' : projects.length}</div>
-              <div className="dsc-label">{tr('Bài trên trang này')}</div>
+              <div className="dsc-value">{loading ? '-' : projects.filter((project) => [0, 'CREATE', 'PROCESSING'].includes(typeof project.status === 'string' ? project.status.toUpperCase() : project.status)).length}</div>
+              <div className="dsc-label">{tr('Bài đang tạo')}</div>
             </div>
           </div>
           <div className="dash-stat-card">
@@ -603,20 +604,25 @@ export default function DashboardPage() {
                 </button>
               ))}
             </div>
-            <label className="dash-select-control">
-              <ListFilter size={15} />
-              <span className="sr-only">{tr('Lọc theo trạng thái')}</span>
-              <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(0); setSelectedIds(new Set()); }}>
-                {PROJECT_STATUS_FILTERS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
-            <label className="dash-select-control">
-              <ArrowUpDown size={15} />
-              <span className="sr-only">{tr('Sắp xếp bài trình chiếu')}</span>
-              <select value={sort} onChange={(event) => setSort(event.target.value)} disabled={activeTab === 'recent'}>
-                {PROJECT_SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
-              </select>
-            </label>
+            <SelectMenu
+              className="dash-select-control"
+              align="end"
+              icon={ListFilter}
+              ariaLabel={tr('Lọc theo trạng thái')}
+              value={statusFilter}
+              options={PROJECT_STATUS_FILTERS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+              onChange={(next) => { setStatusFilter(next); setPage(0); setSelectedIds(new Set()); }}
+            />
+            <SelectMenu
+              className="dash-select-control"
+              align="end"
+              icon={ArrowUpDown}
+              ariaLabel={tr('Sắp xếp bài trình chiếu')}
+              value={sort}
+              options={PROJECT_SORT_OPTIONS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+              onChange={setSort}
+              disabled={activeTab === 'recent'}
+            />
           </div>
         </div>
 

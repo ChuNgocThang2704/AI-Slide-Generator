@@ -1,6 +1,6 @@
 # AI Service API Specification
 
-Tai lieu nay mo ta API noi bo ma Java Document Service dung de sinh va sua slide dang JSON. FE khong goi AI Service truc tiep; FE goi Document Service (`../back-end/document-service/document_api_spec.md`).
+Tai lieu nay mo ta API noi bo ma Java Document Service dung de sinh va sua slide dang JSON. FE khong goi AI Service truc tiep; FE goi Document Service (`../back-end/document-service/README.md`).
 
 Base URL vi du:
 
@@ -9,6 +9,21 @@ http://localhost:8000
 ```
 
 Trong moi truong deploy, thay bang domain/IP cua AI Service.
+
+## Khung Response Chung
+
+Moi response JSON cua moi endpoint (thanh cong hay loi) co cung ba truong (`app/schemas/response.py`):
+
+```json
+{"code": "OK", "message": "Thành công.", "data": {"task_id": "..."}}
+```
+
+- `code`: `"OK"` khi thanh cong; khi loi la ten ma loi (bang o muc "HTTP Error Response").
+- `message`: cau tieng Viet doc duoc, BE dua thang cho nguoi dung.
+- `data`: ket qua cua endpoint, hoac so lieu kem theo khi loi.
+
+Cac vi du "Submit Response", "Processing Response"... ben duoi chi ghi noi dung cua `data`. HTTP status la ma
+that (200, 400, 410...). File tai ve (`/api/lecture-script/export`, `/export-pptx`) va `/outputs/...` tra thang noi dung file.
 
 ## Tong Quan Luong Tich Hop
 
@@ -271,6 +286,32 @@ field nay de monitor/debug; FE khong bat buoc hien cho user.
   }
 }
 ```
+
+### HTTP Error Response
+
+Moi loi HTTP (4xx, 5xx) cua moi endpoint dung cung khung ba truong (`app/api/errors.py`, ma loi o `app/core/errors.py`):
+
+```json
+{
+  "code": "OUTLINE_TOO_LONG",
+  "message": "Gói của bạn tạo tối đa 10 slide, dàn ý sau khi sửa vẫn vượt số đó.",
+  "data": {"max_slides": 10}
+}
+```
+
+- `code`: ten ma loi, on dinh, BE dung de phan nhanh.
+- `message`: luon la chuoi tieng Viet doc duoc, BE dua thang cho nguoi dung.
+- `data`: chi co khi loi kem so lieu (`max_slides`, `reason`, `errors` cua loi 422).
+
+| HTTP | `code` |
+|---|---|
+| 400 | `INVALID_REQUEST`, `MISSING_INPUT`, `MISSING_FIELD`, `UNSUPPORTED_FILE`, `EMPTY_FILE`, `FILE_TOO_LARGE`, `UNREADABLE_FILE`, `INVALID_SPEC`, `SOURCE_NOT_READY`, `DECK_MISMATCH` |
+| 404 / 405 | `NOT_FOUND` / `METHOD_NOT_ALLOWED` |
+| 409 | `OUTLINE_TOO_LONG` (`data.max_slides`) |
+| 410 | `OUTLINE_EXPIRED` |
+| 422 | `VALIDATION_FAILED` (`data.errors`: `[{field, message}]`), `INVALID_OUTLINE`, `OUTLINE_REVISION_FAILED` |
+| 429 | `REVISION_LIMIT_REACHED` |
+| 500 | `INTERNAL_ERROR` (khong kem noi dung loi; chi tiet nam trong log) |
 
 ### Cancelled Response
 

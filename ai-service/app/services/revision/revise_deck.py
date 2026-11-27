@@ -312,6 +312,7 @@ class RevisionJob:
 
     def __init__(self, *, task_id, previous, prompt, slide_theme, want_images, image_limit, plan, should_stop,
                  selected, context_slide_number, extractor, user_authored):
+        """Nhận đầu vào của một lần sửa bài (bài cũ, lời nhắn, slide được chọn, giới hạn ảnh, gói) và đặt trạng thái ban đầu cho các bước."""
         self.task_id = task_id
         self.previous = previous
         self.prompt = prompt
@@ -780,7 +781,18 @@ class RevisionJob:
         """Ghi lời dặn riêng của từng slide cần làm lại ảnh (không dùng cả lời nhắn, tránh lẫn yêu cầu của slide khác)."""
         if not self.wants_image:
             return
-        self.image_targets = self.targets or list(range(len(self.revised.get("slides") or [])))
+        # Slide người dùng xin rõ bảng hay biểu đồ thì không làm ảnh: bộ lập kế hoạch hay kèm "làm lại ảnh" khi
+        # lời nhắn nói "thêm biểu đồ", và ảnh từng ghi đè lên biểu đồ được xin.
+        structured = {
+            index for index, kind in self.visual_requests.items() if str(kind or "").strip().lower() in {"table", "chart"}
+        }
+        self.image_targets = [
+            index for index in (self.targets or list(range(len(self.revised.get("slides") or []))))
+            if index not in structured
+        ]
+        if not self.image_targets:
+            self.wants_image = False
+            return
         for index in self.image_targets:
             slides = self.revised.get("slides") or []
             if 0 <= index < len(slides) and isinstance(slides[index], dict):
