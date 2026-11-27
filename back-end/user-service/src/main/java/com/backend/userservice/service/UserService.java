@@ -143,6 +143,8 @@ public class UserService {
             user.setPassword(passwordEncoder.encode(request.getPassword()));
             user.setPasswordSet(true);
         }
+        boolean deactivated = request.getStatus() != null
+                && request.getStatus() == Status.USER_STATUS.DEACTIVATED;
         if (request.getStatus() != null) {
             user.setStatus(request.getStatus());
         }
@@ -169,11 +171,17 @@ public class UserService {
             profile.setAvatarUrl(trimToNull(request.getAvatarUrl()));
         }
 
+        UserResponse response;
         try {
-            return toUserResponse(userRepository.save(user));
+            response = toUserResponse(userRepository.save(user));
         } catch (DataIntegrityViolationException exception) {
             throw new AppException(ErrorCode.USER_EXISTED);
         }
+        if (deactivated) {
+            // A locked account must stop working now, not when its tokens expire.
+            revokeSessions(userId);
+        }
+        return response;
     }
 
     public UserResponse updateUser(UUID userId, UpdateUserRequest request) {
@@ -231,6 +239,7 @@ public class UserService {
         UserEntity userEntity = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
         userRepository.delete(userEntity);
+        revokeSessions(userId);
         log.info("[user-service] xóa user thành công: {}", userId);
     }
 
