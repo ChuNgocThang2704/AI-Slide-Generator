@@ -21,6 +21,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import java.util.Date;
 import java.util.List;
 
 @Component
@@ -31,6 +32,9 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
     private final JwtUtil jwtUtil;
     private final ObjectMapper objectMapper;
     private final ReactiveStringRedisTemplate redisTemplate;
+
+    // Written by the user-service (UserService.SESSION_REVOKED_PREFIX).
+    private static final String SESSION_REVOKED_PREFIX = "USER_REVOKED_";
 
     private static final String[] PUBLIC_ENDPOINTS = {
             "/api/auth/login",
@@ -97,8 +101,31 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
                         log.warn("Token user {} is logout (blacklist)!", userId);
                         return unauthenticated(exchange.getResponse(), "Token has been logged out!");
                     }
-                    return chain.filter(exchange);
+                    // The user-service marks an account whose sessions ended (deleted or deactivated):
+                    // every token issued at or before that moment is refused, even if still unexpired.
+                    return redisTemplate.opsForValue().get(SESSION_REVOKED_PREFIX + userId)
+                            .map(revokedAt -> isIssuedBeforeRevocation(claims.getIssueTime(), revokedAt))
+                            .defaultIfEmpty(false)
+                            .flatMap(revoked -> {
+                                if (revoked) {
+                                    log.warn("Token user {} was issued before the account's sessions ended!", userId);
+                                    return unauthenticated(exchange.getResponse(), "Account is no longer active!");
+                                }
+                                return chain.filter(exchange);
+                            });
                 });
+    }
+
+    /** Fails closed: a token without an issue time, or a mark that cannot be read, counts as revoked. */
+    static boolean isIssuedBeforeRevocation(Date issuedAt, String revokedAtSeconds) {
+        if (issuedAt == null) {
+            return true;
+        }
+        try {
+            return issuedAt.getTime() / 1000 <= Long.parseLong(revokedAtSeconds.trim());
+        } catch (NumberFormatException exception) {
+            return true;
+        }
     }
 
     @Override
