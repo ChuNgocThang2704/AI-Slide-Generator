@@ -62,6 +62,26 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final StringRedisTemplate redisTemplate;
 
+    /** Redis key the API Gateway reads: tokens issued at or before the stored second no longer work. */
+    public static final String SESSION_REVOKED_PREFIX = "USER_REVOKED_";
+
+    // A revoked mark only has to outlive the longest token, so it expires with the refresh token.
+    @Value("${jwt.refreshable-duration:36000}")
+    private long sessionMarkTtlSeconds;
+
+    /**
+     * Ends every session of a user at once: tokens already issued (access and refresh) are rejected
+     * from now on. Used when the account is deleted or deactivated, since a token alone stays valid
+     * until it expires.
+     */
+    public void revokeSessions(UUID userId) {
+        redisTemplate.opsForValue().set(
+                SESSION_REVOKED_PREFIX + userId,
+                String.valueOf(Instant.now().getEpochSecond()),
+                sessionMarkTtlSeconds,
+                TimeUnit.SECONDS);
+    }
+
     private boolean isAdmin() {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         return authentication != null && authentication.getAuthorities().stream()
