@@ -7,9 +7,10 @@ API Gateway là điểm vào duy nhất (Single Entry Point) của hệ thống 
 
 ## 2. Kiến trúc & Công nghệ
 - **Công nghệ**: Java 21, Spring Boot 3.2.5, Spring Cloud Gateway (Spring Cloud 2023.0.1, WebFlux, chạy trên Netty), Nimbus JOSE JWT.
-- **Không có cơ sở dữ liệu riêng.** Gateway chỉ dùng **Redis** vào hai việc:
+- **Không có cơ sở dữ liệu riêng.** Gateway chỉ dùng **Redis** vào ba việc:
   - Lưu bộ đếm Token Bucket cho giới hạn tải.
   - Tra danh sách token đã đăng xuất (blacklist) do user-service ghi.
+  - Tra mốc thu hồi phiên của người dùng (`USER_REVOKED_<userId>`) do user-service ghi khi tài khoản bị xóa hoặc bị khóa.
 - **Không giải mã quyền hạn.** Gateway chỉ kiểm tra token có hợp lệ hay không. Mỗi service phía sau tự đọc JWT (qua `Authorization`) để biết người dùng và vai trò của họ. Gateway **không** thêm header `X-User-*`.
 
 ---
@@ -35,6 +36,7 @@ Bộ lọc toàn cục xử lý theo thứ tự sau:
 2. Đường dẫn công khai đi thẳng, không cần token: các endpoint đăng nhập, đăng ký, xác thực mã, quên và đặt lại mật khẩu, làm mới token, đăng nhập Google (`/api/auth/...`), webhook thanh toán (`/api/payment/webhook/`), ảnh mẫu công khai (`/api/template/public/assets/`) và ảnh đại diện công khai (`/api/users/public/avatars/`).
 3. Các đường dẫn còn lại phải có `Authorization: Bearer <token>`. Gateway kiểm tra chữ ký (HS256, khóa `JWT_SIGNER_KEY`) và thời hạn.
 4. Gateway tra Redis theo khóa `TOKEN_BLACK_LIST_<userId>_<jti>`. Nếu token đã bị đăng xuất thì trả `401`.
+5. Gateway tra tiếp khóa `USER_REVOKED_<userId>` (giá trị là thời điểm, tính bằng giây). Nếu token được cấp **tại hoặc trước** thời điểm đó thì trả `401` ("Account is no longer active!"); token cấp sau đó (người dùng đăng nhập lại) vẫn qua. Token không có thời điểm cấp hoặc mốc không đọc được cũng bị từ chối (từ chối khi không chắc).
 
 Lỗi trả về luôn có dạng JSON `{"code": <mã HTTP>, "message": "..."}`. Gateway không kiểm tra vai trò (ADMIN, USER_PRO...); việc phân quyền do từng service thực hiện.
 
@@ -94,4 +96,4 @@ java -jar target/api-gateway-0.0.1-SNAPSHOT.jar
 
 ## 6. Lưu ý
 - Gateway đứng trước mọi service, nên nếu `JWT_SIGNER_KEY` khác khóa của user-service thì mọi yêu cầu cần đăng nhập sẽ bị `401`.
-- Token đã cấp vẫn được gateway chấp nhận cho đến khi hết hạn hoặc bị đưa vào blacklist. Gateway không kiểm tra trạng thái khóa của tài khoản; việc đăng nhập và làm mới token của tài khoản bị khóa do user-service chặn.
+- Khi tài khoản bị xóa hoặc bị khóa, user-service ghi mốc thu hồi vào Redis nên các token đã cấp bị gateway từ chối ngay, không phải chờ hết hạn. Mốc này tự hết hạn sau thời gian của refresh token (mặc định 10 giờ). Nếu Redis không khả dụng, gateway không tra được danh sách đăng xuất và mốc thu hồi nên các yêu cầu cần đăng nhập sẽ lỗi.

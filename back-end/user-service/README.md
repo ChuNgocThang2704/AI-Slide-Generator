@@ -8,7 +8,7 @@ User Service quản lý tài khoản của hệ thống tạo slide bằng AI: �
 ## 2. Công nghệ
 - **Framework**: Java 21, Spring Boot 3.2, Spring Security (OAuth2 Resource Server, nhận JWT HS256), Spring Data JPA/Hibernate.
 - **Cơ sở dữ liệu**: PostgreSQL (`user_service_db`). Hibernate tự cập nhật cấu trúc bảng (`ddl-auto: update`).
-- **Redis**: lưu mã OTP, phiên đặt lại mật khẩu và danh sách token đã đăng xuất (blacklist).
+- **Redis**: lưu mã OTP, phiên đặt lại mật khẩu, danh sách token đã đăng xuất (blacklist) và mốc thu hồi phiên của tài khoản bị xóa hoặc bị khóa.
 - **RabbitMQ**: đẩy yêu cầu gửi email sang hàng đợi `notification_queue`. Việc gửi email do `notification-service` đảm nhiệm.
 - **S3**: lưu ảnh đại diện (AWS S3 mặc định, hoặc kho tương thích S3 nếu đặt `AWS_S3_ENDPOINT`).
 - Cổng mặc định `8081`. Dịch vụ **không** có `context-path`; khi đi qua API Gateway, tiền tố `/api` được bỏ trước khi chuyển tới đây.
@@ -29,7 +29,7 @@ User Service quản lý tài khoản của hệ thống tạo slide bằng AI: �
 - **Token** là JWT HS256 ký bằng `JWT_SIGNER_KEY`, có `sub`, `email`, `scope`, `token_type`, `jti`. Mặc định access có hiệu lực theo cấu hình. Token **không** được lưu trong CSDL.
 - **Làm mới token** (`POST /auth/refresh`): kiểm tra refresh token, đưa token cũ vào blacklist rồi cấp cặp mới.
 - **Đăng xuất** (`POST /auth/logout`): đưa `jti` của access token vào blacklist Redis với thời gian sống bằng thời hạn còn lại. API Gateway tra blacklist này ở mỗi yêu cầu.
-- **Tài khoản bị khóa**: không thể đăng nhập (kể cả Google) hay làm mới token; trả `403` mã `1518`. Token access đã cấp vẫn dùng được tới khi hết hạn.
+- **Tài khoản bị khóa** (trạng thái 3) hoặc **bị xóa**: không thể đăng nhập (kể cả Google) hay làm mới token; trả `403` mã `1518`. Đồng thời user-service ghi khóa `USER_REVOKED_<userId>` (thời điểm, tính bằng giây) vào Redis, tồn tại bằng thời hạn refresh token. API Gateway từ chối mọi token được cấp tại hoặc trước thời điểm đó, nên các phiên đang mở bị cắt ngay chứ không phải chờ hết hạn. Mở khóa rồi đăng nhập lại sẽ cấp token mới và dùng bình thường.
 
 ### 3.3. Quên và đặt lại mật khẩu
 1. `POST /auth/forgot-password`: gửi OTP qua email (`RESET_PASSWORD`), lưu Redis 15 phút.
