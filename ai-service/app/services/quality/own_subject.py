@@ -6,7 +6,7 @@ mọi kiểm thử", "thời gian phản hồi dưới 500 ms", "được ngư�
 hay bỏ sót chỗ này (nhất là phần ghi chú), nên có một lượt soát riêng đúng loại lỗi đó.
 
 Lượt soát tự quyết bài có thuộc loại này không (bài giảng kiến thức chung thì không báo gì). Slide bị báo được viết
-lại thành "sẽ báo cáo điều gì và bằng cách nào", không viết kết quả. Còn bị báo sau hai lượt sửa thì giữ bản đã sửa.
+lại thành cách làm, tiêu chí hoặc mục đích thiết kế, không viết kết quả, cũng không kể về bài trình bày. Còn bị báo sau hai lượt sửa thì giữ bản đã sửa.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ _AUDIT = (
     "You check a slide deck built from a short request, with no source document. First decide whether the request is "
     "about the requester's OWN project, product, thesis, team, organisation, class or event and what it achieved "
     "(for example a thesis defence, a project report, a company review). If it is a general topic (a lesson, a "
-    "technology, a field), return no issues.\n"
+    "technology, a field, how something works), set own_subject to false and return no issues.\n"
     "For such a deck the only facts about that subject are the ones written in the request. Report every slide whose "
     "title, bullets OR speaker notes state an outcome of that subject that the request does not give: a result, a "
     "test or evaluation outcome, a measured figure or threshold, performance, user or customer feedback, an "
@@ -30,15 +30,18 @@ _AUDIT = (
     "readers', 'fully achieved the goals'). Vague claims count too (stable, smooth, effective, positive).\n"
     "Do NOT report: what will be reported or measured and how (methods, test scenarios, criteria, planned work); "
     "general knowledge about technologies or concepts; requirements, features or architecture the request states or "
-    "that are a design choice; limitations and future directions phrased as proposals.\n"
-    "Return JSON only: {\"unsupported\":[{\"index\":0,\"reason\":\"one short sentence naming the invented outcome\"}]}."
+    "that are a design choice; what a product, service or plan is meant to do for its users (its purpose, how a feature helps, "
+    "the benefit it is designed for), unless it is stated as already achieved, measured or confirmed by users; "
+    "limitations and future directions phrased as proposals.\n"
+    "Return JSON only: {\"own_subject\":true,\"unsupported\":[{\"index\":0,\"reason\":\"one short sentence naming the invented outcome\"}]}."
 )
 
 _REPAIR = (
     "Rewrite ONLY the listed slides. The listed slides state outcomes about the requester's own subject that the "
     "request does not give. Remove every such outcome from the title, bullets and speaker notes. Keep what the slide "
-    "is about: say what will be presented or reported there and how (the method, scenarios, criteria, what is "
-    "compared), written for the speaker to say in the same language and tone. Never replace an invented outcome with "
+    "is about and say what is known about it: for results, the method, scenarios, criteria or what is compared; for a "
+    "product, service or plan, what it is designed to do and for whom. Write about the subject, not about "
+    "the presentation, in the same language and tone. Never replace an invented outcome with "
     "another one, and never write a number, threshold or verdict the request does not contain. Keep each slide's "
     "index and role, the same number of bullets and the notes' length. Return JSON only: "
     "{\"slides\":[{\"index\":0,\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\"}]}."
@@ -64,6 +67,8 @@ async def _audit(extractor: Any, deck: dict[str, Any], request: str) -> list[dic
         parsed = parse_json_response(raw)
     except Exception as error:  # a failed check must never block the deck
         print(f"[own_subject] audit skipped: {type(error).__name__}: {error}")
+        return []
+    if isinstance(parsed, dict) and parsed.get("own_subject") is False:
         return []
     issues = []
     count = len(deck.get("slides") or [])
@@ -125,6 +130,9 @@ async def enforce_request_only_outcomes(extractor: Any, deck: dict[str, Any], re
     Tối đa hai lượt sửa, mỗi lượt kiểm tra lại; còn bị báo thì giữ bản đã sửa và ghi log, không xoá trắng slide.
     """
     if not str(request or "").strip():
+        return deck
+    # A lecture teaches a subject, it does not report on the requester's own work: what its examples print is content.
+    if str(deck.get("presentation_mode") or "").lower() == "lecture":
         return deck
     current = deck
     for _attempt in range(2):

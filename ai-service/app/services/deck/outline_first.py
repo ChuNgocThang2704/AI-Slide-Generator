@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from core.config import ROLE_FIELDS_ENABLE
 from services.llm.json_utils import parse_json_response
@@ -338,11 +338,21 @@ def _carries(text: str, value: str) -> bool:
     return _folded_text(value) in _folded_text(text)
 
 
+def _numbers(text: Any) -> Set[str]:
+    """Các con số trong một đoạn chữ, dấu phẩy thập phân coi như dấu chấm."""
+    return {number.replace(",", ".") for number in re.findall(r"\d+(?:[.,]\d+)?", str(text or ""))}
+
+
+def _same_example(slide: Dict[str, Any], entry: Dict[str, Any]) -> bool:
+    """Slide còn giữ đủ dữ kiện của ví dụ lúc viết bài: kết quả đã ghi lúc đó chỉ đúng với đúng các dữ kiện đó."""
+    return set(entry.get("givens") or []) <= _numbers(" ".join(map(str, slide.get("bullets") or [])))
+
+
 def _place_role_fields(slide: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     """Đặt kết quả lên slide và đáp án vào ghi chú nếu chúng chưa có ở đó; trả True nếu có thêm gì."""
     added = False
     result = str(entry.get("result") or "").strip()
-    if result and _role(slide) in _RESULT_ROLES:
+    if result and _role(slide) in _RESULT_ROLES and _same_example(slide, entry):
         bullets = slide.get("bullets") if isinstance(slide.get("bullets"), list) else []
         if not _carries(" ".join(map(str, bullets)), result):
             slide["bullets"] = [*bullets, f"{entry['result_label']}: {result}"]
@@ -374,6 +384,8 @@ def _show_role_fields(deck: Any, language: str) -> None:
             "result_label": result_label,
             "answers_label": answers_label,
         }
+        bullets_text = " ".join(map(str, slide.get("bullets") or []))
+        entry["givens"] = sorted(_numbers(bullets_text) - _numbers(entry["result"]))
         if entry["result"] or entry["answers"]:
             _place_role_fields(slide, entry)
             kept[str(index)] = entry
@@ -383,7 +395,8 @@ def _show_role_fields(deck: Any, language: str) -> None:
 
 def restore_role_fields(deck: Any) -> Any:
     """Sau mọi lượt soát và viết lại: kết quả và đáp án mà bước viết bài đã bảo đảm phải còn trên slide. Lượt nào
-    làm mất (ví dụ coi "Kết quả: ..." là lặp ý mà bỏ đi) thì đặt lại, vì đó là nội dung bắt buộc chứ không phải văn phong."""
+    làm mất (ví dụ coi "Kết quả: ..." là lặp ý mà bỏ đi) thì đặt lại, vì đó là nội dung bắt buộc chứ không phải văn phong.
+    Ví dụ đã được viết lại với dữ kiện khác thì không đặt lại kết quả cũ: nó sẽ trái với kết quả mới trên slide."""
     entries = deck.get("_role_fields") if isinstance(deck, dict) else None
     slides = deck.get("slides") if isinstance(deck, dict) else None
     if not isinstance(entries, dict) or not isinstance(slides, list):

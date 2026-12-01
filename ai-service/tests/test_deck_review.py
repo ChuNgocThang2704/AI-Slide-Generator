@@ -155,3 +155,22 @@ def test_a_result_the_first_solution_confirms_is_not_solved_again():
     deck = _deck()
     assert _run(extractor, deck) is deck
     assert len(extractor.solved) == 1
+
+
+def test_a_problem_without_its_givens_is_not_computed():
+    from services.quality.deck_review import _INCOMPLETE, _computed_by_code
+
+    class Says:
+        def __init__(self, reply):
+            self.reply = reply
+
+        async def _llm_completion_plain_text(self, *_args, **_kwargs):
+            return self.reply
+
+    async def ask(reply):
+        problem = {"problem": "What does the sample program print?"}
+        return await _computed_by_code(Says(reply), problem, asyncio.Semaphore(1))
+
+    fence = chr(96) * 3
+    assert asyncio.run(ask("INCOMPLETE")) == _INCOMPLETE
+    assert asyncio.run(ask(chr(10).join([fence + "python", "INCOMPLETE", fence]))) == _INCOMPLETE

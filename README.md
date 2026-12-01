@@ -1,7 +1,7 @@
 # PSlide
 
 PSlide là hệ thống tạo, quản lý và chỉnh sửa bài trình chiếu bằng AI. Người dùng nhập yêu cầu, dùng lại
-tài liệu đã tải lên hoặc gửi PDF/DOCX/TXT; hệ thống lập dàn ý để người dùng duyệt, viết bài theo dàn ý bằng mô hình mở
+tài liệu đã tải lên hoặc gửi PDF/DOCX; hệ thống lập dàn ý để người dùng duyệt, viết bài theo dàn ý bằng mô hình mở
 Qwen3.5-9B tự triển khai, rồi trả về deck JSON để giao diện web hiển thị, chỉnh sửa và xuất PPTX/PDF.
 
 Chức năng chính:

@@ -60,3 +60,16 @@ def test_a_failed_check_never_blocks_the_deck():
             raise RuntimeError("down")
 
     assert asyncio.run(enforce_request_only_outcomes(Broken(), deck(), REQUEST)) == deck()
+
+
+def test_a_lecture_is_not_audited_so_its_worked_examples_stay():
+    extractor = Scripted([])
+    lecture = {"presentation_mode": "lecture", **deck()}
+    assert asyncio.run(enforce_request_only_outcomes(extractor, lecture, "Bài giảng vòng lặp for")) == lecture
+    assert extractor.calls == 0
+
+
+def test_issues_on_a_general_topic_are_ignored():
+    extractor = Scripted([{"own_subject": False, "unsupported": [{"index": 1, "reason": "vague claim"}]}])
+    result = asyncio.run(enforce_request_only_outcomes(extractor, deck(), "Tổng quan về chuyển đổi số"))
+    assert result == deck() and extractor.calls == 1
