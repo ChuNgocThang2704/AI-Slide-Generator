@@ -273,7 +273,7 @@ const ENGLISH = {
   'Tên bài trình chiếu tối đa {{count}} ký tự': 'The presentation name can contain up to {{count}} characters',
   'Đã đổi tên bài trình chiếu': 'Presentation renamed',
   'Không thể đổi tên bài trình chiếu': 'Could not rename the presentation',
-  'Đang tải projects...': 'Loading presentations...',
+  'Đang tải bài trình chiếu...': 'Loading presentations...',
   'Chưa có bài thuyết trình nào': 'No presentations yet',
   'Bắt đầu tạo slide AI đầu tiên của bạn ngay nào!': 'Create your first AI presentation to get started.',
   'Tạo slide đầu tiên': 'Create your first slide deck',

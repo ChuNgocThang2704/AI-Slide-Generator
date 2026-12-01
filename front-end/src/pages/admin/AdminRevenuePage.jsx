@@ -14,7 +14,7 @@ export default function AdminRevenuePage() {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
   const range = useDateRange();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [revenueData, setRevenueData] = useState(null);
 
   const load = useCallback(async (start, end) => {

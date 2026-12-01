@@ -31,6 +31,8 @@ export default function DocumentsPage() {
   const detailDialogRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
+  // null until the first answer: neither the library nor the empty screen is drawn before it is known which one it is.
+  const [libraryEmpty, setLibraryEmpty] = useState(null);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('createdAt:desc');
@@ -54,13 +56,16 @@ export default function DocumentsPage() {
       const items = Array.isArray(data) ? data : (data?.items || data?.content || []);
       setDocuments(items);
       setTotalPages(Array.isArray(data) ? (items.length ? 1 : 0) : Number(data?.totalPages) || 0);
-      setTotalElements(Array.isArray(data) ? items.length : Number(data?.totalElements) || 0);
+      const total = Array.isArray(data) ? items.length : Number(data?.totalElements) || 0;
+      setTotalElements(total);
+      setLibraryEmpty(!query && total === 0);
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
       console.error(error);
       setDocuments([]);
       setTotalPages(0);
       setTotalElements(0);
+      setLibraryEmpty(!query);
       addToast(error.message || tr('Không thể tải danh sách tài liệu'), 'error');
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
@@ -314,7 +319,6 @@ export default function DocumentsPage() {
     return ({ 0: 'PDF', 1: 'DOCX', 2: 'TEXT' })[documentItem.fileType] || extension || '—';
   };
 
-  const libraryEmpty = !loading && !query && totalElements === 0;
   const noSearchResults = !loading && Boolean(query) && totalElements === 0;
   const deleting = deletingIds.size > 0;
 
@@ -326,7 +330,7 @@ export default function DocumentsPage() {
           <h1 className="docs-title">{tr('Thư viện')} <span className="gradient-text">{tr('Tài liệu')}</span></h1>
           <div className="upload-btn-wrap">
             <input type="file" id="library-upload" accept=".pdf,.docx" multiple onChange={handleUpload} disabled={uploading} hidden />
-            {!libraryEmpty && (
+            {libraryEmpty === false && (
               <label htmlFor="library-upload" className={`btn btn-primary ${uploading ? 'disabled' : ''}`}>
                 {uploading ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
                 {tr('Tải tài liệu lên')}
@@ -335,7 +339,7 @@ export default function DocumentsPage() {
           </div>
         </div>
 
-        {!libraryEmpty && (
+        {libraryEmpty === false && (
           <>
             <div className="docs-stats">
               <div className="docs-stat-card">
@@ -408,7 +412,9 @@ export default function DocumentsPage() {
           </>
         )}
 
-        {loading ? (
+        {libraryEmpty === null ? (
+          <div className="page-loading" role="status" aria-label={tr('Đang tải tài liệu...')}><div className="spinner-large" /></div>
+        ) : loading && !libraryEmpty ? (
           <div className="docs-empty"><div className="spinner-large" /><h3>{tr('Đang tải tài liệu...')}</h3></div>
         ) : libraryEmpty ? (
           <div className="docs-empty">

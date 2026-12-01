@@ -651,7 +651,7 @@ export default function DashboardPage() {
         {loading ? (
           <div className="dash-empty">
             <div className="spinner-large"></div>
-            <h3>{tr('Đang tải projects...')}</h3>
+            <h3>{tr('Đang tải bài trình chiếu...')}</h3>
           </div>
         ) : filtered.length === 0 ? (
           <div className="dash-empty">

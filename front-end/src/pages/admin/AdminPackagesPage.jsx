@@ -10,7 +10,7 @@ import './Admin.css';
 export default function AdminPackagesPage() {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [packages, setPackages] = useState([]);
   const [packageDialog, setPackageDialog] = useState(null);
   const [packageForm, setPackageForm] = useState({ priceVnd: '', priceUsd: '' });

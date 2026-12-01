@@ -94,7 +94,7 @@
 .templates-upload-item.error .templates-upload-progress span { background: #dc4c60; }
 
 .templates-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.template-card, .template-skeleton { min-width: 0; overflow: hidden; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); }
+.template-card { min-width: 0; overflow: hidden; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); }
 .template-card { transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease; }
 .template-card:hover { transform: translateY(-2px); border-color: rgba(108, 99, 255, .42); box-shadow: var(--app-shadow); }
 .template-card-preview-button { position: relative; width: 100%; display: block; padding: 0; overflow: hidden; text-align: initial; border: 0; border-bottom: 1px solid var(--app-border); background: transparent; cursor: pointer; }
@@ -118,8 +118,6 @@
 .templates-empty h2 { margin: 3px 0 0; color: var(--app-text); font-size: 1rem; font-weight: 700; }
 .templates-empty p { max-width: 430px; margin: 0; color: var(--app-text-secondary); font-size: .83rem; line-height: 1.5; }
 .templates-empty-upload { margin-top: 5px; }
-.template-skeleton { min-height: 260px; background: linear-gradient(110deg, var(--app-surface) 8%, color-mix(in srgb, var(--app-text) 7%, var(--app-surface)) 18%, var(--app-surface) 33%); background-size: 200% 100%; animation: template-shimmer 1.3s linear infinite; }
-@keyframes template-shimmer { to { background-position-x: -200%; } }
 
 .template-detail-backdrop { position: fixed; inset: 0; z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(9, 11, 20, .64); backdrop-filter: blur(4px); animation: template-backdrop-in 140ms ease-out; }
 .template-detail-dialog { width: min(900px, 100%); max-height: min(760px, calc(100vh - 48px)); overflow: hidden auto; color: var(--app-text); border: 1px solid var(--app-border); border-radius: 8px; outline: 0; background: var(--app-surface-raised); box-shadow: 0 28px 80px rgba(7, 9, 18, .32); animation: template-dialog-in 170ms ease-out; }

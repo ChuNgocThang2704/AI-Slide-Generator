@@ -341,9 +341,7 @@ export default function TemplatesPage() {
         )}
 
         {activeSource === 'mine' && loading ? (
-          <div className="templates-grid" aria-label={tr('Đang tải template...')}>
-            {[0, 1, 2].map((item) => <div className="template-skeleton" key={item} />)}
-          </div>
+          <div className="page-loading" role="status" aria-label={tr('Đang tải template...')}><Loader2 size={28} className="spin" /></div>
         ) : activeSource === 'mine' && loadError ? (
           <div className="templates-empty">
             <PanelsTopLeft size={28} />

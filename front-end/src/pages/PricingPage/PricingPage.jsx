@@ -283,7 +283,7 @@ export default function PricingPage() {
 
         {/* Current subscription & quotas management section */}
         {isAuthenticated && (loadingSub ? (
-          <div style={{ display: 'flex', justifyContent: 'center', margin: '20px 0 40px' }}>
+          <div className="sub-management-loading">
             <Loader2 className="spin" size={24} style={{ color: '#6c63ff' }} />
           </div>
         ) : subDetail ? (

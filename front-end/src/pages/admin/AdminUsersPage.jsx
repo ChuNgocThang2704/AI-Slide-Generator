@@ -19,7 +19,7 @@ export default function AdminUsersPage() {
   const { tr, locale } = useI18n();
   const { user } = useAuthStore();
   const { addToast } = useUIStore();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const [usersList, setUsersList] = useState([]);
   const [userFilters, setUserFilters] = useState(initialUserFilters);

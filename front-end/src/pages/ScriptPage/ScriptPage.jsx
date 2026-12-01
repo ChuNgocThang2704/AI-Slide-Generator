@@ -665,7 +665,7 @@ export default function ScriptPage() {
           </div>
           {view === 'list' ? (
             // With no saved sets the empty state below carries this action.
-            (setsLoading || sets.length > 0) && (
+            sets.length > 0 && (
               <button type="button" className="btn btn-primary sp-new" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
                 <Plus size={17} /> {tr('Tạo kịch bản mới')}
               </button>
@@ -745,7 +745,7 @@ export default function ScriptPage() {
 
         {view === 'list' && (
           <section className="sp-library" aria-labelledby="sp-library-title">
-            {!setsLoading && sets.length > 0 && (
+            {sets.length > 0 && (
               <div className="sp-library-summary" aria-label={tr('Tổng quan thư viện kịch bản')}>
                 <div><span className="sp-summary-icon"><FolderOpen size={18} /></span><strong>{setSummary.setCount}</strong><small>{tr('Tổng số bộ')}</small></div>
                 <div><span className="sp-summary-icon"><Files size={18} /></span><strong>{setSummary.itemCount}</strong><small>{tr('Tổng kịch bản')}</small></div>
@@ -773,10 +773,8 @@ export default function ScriptPage() {
                 </div>
               )}
             </div>
-            {setsLoading && (
-              <div className="sp-grid" aria-label={tr('Đang tải…')}>
-                {[0, 1, 2].map((key) => <div className="sp-set-skeleton" key={key} />)}
-              </div>
+            {setsLoading && sets.length === 0 && (
+              <div className="page-loading" role="status" aria-label={tr('Đang tải…')}><Loader2 size={28} className="spin" /></div>
             )}
             {!setsLoading && sets.length === 0 && (
               <div className="sp-empty">
@@ -789,8 +787,8 @@ export default function ScriptPage() {
                 <small>{tr('PPTX hoặc PDF, tối đa 50 MB mỗi file')}</small>
               </div>
             )}
-            {!setsLoading && sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">{tr('Không có bộ nào khớp “{{query}}”.', { query: search })}</p>}
-            {!setsLoading && shownSets.length > 0 && (
+            {sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">{tr('Không có bộ nào khớp “{{query}}”.', { query: search })}</p>}
+            {shownSets.length > 0 && (
               <ul className="sp-grid">
                 {shownSets.map((set) => (
                   <li key={set.id} className="sp-set-card">

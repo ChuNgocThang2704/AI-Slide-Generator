@@ -547,7 +547,7 @@ export default function GeneratePage() {
           </div>
 
           {recentLoading ? (
-            <div className="gen2-recent-list" aria-label={tr('Đang tải projects...')}>
+            <div className="gen2-recent-list" aria-label={tr('Đang tải bài trình chiếu...')}>
               {[0, 1, 2].map((item) => <div className="gen2-recent-skeleton" key={item} />)}
             </div>
           ) : recentProjects.length ? (
