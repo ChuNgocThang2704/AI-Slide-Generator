@@ -1,8 +1,8 @@
 {
   "rewrites": [
     { "source": "/api/v1/auth/google/redirect", "destination": "/index.html" },
-    { "source": "/api/:path*", "destination": "https://frail-dissuade-step.ngrok-free.dev/api/:path*" },
-    { "source": "/outputs/:path*", "destination": "https://frail-dissuade-step.ngrok-free.dev/outputs/:path*" },
+    { "source": "/api/:path*", "destination": "https://72-155-73-119.sslip.io/api/:path*" },
+    { "source": "/outputs/:path*", "destination": "https://72-155-73-119.sslip.io/outputs/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
