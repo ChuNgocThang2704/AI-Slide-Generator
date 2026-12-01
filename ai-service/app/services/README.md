@@ -31,7 +31,7 @@ GET /api/status/{task_id}                         api/routes/tasks.py — giao d
 
 POST /api/revise-outline      → deck/outline_revision                       AI sửa dàn ý đang duyệt
 POST /api/revise-slide-spec   → tasks/revision_job → revision/revise_deck     sửa bài theo lời nhắn
-POST /api/lecture-script/*    → lecture_script/jobs                             kịch bản giảng (tính năng riêng)
+POST /api/lecture-script/*    → lecture_script/jobs                             kịch bản thuyết trình (tính năng riêng)
 ```
 
 ## Các thư mục
@@ -47,7 +47,7 @@ POST /api/lecture-script/*    → lecture_script/jobs                           
 | `visuals/` | Chọn loại hình cho slide, dựng bảng và biểu đồ, ảnh kho, dịch chữ trong bảng và biểu đồ |
 | `images/` | Toàn bộ quy trình ảnh minh hoạ |
 | `revision/` | Đọc ý định của lời nhắn sửa bài và viết lại đúng các slide được nhắc tới |
-| `lecture_script/` | Kịch bản giảng cho một bộ slide có sẵn: viết, dịch, xuất Excel, ghi vào PPTX |
+| `lecture_script/` | Kịch bản thuyết trình cho một bộ slide có sẵn: viết, dịch, xuất Excel, ghi vào PPTX |
 
 ## Nên đọc theo thứ tự này
 

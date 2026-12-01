@@ -1,7 +1,7 @@
 # Document Service - Điều phối tạo & chỉnh sửa slide bằng AI
 
 ## 1. Giới thiệu
-Document Service là dịch vụ trung tâm của nghiệp vụ tạo slide. Dịch vụ quản lý bài trình chiếu (project), tài liệu nguồn, từng trang slide, nhật ký tác vụ AI và bộ kịch bản bài giảng. Việc sinh nội dung do `ai-service` (Python/FastAPI) thực hiện; Document Service gọi sang đó, theo dõi tiến độ, lưu kết quả thành các trang slide rồi trừ hạn mức qua `subscription-service`. Frontend tự dựng giao diện, chỉnh sửa và xuất PDF/PPTX từ dữ liệu trang này.
+Document Service là dịch vụ trung tâm của nghiệp vụ tạo slide. Dịch vụ quản lý bài trình chiếu (project), tài liệu nguồn, từng trang slide, nhật ký tác vụ AI và bộ kịch bản thuyết trình. Việc sinh nội dung do `ai-service` (Python/FastAPI) thực hiện; Document Service gọi sang đó, theo dõi tiến độ, lưu kết quả thành các trang slide rồi trừ hạn mức qua `subscription-service`. Frontend tự dựng giao diện, chỉnh sửa và xuất PDF/PPTX từ dữ liệu trang này.
 
 ---
 
@@ -27,7 +27,7 @@ Document Service là dịch vụ trung tâm của nghiệp vụ tạo slide. D�
 | `ProjectImageProxyService` | Tải ảnh của một bài qua máy chủ, chỉ cho phép địa chỉ thuộc bài đó |
 | `ProjectNameGenerator`, `TextEncodingFixer` | Đặt tên bài từ yêu cầu; sửa chữ tiếng Việt bị lỗi mã hóa hai lần |
 | `SourceDocumentService` | Tải lên, liệt kê, xóa tài liệu nguồn |
-| `LectureScriptService`, `ScriptSetService` | Kịch bản bài giảng và các bộ kịch bản đã lưu |
+| `LectureScriptService`, `ScriptSetService` | Kịch bản thuyết trình và các bộ kịch bản đã lưu |
 | `AiService` | Gọi `ai-service` |
 
 ---
@@ -52,7 +52,7 @@ Document Service là dịch vụ trung tâm của nghiệp vụ tạo slide. D�
 ### 4.4. Tài liệu nguồn
 `POST /source-documents/upload` nhận PDF hoặc DOCX và lưu vào S3 theo khóa `documents/<userId>/<uuid>_<tên>`. Chỉ chủ sở hữu được dùng hoặc xóa tài liệu của mình.
 
-### 4.5. Kịch bản bài giảng (`/lecture-script`)
+### 4.5. Kịch bản thuyết trình (`/lecture-script`)
 Từ một bộ slide `.pptx`, AI viết lời thoại cho từng slide. Người dùng có thể nhờ AI sửa hoặc dịch, xuất ra Excel (`/export`) hoặc ghi lời thoại vào ghi chú của slide rồi xuất `.pptx` (`/export-pptx`). Các bộ kịch bản được lưu trong bảng `script_sets` (`/sets`), cùng tệp slide gốc lưu trên S3.
 
 ### 4.6. Thống kê nội bộ

@@ -1,7 +1,7 @@
-"""Xuất kịch bản giảng thành bảng Excel mà đội quay video làm việc theo.
+"""Xuất kịch bản thuyết trình thành bảng Excel.
 
 Bố cục theo các file mẫu: một hàng tiêu đề gộp ô, một hàng "Thời lượng dự kiến" gộp ô, rồi bảng ba cột
-PHÂN CẢNH / LỜI THOẠI / LƯU Ý DỰNG, chữ Times New Roman, hàng tiêu đề nền xanh đậm.
+PHẦN / LỜI THOẠI / GHI CHÚ, chữ Times New Roman, hàng tiêu đề nền xanh đậm.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def sheet_name(title: str) -> str:
 
 
 def build_workbook_of(scripts: List[Dict[str, Any]]) -> bytes:
-    """Một file Excel gồm mỗi kịch bản một trang tính, như cách các video của một chương được giữ cùng nhau."""
+    """Một file Excel gồm mỗi kịch bản một trang tính, để các bài của một bộ nằm cùng nhau."""
     from openpyxl import Workbook
 
     workbook = Workbook()
@@ -53,11 +53,11 @@ def build_workbook_of(scripts: List[Dict[str, Any]]) -> bytes:
 
 
 def _fill_sheet(sheet, script: Dict[str, Any]) -> None:
-    """Điền một trang tính: tiêu đề, các cột (cảnh, lời thoại, ghi chú, phụ đề) và định dạng."""
+    """Điền một trang tính: tiêu đề, các cột (phần, lời thoại, bản dịch, ghi chú) và định dạng."""
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
     rows: List[Dict[str, Any]] = [row for row in (script.get("rows") or []) if isinstance(row, dict)]
-    # The subtitle lines in the other language sit next to the script; with none, the sheet is the plain
+    # The translation into the other language sits next to the script; with none, the sheet is the plain
     # three-column template. A Vietnamese deck gets English beside it, an English deck gets Vietnamese.
     english_script = script.get("language") == "en"
     with_subtitles = any(str(row.get("alt") or row.get("en") or "").strip() for row in rows)
@@ -71,7 +71,7 @@ def _fill_sheet(sheet, script: Dict[str, Any]) -> None:
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
     sheet.merge_cells(f"A1:{last}1")
-    sheet["A1"] = str(script.get("title") or "Kịch bản bài giảng")
+    sheet["A1"] = str(script.get("title") or "Kịch bản thuyết trình")
     sheet["A1"].font = Font(name=_FONT, size=14, bold=True, color=_TITLE_BLUE)
     sheet["A1"].alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     sheet.row_dimensions[1].height = 30
@@ -85,11 +85,11 @@ def _fill_sheet(sheet, script: Dict[str, Any]) -> None:
     sheet.row_dimensions[3].height = 9.75
 
     if not with_subtitles:
-        headings = ("PHÂN CẢNH", "LỜI THOẠI", "LƯU Ý DỰNG")
+        headings = ("PHẦN", "LỜI THOẠI", "GHI CHÚ")
     elif english_script:
-        headings = ("PHÂN CẢNH", "LỜI THOẠI (ENGLISH)", "LỜI THOẠI (TIẾNG VIỆT)", "LƯU Ý DỰNG")
+        headings = ("PHẦN", "LỜI THOẠI (ENGLISH)", "LỜI THOẠI (TIẾNG VIỆT)", "GHI CHÚ")
     else:
-        headings = ("PHÂN CẢNH", "LỜI THOẠI", "LỜI THOẠI (ENGLISH)", "LƯU Ý DỰNG")
+        headings = ("PHẦN", "LỜI THOẠI", "LỜI THOẠI (ENGLISH)", "GHI CHÚ")
     for column, heading in zip(columns, headings):
         cell = sheet[f"{column}4"]
         cell.value = heading

@@ -757,10 +757,10 @@ export async function exportEditablePptx({ slides, theme = 'clean-white', fileNa
   const pptx = new PptxGenJS();
   pptx.defineLayout({ name: 'GENSLIDE_WIDE', width: SLIDE_W, height: SLIDE_H });
   pptx.layout = 'GENSLIDE_WIDE';
-  pptx.author = 'LecGen';
+  pptx.author = 'PSlide';
   pptx.subject = 'Editable AI presentation';
   pptx.title = fileName;
-  pptx.company = 'LecGen';
+  pptx.company = 'PSlide';
   pptx.lang = 'vi-VN';
   pptx.theme = {
     headFontFace: 'Arial',

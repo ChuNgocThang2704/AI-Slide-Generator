@@ -1,6 +1,6 @@
 # back-end/ — Java microservices
 
-Các dịch vụ nghiệp vụ của LecGen, viết bằng Spring Boot 3.2 trên Java 21. Mỗi thư mục là một dịch vụ độc lập (Maven,
+Các dịch vụ nghiệp vụ của PSlide, viết bằng Spring Boot 3.2 trên Java 21. Mỗi thư mục là một dịch vụ độc lập (Maven,
 `Dockerfile` riêng) và có README mô tả nhiệm vụ, API và cấu hình của dịch vụ đó.
 
 | Dịch vụ | Cổng | Cơ sở dữ liệu | Nhiệm vụ |

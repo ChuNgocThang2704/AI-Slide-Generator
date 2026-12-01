@@ -30,8 +30,8 @@ def _image_url_from_path(path_str: str) -> Optional[str]:
         return None
 
 
-_TITLE_SLIDE_SUBTITLE = "Tạo bởi LecGen"
-_CONTENT_SLIDE_FOOTER = "LecGen"
+_TITLE_SLIDE_SUBTITLE = "Tạo bởi PSlide"
+_CONTENT_SLIDE_FOOTER = "PSlide"
 # Hint cho frontend: slide có nhiều bullet quá mức này nên được coi là dày nội dung.
 _MAX_BULLETS_BEFORE_PPTX_SPLIT = 6
 

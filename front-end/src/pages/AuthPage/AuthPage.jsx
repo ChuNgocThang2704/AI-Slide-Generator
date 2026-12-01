@@ -96,7 +96,7 @@ export default function AuthPage({ mode = 'login' }) {
           <Link to="/" className="auth-logo">
             <div className="logo-icon"><Sparkles size={20} /></div>
             <span style={{ fontFamily: 'Be Vietnam Pro', fontWeight: 800, fontSize: '1.3rem' }}>
-              Lec<span className="gradient-text">Gen</span>
+              P<span className="gradient-text">Slide</span>
             </span>
           </Link>
 

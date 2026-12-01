@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     """Dựng ứng dụng FastAPI: CORS, thư mục outputs (ảnh đã tạo), các nhóm endpoint và cách trả lỗi."""
-    app = FastAPI(title="LecGen AI API", lifespan=lifespan)
+    app = FastAPI(title="PSlide AI API", lifespan=lifespan)
 
     app.add_middleware(
         CORSMiddleware,

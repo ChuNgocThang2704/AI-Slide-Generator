@@ -78,7 +78,7 @@ public class StripePaymentStrategy implements PaymentStrategy {
                                                     .setUnitAmount(unitAmount)
                                                     .setProductData(
                                                             SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                                                                    .setName(request.getDescription() != null ? request.getDescription() : "Thanh toán gói cước LecGen")
+                                                                    .setName(request.getDescription() != null ? request.getDescription() : "Thanh toán gói cước PSlide")
                                                                     .build()
                                                     )
                                                     .build()

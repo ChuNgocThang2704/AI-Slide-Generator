@@ -16,20 +16,14 @@ import OutlineReview from './OutlineReview';
 import {
   Sparkles, ChevronRight, Loader2, UploadCloud, FileText, X, Palette,
   LayoutDashboard, AlertCircle, CheckCircle2, Library, Search, PenLine, FolderOpen,
-  Clock3, Presentation, ArrowUpRight, Check, Lightbulb, GraduationCap, Shapes,
+  Clock3, Presentation, ArrowUpRight, Check, Lightbulb, Shapes,
   ListChecks,
 } from 'lucide-react';
 import './GeneratePage.css';
 import PlanLocked from '../../components/common/PlanLocked';
+import SelectMenu from '../../components/common/SelectMenu';
+import { DECK_PURPOSES, purposeOf, requestFor } from '../../utils/deckPurpose';
 import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
-
-// What kind of deck to build. "auto" (the default) follows what the user wrote in the prompt and
-// becomes a neutral informative deck when it cannot tell; picking a kind here overrides the prompt.
-const DECK_MODES = [
-  { value: 'auto', label: 'Tự động', hint: 'Theo nội dung bạn viết', icon: Sparkles },
-  { value: 'lecture', label: 'Bài giảng', hint: 'Mục tiêu, ví dụ, câu hỏi', icon: GraduationCap },
-  { value: 'presentation', label: 'Thuyết trình', hint: 'Báo cáo, giới thiệu', icon: Presentation },
-];
 
 const PROMPT_SUGGESTIONS = [
   {
@@ -83,7 +77,7 @@ export default function GeneratePage() {
     prompt: '',
     slideCount: 8,
   });
-  const [deckMode, setDeckMode] = useState('auto');
+  const [purpose, setPurpose] = useState('auto');
   // The outline being reviewed, on its own page (OutlineReview): { taskId, deckTitle, slides: [{ key, source_index,
   // title, purpose, role }] }. The page shows in the URL (?buoc=dan-y), so the browser's Back returns to the form.
   const [outlineDraft, setOutlineDraft] = useState(null);
@@ -276,7 +270,7 @@ export default function GeneratePage() {
     || BUILT_IN_TEMPLATES.find((template) => template.id === templateId);
   // With no template picked, the deck gets a theme derived from its subject; the preview shows that one.
   const deferredPrompt = React.useDeferredValue(form.prompt);
-  const autoThemeCode = React.useMemo(() => makeThemeCode(deferredPrompt.trim() || 'LecGen'), [deferredPrompt]);
+  const autoThemeCode = React.useMemo(() => makeThemeCode(deferredPrompt.trim() || 'PSlide'), [deferredPrompt]);
   const previewTheme = selectedTemplate ? selectedTemplate.id : autoThemeCode;
   const promptTitle = deferredPrompt.trim().replace(/\s+/g, ' ');
   const previewTitle = promptTitle
@@ -356,11 +350,11 @@ export default function GeneratePage() {
     let intervalId = null;
     try {
       const taskId = await projectService.planOutline({
-        prompt: form.prompt.trim(),
+        prompt: requestFor(form.prompt, purpose),
         fileUrl: uploadedFileData?.fileUrl || null,
         fileName: uploadedFileData?.fileName || null,
         sourceDocId: uploadedFileData?.sourceDocId || null,
-        presentationMode: deckMode,
+        presentationMode: purposeOf(purpose).mode,
       });
       intervalId = setInterval(async () => {
         try {
@@ -443,12 +437,12 @@ export default function GeneratePage() {
         promptText,
         // Every prompt gets its own template, derived from the subject, unless the user picked one.
         templateId || makeThemeCode(promptText),
-        promptText,
+        requestFor(promptText, purpose),
         uploadedFileData?.fileUrl || null,
         uploadedFileData?.fileName || null,
         uploadedFileData?.fileSize || null,
         uploadedFileData?.sourceDocId || null,
-        deckMode,
+        purposeOf(purpose).mode,
         reviewedOutline,
       );
       
@@ -654,26 +648,18 @@ export default function GeneratePage() {
             </div>
           </div>
 
-          {/* Kind of deck */}
-          <div className="gen2-field">
-            <label className="gen2-label"><Shapes size={15} /> {tr('Loại bài')}</label>
-            <div className="gen2-mode-grid" role="radiogroup" aria-label={tr('Loại bài')}>
-              {DECK_MODES.map(({ value, label, hint, icon: Icon }) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={deckMode === value}
-                  className={`gen2-count-btn gen2-mode-btn${deckMode === value ? ' active' : ''}`}
-                  onClick={() => setDeckMode(value)}
-                  disabled={loading || uploading}
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <b>{tr(label)}</b>
-                  <span>{tr(hint)}</span>
-                </button>
-              ))}
-            </div>
+          {/* What the deck is for */}
+          <div className="gen2-field gen2-purpose">
+            <span className="gen2-label"><Shapes size={15} /> {tr('Mục đích')}</span>
+            <SelectMenu
+              className="gen2-purpose-select"
+              size="sm"
+              ariaLabel={tr('Mục đích')}
+              value={purpose}
+              options={DECK_PURPOSES.map((option) => ({ value: option.value, label: tr(option.label) }))}
+              onChange={setPurpose}
+              disabled={loading || uploading}
+            />
           </div>
 
           {/* File Upload Zone */}

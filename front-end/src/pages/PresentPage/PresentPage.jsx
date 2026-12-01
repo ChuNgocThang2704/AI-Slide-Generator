@@ -27,7 +27,7 @@ export default function PresentPage() {
   const channelRef = useRef(null);
 
   useEffect(() => {
-    document.title = `${tr('Màn hình khán giả')} - LecGen`;
+    document.title = `${tr('Màn hình khán giả')} - PSlide`;
     let cancelled = false;
     (async () => {
       try {

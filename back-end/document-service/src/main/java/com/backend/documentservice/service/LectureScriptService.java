@@ -23,7 +23,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Lecture script for an uploaded deck (ai-service /api/lecture-script). A feature of its own:
+ * Speaking script for an uploaded deck (ai-service /api/lecture-script). A feature of its own:
  * nothing is stored and no project is involved, the deck is read and the script handed back.
  */
 @Service

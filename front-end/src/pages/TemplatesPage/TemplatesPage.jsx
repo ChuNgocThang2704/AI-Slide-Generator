@@ -363,10 +363,10 @@ export default function TemplatesPage() {
                   <div className="template-card-content">
                     <div className="template-card-meta">
                       <div className="template-card-name" title={template.name}>{template.name || tr('Template chưa đặt tên')}</div>
-                      <span className="template-card-type">{isBuiltIn ? 'LECGEN' : 'PPTX'}</span>
+                      <span className="template-card-type">{isBuiltIn ? 'PSLIDE' : 'PPTX'}</span>
                     </div>
                     <div className="template-card-date">
-                      <Clock3 size={13} /> {isBuiltIn ? tr('Template có sẵn trong LecGen') : (formatDate(template.createdAt) || tr('Đã lưu trong thư viện'))}
+                      <Clock3 size={13} /> {isBuiltIn ? tr('Template có sẵn trong PSlide') : (formatDate(template.createdAt) || tr('Đã lưu trong thư viện'))}
                     </div>
                     <div className="template-card-actions">
                       <button type="button" className="btn btn-primary template-use-btn" onClick={() => applyTemplate(template)}>{tr('Dùng template')} <ArrowRight size={15} /></button>
@@ -418,12 +418,12 @@ export default function TemplatesPage() {
             <div className="template-detail-body">
               <div className="template-detail-preview-wrap">
                 {renderPreview(detailTemplate.template, detailTemplate.isBuiltIn, 'template-detail-preview')}
-                <span>{detailTemplate.isBuiltIn ? tr('Thiết kế LecGen') : tr('Template PowerPoint đã tải lên')}</span>
+                <span>{detailTemplate.isBuiltIn ? tr('Thiết kế PSlide') : tr('Template PowerPoint đã tải lên')}</span>
               </div>
               <div className="template-detail-info">
                 <dl className="template-detail-meta">
-                  <div><dt>{tr('Nguồn')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Có sẵn trong LecGen') : tr('Thư viện của bạn')}</dd></div>
-                  <div><dt>{tr('Định dạng')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Thiết kế LecGen') : 'PPTX / POTX'}</dd></div>
+                  <div><dt>{tr('Nguồn')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Có sẵn trong PSlide') : tr('Thư viện của bạn')}</dd></div>
+                  <div><dt>{tr('Định dạng')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Thiết kế PSlide') : 'PPTX / POTX'}</dd></div>
                   <div><dt>{tr('Số bố cục')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Tự động') : (detailTemplate.template.numSlides || '—')}</dd></div>
                   <div><dt>{tr('Trạng thái')}</dt><dd className="template-ready"><CheckCircle2 size={14} /> {tr('Sẵn sàng')}</dd></div>
                   {!detailTemplate.isBuiltIn && <div><dt>{tr('Ngày tải')}</dt><dd>{formatDate(detailTemplate.template.createdAt) || '—'}</dd></div>}

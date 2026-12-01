@@ -136,7 +136,7 @@ export default function ForgotPasswordPage() {
         <Link to="/" className="auth-logo forgot-password-logo">
           <div className="logo-icon"><Sparkles size={20} /></div>
           <span className="forgot-password-brand">
-            Lec<span className="gradient-text">Gen</span>
+            P<span className="gradient-text">Slide</span>
           </span>
         </Link>
 

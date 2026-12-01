@@ -2342,7 +2342,7 @@ export default function EditorPage() {
                     <InfoRow label={tr('Tiêu đề')} value={activeSlide?.title || '—'} stacked />
                     {activeSlide?.pedagogicalRole && (
                       <InfoRow
-                        label={tr('Vai trò bài giảng')}
+                        label={tr('Vai trò slide')}
                         value={tr(PEDAGOGICAL_ROLE_LABELS[activeSlide.pedagogicalRole] || activeSlide.pedagogicalRole)}
                       />
                     )}

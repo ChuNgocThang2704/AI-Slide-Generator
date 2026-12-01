@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ChevronDown, Clapperboard, CreditCard, FileText, Home,
+  ChevronDown, Mic, CreditCard, FileText, Home,
   LogOut, PanelLeftClose, PanelLeftOpen, Settings, Shield, Sparkles, UserRound, PanelsTopLeft,
 } from 'lucide-react';
 import { useAuthStore } from '../../store';
@@ -56,7 +56,7 @@ export default function AppSidebar() {
       label: tr('Tạo'),
       items: [
         { to: '/generate', label: tr('Tạo slide'), icon: Sparkles },
-        { to: '/script', label: tr('Kịch bản'), icon: Clapperboard },
+        { to: '/script', label: tr('Kịch bản'), icon: Mic },
       ],
     },
     {
@@ -92,9 +92,9 @@ export default function AppSidebar() {
   return (
     <aside className={`app-sidebar${collapsed ? ' is-collapsed' : ''}`}>
       <div className="app-sidebar-top">
-        <Link to="/dashboard" className="app-sidebar-brand" title="LecGen" onClick={closeProfileMenu}>
+        <Link to="/dashboard" className="app-sidebar-brand" title="PSlide" onClick={closeProfileMenu}>
           <span className="app-sidebar-logo"><Sparkles size={18} /></span>
-          <span className="app-sidebar-brand-name">Lec<span>Gen</span></span>
+          <span className="app-sidebar-brand-name">P<span>Slide</span></span>
         </Link>
         <button
           type="button"

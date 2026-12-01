@@ -78,9 +78,9 @@ export default function AdminLayout() {
       <div className={`admin-shell${collapsed ? ' is-sidebar-collapsed' : ''}`}>
         <aside className={`admin-sidebar${collapsed ? ' is-collapsed' : ''}`}>
           <div className="admin-sidebar-top">
-            <NavLink to="/admin" className="admin-sidebar-brand" title="LecGen Admin">
+            <NavLink to="/admin" className="admin-sidebar-brand" title="PSlide Admin">
               <span className="admin-sidebar-logo"><Shield size={18} /></span>
-              <span className="admin-sidebar-brand-name">Lec<span>Gen</span> Admin</span>
+              <span className="admin-sidebar-brand-name">P<span>Slide</span> Admin</span>
             </NavLink>
             <button
               type="button"

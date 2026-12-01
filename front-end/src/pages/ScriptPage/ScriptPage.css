@@ -191,9 +191,9 @@ html[data-theme='light'] .sp-missing { background: #fffbeb; border-color: #fcd34
 .sp-footer-actions { display: flex; align-items: center; gap: 10px; flex: none; }
 
 /* ── script ── */
-.sp-meta { display: grid; grid-template-columns: minmax(0, 1fr) 190px 150px auto; gap: 14px; align-items: end; }
+.sp-meta { display: grid; grid-template-columns: minmax(0, 1fr) 180px 160px 150px auto; gap: 14px; align-items: end; }
 .sp-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.sp-field label { font-size: 0.76rem; font-weight: 600; color: var(--sp-text-3); }
+.sp-field label, .sp-field-label { font-size: 0.76rem; font-weight: 600; color: var(--sp-text-3); }
 .sp-field input { height: 42px; padding: 0 12px; font-size: 0.95rem; }
 .sp-field-title input { font-weight: 600; }
 .sp-field input:disabled { opacity: .45; }

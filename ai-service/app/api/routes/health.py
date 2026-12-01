@@ -10,4 +10,4 @@ router = APIRouter(tags=["health"])
 @router.get("/", response_model=ApiResponse[ServiceInfo])
 async def root():
     """Trang chủ, dùng để kiểm tra dịch vụ còn sống."""
-    return ok({"message": "LecGen AI API", "version": "1.0.0"})
+    return ok({"message": "PSlide AI API", "version": "1.0.0"})

@@ -252,7 +252,7 @@ export default function LandingPage() {
               <div className="navbar-logo" style={{display:'flex',alignItems:'center',gap:10}}>
                 <div className="logo-icon"><Sparkles size={16}/></div>
                 <span style={{fontFamily:'Be Vietnam Pro',fontWeight:800,fontSize:'1.1rem',color:'var(--text-primary)'}}>
-                  Lec<span className="gradient-text">Gen</span>
+                  P<span className="gradient-text">Slide</span>
                 </span>
               </div>
               <p style={{color:'var(--text-secondary)',fontSize:'0.875rem',maxWidth:240,marginTop:12}}>
@@ -275,7 +275,7 @@ export default function LandingPage() {
             </div>
           </div>
           <div className="footer-bottom">
-            <span>© 2026 LecGen. Developed at PTIT.</span>
+            <span>© 2026 PSlide. Developed at PTIT.</span>
             <div className="flex gap-4">
               <a href="#">{tr('Điều khoản')}</a>
               <a href="#">{tr('Bảo mật')}</a>

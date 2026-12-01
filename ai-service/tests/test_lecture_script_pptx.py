@@ -53,14 +53,14 @@ def test_exporting_an_exported_deck_again_replaces_the_script_instead_of_adding_
 
 def test_subtitles_go_under_the_lines_when_asked():
     notes = _notes(write_script_into_deck(_deck(3), ROWS, with_subtitles=True))
-    assert notes[1].endswith("Phần sau.\nPhụ đề (English):\nFirst part.\nSecond part.")
-    assert "Phụ đề" not in _notes(write_script_into_deck(_deck(3), ROWS))[1]
+    assert notes[1].endswith("Phần sau.\nBản dịch (English):\nFirst part.\nSecond part.")
+    assert "Bản dịch" not in _notes(write_script_into_deck(_deck(3), ROWS))[1]
 
 
 def test_an_english_deck_is_labelled_in_english():
     rows = [{"scene": "Slide 1", "slide": 1, "script": "Welcome.", "alt": "Chào mừng."}]
     notes = _notes(write_script_into_deck(_deck(1), rows, language="en", with_subtitles=True))
-    assert notes[0] == "— Script —\nWelcome.\nSubtitles (Tiếng Việt):\nChào mừng."
+    assert notes[0] == "— Script —\nWelcome.\nTranslation (Tiếng Việt):\nChào mừng."
 
 
 def test_a_row_the_user_added_joins_the_slide_before_it():
