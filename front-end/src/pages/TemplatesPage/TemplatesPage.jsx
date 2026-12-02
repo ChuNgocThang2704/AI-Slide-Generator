@@ -170,7 +170,8 @@ export default function TemplatesPage() {
   };
 
   const handleUpload = (event) => {
-    const files = event.target.files;
+    // Copy the files first: clearing the input (so the same file can be picked again) also empties its FileList.
+    const files = Array.from(event.target.files || []);
     event.target.value = '';
     if (files?.length) void processFiles(files);
   };
