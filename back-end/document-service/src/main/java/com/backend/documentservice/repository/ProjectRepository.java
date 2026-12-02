@@ -16,6 +16,8 @@ import java.util.UUID;
 public interface ProjectRepository extends JpaRepository<Project, UUID> {
     Page<Project> findByOwnerIdAndNameContainingIgnoreCase(UUID ownerId, String name, Pageable pageable);
     Page<Project> findByOwnerId(UUID ownerId, Pageable pageable);
+    Page<Project> findByOwnerIdAndStatus(UUID ownerId, Integer status, Pageable pageable);
+    Page<Project> findByOwnerIdAndNameContainingIgnoreCaseAndStatus(UUID ownerId, String name, Integer status, Pageable pageable);
 
     @Query("SELECT COUNT(p) FROM Project p WHERE p.createdAt < :date")
     long countProjectsBefore(@Param("date") Instant date);
