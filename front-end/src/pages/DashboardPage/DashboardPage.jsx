@@ -19,14 +19,12 @@ import {
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import {
-  filterProjectsByStatus,
   MAX_PROJECT_NAME_LENGTH,
   normalizeProjectName,
   PROJECT_SORT_OPTIONS,
   PROJECT_STATUS_FILTERS,
   projectNameError,
   projectStatusGroup,
-  sortProjects,
 } from '../../utils/projectLibrary';
 
 const PLAN_INFO = {
@@ -50,6 +48,7 @@ const getStatusBadge = (status, tr) => {
   return mapping[key] || { label: tr('Đang xử lý...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
 };
 const PAGE_SIZE = 12;
+const RECENT_LIMIT = 8;
 const MAX_PREVIEW_SLIDES = 4;
 
 const looksLikePromptName = (value) => {
@@ -183,7 +182,12 @@ export default function DashboardPage() {
         // are being fetched after returning to the dashboard.
         setPreviewById({});
       }
-      const data = await projectService.getAll(page, PAGE_SIZE, search.trim());
+      // Tab "Gần đây" luôn lấy 8 bài cập nhật mới nhất của toàn bộ danh sách.
+      const recent = activeTab === 'recent';
+      const data = await projectService.getAll(recent ? 0 : page, recent ? RECENT_LIMIT : PAGE_SIZE, search.trim(), {
+        status: statusFilter,
+        sort: recent ? 'updatedAt:desc' : sort,
+      });
       console.log('Projects loaded:', data);
       if (data.items) {
         let items = data.items;
@@ -232,7 +236,7 @@ export default function DashboardPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [addToast, page, search, setProjects]);
+  }, [activeTab, addToast, page, search, setProjects, sort, statusFilter]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadProjects(), search ? 300 : 0);
@@ -314,11 +318,8 @@ export default function DashboardPage() {
     return () => { cancelled = true; };
   }, [projects, previewById]);
 
-  const filtered = useMemo(() => {
-    const matching = filterProjectsByStatus(projects, statusFilter, progressById);
-    const sorted = sortProjects(matching, activeTab === 'recent' ? 'updatedAt:desc' : sort, locale);
-    return activeTab === 'recent' ? sorted.slice(0, 8) : sorted;
-  }, [activeTab, locale, progressById, projects, sort, statusFilter]);
+  // Lọc trạng thái và sắp xếp đã do server làm trên toàn bộ danh sách, giữ nguyên thứ tự nhận về.
+  const filtered = projects;
 
   const visibleIds = useMemo(() => filtered.map((project) => project.id), [filtered]);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
@@ -620,7 +621,7 @@ export default function DashboardPage() {
               ariaLabel={tr('Sắp xếp bài trình chiếu')}
               value={sort}
               options={PROJECT_SORT_OPTIONS.map((option) => ({ value: option.value, label: tr(option.label) }))}
-              onChange={setSort}
+              onChange={(next) => { setSort(next); setPage(0); setSelectedIds(new Set()); }}
               disabled={activeTab === 'recent'}
             />
           </div>

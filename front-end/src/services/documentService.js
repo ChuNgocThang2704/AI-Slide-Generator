@@ -91,10 +91,17 @@ export const projectService = {
   },
 
   // Lấy danh sách projects của user
-  async getAll(page = 0, size = 10, search = '') {
-    const response = await apiClient.get('/document/projects', {
-      params: { page, size, search },
-    });
+  // `status` (all|processing|completed|failed) và `sort` ("trường:asc|desc") được lọc/sắp xếp ở server
+  // để áp dụng cho cả danh sách chứ không chỉ trang đang xem.
+  async getAll(page = 0, size = 10, search = '', { status = 'all', sort = '' } = {}) {
+    const [sortBy, sortDirection] = String(sort || '').split(':');
+    const params = { page, size, search };
+    if (status && status !== 'all') params.status = status;
+    if (sortBy) {
+      params.sortBy = sortBy;
+      params.sortDirection = sortDirection || 'asc';
+    }
+    const response = await apiClient.get('/document/projects', { params });
     return normalizeApiResponse(response.data);
   },
 

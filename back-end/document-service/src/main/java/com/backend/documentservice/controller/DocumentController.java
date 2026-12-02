@@ -130,11 +130,14 @@ public class DocumentController {
     @GetMapping("/projects")
     public ApiResponse<PageResponse<ProjectResponse>> getAllProjects(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortDirection,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
         return ApiResponse.<PageResponse<ProjectResponse>>builder()
-                .data(projectService.getProjectsByUser(currentUserId(), search, page, size))
+                .data(projectService.getProjectsByUser(currentUserId(), search, status, sortBy, sortDirection, page, size))
                 .build();
     }
 

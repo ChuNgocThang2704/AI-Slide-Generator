@@ -725,18 +725,35 @@ public class ProjectService {
         projectRepository.save(project);
     }
 
-    @Cacheable(key = "#userId.toString() + #search + #page + #size")
-    public PageResponse<ProjectResponse> getProjectsByUser(UUID userId, String search, int page, int size) {
-        log.info("[document-service] lấy danh sách project phân trang cho user: {}, search: {}, page: {}, size: {}", userId, search, page, size);
-        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        
+    /**
+     * Danh sách phân trang của user. Lọc theo trạng thái và sắp xếp được thực hiện ở cơ sở dữ liệu
+     * để áp dụng cho cả danh sách, không chỉ riêng trang đang xem.
+     *
+     * @param status        all (hoặc rỗng) | processing | completed | failed
+     * @param sortBy        name | createdAt | updatedAt (khác thì dùng createdAt)
+     * @param sortDirection asc | desc (khác thì dùng desc)
+     */
+    @Cacheable(key = "#userId.toString() + '|' + #search + '|' + #status + '|' + #sortBy + '|' + #sortDirection + '|' + #page + '|' + #size")
+    public PageResponse<ProjectResponse> getProjectsByUser(
+            UUID userId, String search, String status, String sortBy, String sortDirection, int page, int size) {
+        log.info("[document-service] lấy danh sách project phân trang cho user: {}, search: {}, status: {}, sort: {} {}, page: {}, size: {}",
+                userId, search, status, sortBy, sortDirection, page, size);
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)),
+                projectListSort(sortBy, sortDirection));
+        Integer statusCode = projectStatusCode(status);
+
         Page<Project> projectPage;
-        if (search != null && !search.isBlank()) {
+        boolean hasSearch = search != null && !search.isBlank();
+        if (hasSearch && statusCode != null) {
+            projectPage = projectRepository.findByOwnerIdAndNameContainingIgnoreCaseAndStatus(userId, search, statusCode, pageable);
+        } else if (hasSearch) {
             projectPage = projectRepository.findByOwnerIdAndNameContainingIgnoreCase(userId, search, pageable);
+        } else if (statusCode != null) {
+            projectPage = projectRepository.findByOwnerIdAndStatus(userId, statusCode, pageable);
         } else {
             projectPage = projectRepository.findByOwnerId(userId, pageable);
         }
-        
+
         return PageResponse.<ProjectResponse>builder()
                 .page(projectPage.getNumber())
                 .size(projectPage.getSize())
@@ -744,6 +761,35 @@ public class ProjectService {
                 .totalPages(projectPage.getTotalPages())
                 .items(projectPage.getContent().stream().map(projectMapper::toDto).collect(Collectors.toList()))
                 .build();
+    }
+
+    /** Chỉ cho sắp xếp theo các cột đã biết; tên không phân biệt hoa thường, cùng giá trị thì mới tạo trước. */
+    static Sort projectListSort(String sortBy, String sortDirection) {
+        String field = switch (sortBy == null ? "" : sortBy) {
+            case "name", "updatedAt", "createdAt" -> sortBy;
+            default -> "createdAt";
+        };
+        Sort.Direction direction = "asc".equalsIgnoreCase(sortDirection) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort.Order main = new Sort.Order(direction, field);
+        if ("name".equals(field)) {
+            main = main.ignoreCase();
+        }
+        return "createdAt".equals(field)
+                ? Sort.by(main)
+                : Sort.by(main, Sort.Order.desc("createdAt"));
+    }
+
+    /** processing = đang tạo (CREATE), completed = DONE, failed = FAILED; giá trị khác hoặc rỗng = không lọc. */
+    static Integer projectStatusCode(String status) {
+        if (status == null) {
+            return null;
+        }
+        return switch (status.trim().toLowerCase()) {
+            case "processing" -> Constants.PROJECT_STATUS.CREATE;
+            case "completed" -> Constants.PROJECT_STATUS.DONE;
+            case "failed" -> Constants.PROJECT_STATUS.FAILED;
+            default -> null;
+        };
     }
 
     public ProjectResponse getProjectDetail(UUID id, UUID userId) {
