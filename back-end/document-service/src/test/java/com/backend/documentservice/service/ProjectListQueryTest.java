@@ -1,6 +1,5 @@
 package com.backend.documentservice.service;
 
-import com.backend.documentservice.entity.Project;
 import com.backend.documentservice.mapper.ProjectMapper;
 import com.backend.documentservice.repository.ProjectRepository;
 import com.backend.documentservice.util.Constants;
@@ -11,7 +10,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -24,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -40,11 +39,10 @@ class ProjectListQueryTest {
 
     @BeforeEach
     void emptyPageForEveryQuery() {
-        Page<Project> empty = new PageImpl<>(List.of());
-        lenient().when(projectRepository.findByOwnerId(any(), any(Pageable.class))).thenReturn(empty);
-        lenient().when(projectRepository.findByOwnerIdAndStatus(any(), any(), any(Pageable.class))).thenReturn(empty);
-        lenient().when(projectRepository.findByOwnerIdAndNameContainingIgnoreCase(any(), any(), any(Pageable.class))).thenReturn(empty);
-        lenient().when(projectRepository.findByOwnerIdAndNameContainingIgnoreCaseAndStatus(any(), any(), any(), any(Pageable.class))).thenReturn(empty);
+        lenient().when(projectRepository.findByOwnerId(any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+        lenient().when(projectRepository.findByOwnerIdAndFilters(any(), any(), any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
     }
 
     @Test
@@ -55,31 +53,39 @@ class ProjectListQueryTest {
         verify(projectRepository).findByOwnerId(eq(USER), pageable.capture());
         assertEquals(Sort.by(Sort.Order.desc("createdAt")), pageable.getValue().getSort());
         assertEquals(12, pageable.getValue().getPageSize());
-    }
-
-    @Test
-    void statusFilterUsesStatusQueryNotJustTheCurrentPage() {
-        projectService.getProjectsByUser(USER, "", "completed", null, null, 2, 12);
-
-        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(projectRepository).findByOwnerIdAndStatus(eq(USER), eq(Constants.PROJECT_STATUS.DONE), pageable.capture());
-        assertEquals(2, pageable.getValue().getPageNumber());
         verifyNoMoreInteractions(projectRepository);
     }
 
     @Test
-    void searchAndStatusAreCombined() {
-        projectService.getProjectsByUser(USER, "ielts", "failed", null, null, 0, 12);
+    void statusFilterIsPassedToTheQueryNotAppliedToTheCurrentPage() {
+        projectService.getProjectsByUser(USER, "", "completed", null, null, 2, 12);
 
-        verify(projectRepository).findByOwnerIdAndNameContainingIgnoreCaseAndStatus(
-                eq(USER), eq("ielts"), eq(Constants.PROJECT_STATUS.FAILED), any(Pageable.class));
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(projectRepository).findByOwnerIdAndFilters(eq(USER), isNull(), eq(Constants.PROJECT_STATUS.DONE), pageable.capture());
+        assertEquals(2, pageable.getValue().getPageNumber());
     }
 
     @Test
-    void searchAloneStillWorks() {
+    void searchAndStatusAreCombinedInOneQuery() {
+        projectService.getProjectsByUser(USER, "ielts", "failed", null, null, 0, 12);
+
+        verify(projectRepository).findByOwnerIdAndFilters(
+                eq(USER), eq("%ielts%"), eq(Constants.PROJECT_STATUS.FAILED), any(Pageable.class));
+    }
+
+    @Test
+    void allStatusMeansNoStatusFilter() {
         projectService.getProjectsByUser(USER, "ielts", "all", null, null, 0, 12);
 
-        verify(projectRepository).findByOwnerIdAndNameContainingIgnoreCase(eq(USER), eq("ielts"), any(Pageable.class));
+        verify(projectRepository).findByOwnerIdAndFilters(eq(USER), eq("%ielts%"), isNull(), any(Pageable.class));
+    }
+
+    @Test
+    void wildcardsTypedByTheUserAreTreatedAsPlainText() {
+        assertEquals("%100!%!_done%", ProjectService.nameLikePattern("100%_done"));
+        assertEquals("%a!!b%", ProjectService.nameLikePattern("a!b"));
+        assertNull(ProjectService.nameLikePattern("   "));
+        assertNull(ProjectService.nameLikePattern(null));
     }
 
     @Test
