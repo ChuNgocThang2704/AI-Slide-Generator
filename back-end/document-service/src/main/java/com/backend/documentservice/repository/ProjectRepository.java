@@ -14,10 +14,22 @@ import java.util.UUID;
 
 @Repository
 public interface ProjectRepository extends JpaRepository<Project, UUID> {
-    Page<Project> findByOwnerIdAndNameContainingIgnoreCase(UUID ownerId, String name, Pageable pageable);
     Page<Project> findByOwnerId(UUID ownerId, Pageable pageable);
-    Page<Project> findByOwnerIdAndStatus(UUID ownerId, Integer status, Pageable pageable);
-    Page<Project> findByOwnerIdAndNameContainingIgnoreCaseAndStatus(UUID ownerId, String name, Integer status, Pageable pageable);
+
+    /**
+     * Danh sách của một user khi có lọc theo tên và/hoặc trạng thái (một trong hai có thể null).
+     * {@code namePattern} là mẫu LIKE đã thêm % hai đầu, ký tự thoát là '!'.
+     */
+    @Query("""
+            SELECT p FROM Project p
+            WHERE p.ownerId = :ownerId
+              AND (:namePattern IS NULL OR LOWER(p.name) LIKE LOWER(:namePattern) ESCAPE '!')
+              AND (:status IS NULL OR p.status = :status)
+            """)
+    Page<Project> findByOwnerIdAndFilters(@Param("ownerId") UUID ownerId,
+                                          @Param("namePattern") String namePattern,
+                                          @Param("status") Integer status,
+                                          Pageable pageable);
 
     @Query("SELECT COUNT(p) FROM Project p WHERE p.createdAt < :date")
     long countProjectsBefore(@Param("date") Instant date);

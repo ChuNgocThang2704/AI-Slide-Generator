@@ -740,19 +740,12 @@ public class ProjectService {
                 userId, search, status, sortBy, sortDirection, page, size);
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)),
                 projectListSort(sortBy, sortDirection));
+        String namePattern = nameLikePattern(search);
         Integer statusCode = projectStatusCode(status);
 
-        Page<Project> projectPage;
-        boolean hasSearch = search != null && !search.isBlank();
-        if (hasSearch && statusCode != null) {
-            projectPage = projectRepository.findByOwnerIdAndNameContainingIgnoreCaseAndStatus(userId, search, statusCode, pageable);
-        } else if (hasSearch) {
-            projectPage = projectRepository.findByOwnerIdAndNameContainingIgnoreCase(userId, search, pageable);
-        } else if (statusCode != null) {
-            projectPage = projectRepository.findByOwnerIdAndStatus(userId, statusCode, pageable);
-        } else {
-            projectPage = projectRepository.findByOwnerId(userId, pageable);
-        }
+        Page<Project> projectPage = (namePattern == null && statusCode == null)
+                ? projectRepository.findByOwnerId(userId, pageable)
+                : projectRepository.findByOwnerIdAndFilters(userId, namePattern, statusCode, pageable);
 
         return PageResponse.<ProjectResponse>builder()
                 .page(projectPage.getNumber())
@@ -761,6 +754,15 @@ public class ProjectService {
                 .totalPages(projectPage.getTotalPages())
                 .items(projectPage.getContent().stream().map(projectMapper::toDto).collect(Collectors.toList()))
                 .build();
+    }
+
+    /** Mẫu LIKE "chứa từ khóa"; % và _ người dùng gõ được coi là ký tự thường. Rỗng thì không lọc theo tên. */
+    static String nameLikePattern(String search) {
+        if (search == null || search.isBlank()) {
+            return null;
+        }
+        String escaped = search.trim().replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return "%" + escaped + "%";
     }
 
     /** Chỉ cho sắp xếp theo các cột đã biết; tên không phân biệt hoa thường, cùng giá trị thì mới tạo trước. */
