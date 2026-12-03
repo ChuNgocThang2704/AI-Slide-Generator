@@ -36,6 +36,7 @@ public class ApplicationInitConfig {
             log.info("Start initializing subscription-service packages and features...");
             migratePackageBillingCycleConstraint();
             migrateUserSubscriptionVersions();
+            migrateLegacyPaymentStatuses();
             retireUnusedFeatureKeys();
 
             // 1. Khởi tạo Gói FREE ($0 USD / 0 VNĐ)
@@ -189,6 +190,29 @@ public class ApplicationInitConfig {
         int updated = jdbcTemplate.update("UPDATE user_subscriptions SET version = 0 WHERE version IS NULL");
         if (updated > 0) {
             log.info("Backfilled optimistic-lock version for {} subscription(s).", updated);
+        }
+    }
+
+    /**
+     * Gives a payment status to transactions created before the payment_status column existed, so the
+     * statistics no longer show them as "unclassified". A row counts as paid when it has a paid_at time or
+     * was ever active (ACTIVE, or CANCELED by the user after being active); every other row never reached
+     * a paid state and is marked EXPIRED. Only rows with no payment status are touched, so it is safe to
+     * run on every start and never overwrites a status set by the payment flow.
+     */
+    private void migrateLegacyPaymentStatuses() {
+        int updated = jdbcTemplate.update("""
+                UPDATE user_subscriptions
+                SET payment_status = CASE
+                        WHEN paid_at IS NOT NULL OR status IN (?, ?) THEN ?
+                        ELSE ?
+                    END
+                WHERE order_code IS NOT NULL AND payment_status IS NULL
+                """,
+                Constants.SUBSCRIPTION_STATUS.ACTIVE, Constants.SUBSCRIPTION_STATUS.CANCELED,
+                Constants.PAYMENT_STATUS.SUCCESS, Constants.PAYMENT_STATUS.EXPIRED);
+        if (updated > 0) {
+            log.info("Backfilled payment status for {} legacy transaction(s).", updated);
         }
     }
 

@@ -419,7 +419,7 @@ public class StatisticService {
             long previous = range.getOrDefault("previous_value", 0L);
 
             Map<String, Object> userMap = new HashMap<>();
-            userMap.put("email", emailMap.getOrDefault(userId, "unknown@user.com"));
+            userMap.put("email", emailMap.getOrDefault(userId, "Tài khoản đã xóa"));
             userMap.put("package_tier", packageMap.getOrDefault(userId, "FREE"));
             userMap.put("slides_count", current);
             userMap.put("previous_count", previous);
