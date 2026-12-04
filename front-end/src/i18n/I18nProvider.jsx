@@ -1153,6 +1153,15 @@ const ENGLISH = {
   'Số bài': 'Decks',
   'Chưa có bài nào được tạo trong khoảng đã chọn': 'No deck was created in the selected range',
   'Không thể xuất báo cáo': 'Could not export the report',
+  'Bản sao': 'Copy',
+  'Nhân bản': 'Duplicate',
+  'Nhân bản {{name}}': 'Duplicate {{name}}',
+  'Nhân bản bài trình chiếu': 'Duplicate presentation',
+  'Tạo một bản sao đầy đủ của "{{name}}"?': 'Create a complete copy of "{{name}}"?',
+  'Tạo bản sao': 'Create copy',
+  'Đã tạo bản sao "{{name}}"': 'Created copy "{{name}}"',
+  'Bài trình chiếu này chưa có slide để nhân bản': 'This presentation has no slides to duplicate',
+  'Không thể nhân bản bài trình chiếu': 'Could not duplicate the presentation',
 };
 
 const readInitialLanguage = () => {
