@@ -1225,6 +1225,18 @@ const ENGLISH = {
   'Chọn tất cả slide': 'Select all slides',
   'Căn giữa slide theo chiều ngang': 'Center on slide horizontally',
   'Căn giữa slide theo chiều dọc': 'Center on slide vertically',
+  'Thao tác với tài khoản': 'Account actions',
+  'Chỉnh sửa': 'Edit',
+  'Sao chép email': 'Copy email',
+  'Đã sao chép email': 'Email copied',
+  'Không thể sao chép email': 'Could not copy the email',
+  'Chuyển thành User': 'Change to User',
+  'Thao tác với gói cước': 'Plan actions',
+  'Sửa giá': 'Edit price',
+  'Sao chép mã gói': 'Copy plan code',
+  'Đã sao chép mã gói': 'Plan code copied',
+  'Không thể sao chép mã gói': 'Could not copy the plan code',
+  'Tải lại danh sách': 'Reload list',
 };
 
 const readInitialLanguage = () => {
