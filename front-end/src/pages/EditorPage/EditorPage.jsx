@@ -32,12 +32,14 @@ import {
   LayoutTemplate, Check, Loader2, Maximize2, Minimize2,
   Info, Palette, Save, Sparkles, X, FileText, Play, Presentation, Cloud, CloudOff,
   Undo2, Redo2, Copy, Trash2, GripVertical, Plus, ZoomIn, ZoomOut, UploadCloud,
-  ImagePlus, Scissors, Type, BarChart3, MonitorPlay, Hash, AlertCircle
+  ImagePlus, Scissors, Type, BarChart3, MonitorPlay, Hash, AlertCircle,
+  ArrowUp, ArrowDown, ArrowUpToLine, ArrowDownToLine
 } from 'lucide-react';
 import { GenerationPreview, GenerationSteps } from '../../components/generation/GenerationProgress';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import './EditorPage.css';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 import PlanLocked from '../../components/common/PlanLocked';
 import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 
@@ -187,6 +189,7 @@ export default function EditorPage() {
   const { addToast } = useUIStore();
   const { tr } = useI18n();
   const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
+  const { openMenu: openSlideMenu, contextMenu: slideContextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với slide') });
 
   // ── State ──
   const [activeIdx, setActiveIdx] = useState(0);
@@ -1269,6 +1272,26 @@ export default function EditorPage() {
     }
   }, []);
 
+  // Right-click on a slide thumbnail: the slide becomes the active one, then the menu acts on it.
+  const openThumbnailMenu = (event, index) => {
+    if (!selectedSlideIndexes.has(index)) {
+      setActiveIdx(index);
+      setSelectedSlideIndexes(new Set([index]));
+      slideSelectionAnchorRef.current = index;
+    }
+    const last = slides.length - 1;
+    openSlideMenu(event, [
+      { id: 'add-before', label: tr('Thêm slide phía trên'), icon: ArrowUpToLine, onSelect: () => addSlide(index - 1) },
+      { id: 'add-after', label: tr('Thêm slide phía dưới'), icon: ArrowDownToLine, onSelect: () => addSlide(index) },
+      { id: 'duplicate', label: tr('Nhân bản slide'), icon: Copy, onSelect: () => duplicateSlide(index) },
+      { type: 'separator' },
+      { id: 'move-up', label: tr('Di chuyển lên'), icon: ArrowUp, disabled: index === 0, onSelect: () => reorderSlides(index, index - 1) },
+      { id: 'move-down', label: tr('Di chuyển xuống'), icon: ArrowDown, disabled: index === last, onSelect: () => reorderSlides(index, index + 1) },
+      { type: 'separator' },
+      { id: 'delete', label: tr('Xóa slide'), icon: Trash2, danger: true, disabled: slides.length <= 1, onSelect: () => deleteSlide(index) },
+    ]);
+  };
+
   const handleTabClick = (tabId) => {
     if (rightTab === tabId) {
       setRightTab(null);
@@ -1888,6 +1911,7 @@ export default function EditorPage() {
                 }}
                 onDragEnd={() => setDraggedSlideIndex(null)}
                 onClick={(event) => selectThumbnail(event, i)}
+                onContextMenu={(event) => openThumbnailMenu(event, i)}
               >
                 <span className="thumb2-num">{i + 1}</span>
                 <div className="thumb2-preview">
@@ -2400,6 +2424,7 @@ export default function EditorPage() {
           </div>
         ))}
       </div>
+      {slideContextMenu}
       {presenting && activeSlide && (
         <div
           ref={presentationRef}
