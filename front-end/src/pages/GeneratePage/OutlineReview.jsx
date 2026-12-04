@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import {
   ArrowLeft, ArrowUp, ArrowDown, Trash2, Plus, GripVertical, Sparkles, Wand2, Loader2, FileText, ListChecks,
+  ArrowUpToLine, ArrowDownToLine, Copy,
 } from 'lucide-react';
 import { projectService } from '../../services/documentService';
 import { useUIStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
+import { useContextMenu } from '../../components/common/useContextMenu';
 import { moveOutlineSlideTo, nextOutlineKey, toOutlineSlides } from '../../utils/outlineOrder';
 
 // What each slide of a planned outline is for, as shown to the user while reviewing it.
@@ -44,6 +46,7 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
   // How many more times the AI may revise this outline (the server counts and enforces it); null until known.
   const [revisionsLeft, setRevisionsLeft] = useState(null);
   const outOfRevisions = revisionsLeft === 0;
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với slide trong dàn ý') });
 
   const slides = draft.slides;
   const last = slides.length - 1;
@@ -65,11 +68,35 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
     ...current,
     slides: current.slides.filter((_, i) => i !== index || i === 0 || i === current.slides.length - 1),
   }));
-  const add = () => setDraft((current) => {
+  const insertAt = (position, slide = { source_index: null, title: '', purpose: '', role: '' }) => setDraft((current) => {
+    if (current.slides.length >= MAX_SLIDES) return current;
     const next = [...current.slides];
-    next.splice(next.length - 1, 0, { key: nextOutlineKey(), source_index: null, title: '', purpose: '', role: '' });
+    const at = Math.max(1, Math.min(position, next.length - 1));
+    next.splice(at, 0, { ...slide, key: nextOutlineKey() });
     return { ...current, slides: next };
   });
+  const add = () => insertAt(slides.length - 1);
+  const duplicate = (index) => {
+    const { title, purpose, role } = slides[index];
+    insertAt(index + 1, { source_index: null, title, purpose, role });
+  };
+
+  // Right-click on a row (not inside its text fields, where the browser's own menu is the useful one).
+  const openRowMenu = (event, index) => {
+    if (event.target.closest('input, textarea')) return;
+    const fixed = index === 0 || index === last;
+    const full = slides.length >= MAX_SLIDES;
+    openMenu(event, [
+      { id: 'add-above', label: tr('Thêm slide phía trên'), icon: ArrowUpToLine, disabled: revising || full || index === 0, onSelect: () => insertAt(index) },
+      { id: 'add-below', label: tr('Thêm slide phía dưới'), icon: ArrowDownToLine, disabled: revising || full || index === last, onSelect: () => insertAt(index + 1) },
+      { id: 'duplicate', label: tr('Nhân bản slide'), icon: Copy, disabled: revising || full || fixed, onSelect: () => duplicate(index) },
+      { type: 'separator' },
+      { id: 'up', label: tr('Đưa lên'), icon: ArrowUp, disabled: revising || fixed || index <= 1, onSelect: () => move(index, -1) },
+      { id: 'down', label: tr('Đưa xuống'), icon: ArrowDown, disabled: revising || fixed || index >= last - 1, onSelect: () => move(index, 1) },
+      { type: 'separator' },
+      { id: 'delete', label: tr('Xóa slide'), icon: Trash2, danger: true, disabled: revising || fixed, onSelect: () => remove(index) },
+    ]);
+  };
   const drop = () => {
     if (drag.from != null && drag.gap != null) {
       setDraft((current) => ({ ...current, slides: moveOutlineSlideTo(current.slides, drag.from, drag.gap) }));
@@ -164,6 +191,7 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
                 onDragOver={(event) => dragOver(event, index)}
                 onDrop={(event) => { event.preventDefault(); drop(); }}
                 onDragEnd={() => setDrag({ armed: null, from: null, gap: null })}
+                onContextMenu={(event) => openRowMenu(event, index)}
               >
                 {fixed ? (
                   <span className="outline-grip is-fixed" aria-hidden="true" />
@@ -272,6 +300,7 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
           </button>
         </aside>
       </div>
+      {contextMenu}
     </div>
   );
 }
