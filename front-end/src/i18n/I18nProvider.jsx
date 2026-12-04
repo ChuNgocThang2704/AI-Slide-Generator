@@ -1219,6 +1219,7 @@ const ENGLISH = {
   'Thao tác với tài liệu': 'Document actions',
   'Mở tệp': 'Open file',
   'Xóa {{count}} tài liệu đã chọn': 'Delete {{count}} selected documents',
+  'Thao tác với template': 'Template actions',
 };
 
 const readInitialLanguage = () => {
