@@ -264,7 +264,7 @@ export default function AuthPage({ mode = 'login' }) {
                   type="button"
                   className="demo-btn"
                   onClick={() => {
-                    setForm({ name: 'Demo User', email: 'demo@lecgen.ai', password: '123456' });
+                    setForm({ name: 'Demo User', email: 'demo@pslide.ai', password: '123456' });
                     setTimeout(() => document.getElementById('auth-submit')?.click(), 100);
                   }}
                 >

@@ -1,6 +1,6 @@
 # Current deployment (VM with HTTPS)
 
-Host: `datn@72.155.73.119`; directory: `/opt/pslide`. Vercel serves the frontend (`pslide.vercel.app`, `lecgen.vercel.app`)
+Host: `datn@72.155.73.119`; directory: `/opt/pslide`. Vercel serves the frontend (`pslide.vercel.app`)
 and forwards `/api` and `/outputs` to `https://72-155-73-119.sslip.io` (Caddy, certificate renewed by itself; `SITE_ADDRESS` in `.env`).
 
 ```sh

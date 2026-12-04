@@ -44,7 +44,7 @@ export default function PresentPage() {
   }, [id, tr]);
 
   useEffect(() => {
-    const channel = new BroadcastChannel(`lecgen-present-${id}`);
+    const channel = new BroadcastChannel(`pslide-present-${id}`);
     channelRef.current = channel;
     channel.onmessage = (event) => {
       const message = event.data || {};

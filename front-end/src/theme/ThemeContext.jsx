@@ -1,7 +1,7 @@
 import React from 'react';
 import { ThemeContext } from './themeContext';
 
-const STORAGE_KEY = 'lecgen.theme';
+const STORAGE_KEY = 'pslide.theme';
 
 function readInitialTheme() {
   try {

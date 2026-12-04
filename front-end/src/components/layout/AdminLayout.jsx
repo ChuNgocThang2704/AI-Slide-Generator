@@ -12,7 +12,7 @@ import DialogHost from '../common/DialogHost';
 import UpdateNotice from '../common/UpdateNotice';
 import './AdminLayout.css';
 
-const STORAGE_KEY = 'lecgen.admin-sidebar-collapsed';
+const STORAGE_KEY = 'pslide.admin-sidebar-collapsed';
 
 const NAV_GROUPS = [
   {

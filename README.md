@@ -13,6 +13,12 @@ Chức năng chính:
 - Quản lý bài trình chiếu, tài liệu, mẫu slide, mẫu PowerPoint riêng; gói dịch vụ, thanh toán PayOS/Stripe.
 - Thống kê cá nhân; khu vực quản trị người dùng, gói, doanh thu, hoạt động.
 
+## Video demo
+
+[![Video demo PSlide](https://img.youtube.com/vi/M_4pqpqkHSc/maxresdefault.jpg)](https://www.youtube.com/watch?v=M_4pqpqkHSc)
+
+Bấm vào ảnh để xem trên YouTube.
+
 ## Kiến trúc
 
 ```mermaid
