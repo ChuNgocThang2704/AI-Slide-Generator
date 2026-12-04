@@ -8,17 +8,19 @@ import ElementCanvas from '../../components/slides/ElementCanvas';
 import SelectMenu from '../../components/common/SelectMenu';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
+import { duplicateProject as duplicateProjectDeck, EMPTY_PROJECT_COPY } from '../../utils/projectDuplicate';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud,
-  ArrowUpDown, Check, ListFilter, Pencil, X,
+  ArrowUpDown, Check, Copy, ListFilter, Pencil, X,
 } from 'lucide-react';
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import {
+  duplicateProjectName,
   MAX_PROJECT_NAME_LENGTH,
   normalizeProjectName,
   PROJECT_SORT_OPTIONS,
@@ -165,6 +167,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(null);
   const [renamingId, setRenamingId] = useState(null);
+  const [duplicatingId, setDuplicatingId] = useState(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
@@ -473,6 +476,31 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDuplicate = async (project, displayName, event) => {
+    event.stopPropagation();
+    const name = duplicateProjectName(displayName, tr('Bản sao'));
+    const confirmed = await confirmDialog({
+      title: tr('Nhân bản bài trình chiếu'),
+      message: tr('Tạo một bản sao đầy đủ của "{{name}}"?', { name: displayName }),
+      confirmLabel: tr('Tạo bản sao'),
+    });
+    if (!confirmed) return;
+
+    setDuplicatingId(project.id);
+    try {
+      const copy = await duplicateProjectDeck({ project, name, service: projectService });
+      await loadProjects({ silent: true });
+      addToast(tr('Đã tạo bản sao "{{name}}"', { name: copy.name }), 'success');
+    } catch (errorResponse) {
+      const message = errorResponse?.code === EMPTY_PROJECT_COPY
+        ? tr('Bài trình chiếu này chưa có slide để nhân bản')
+        : errorResponse?.message || tr('Không thể nhân bản bài trình chiếu');
+      addToast(message, 'error');
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+
   const handleOpen = (pres) => {
     navigate(`/editor/${pres.id}`);
   };
@@ -740,10 +768,15 @@ export default function DashboardPage() {
                     <div className="pres-info-top">
                       <h4 className="pres-title-text">{displayName}</h4>
                       <div className="pres-card-actions">
+                        {isCompleted && (
+                          <button className="pres-duplicate-btn" onClick={(event) => void handleDuplicate(pres, displayName, event)} title={tr('Nhân bản')} aria-label={tr('Nhân bản {{name}}', { name: displayName })} disabled={duplicatingId === pres.id}>
+                            {duplicatingId === pres.id ? <Loader2 size={14} className="spin" /> : <Copy size={14} />}
+                          </button>
+                        )}
                         <button className="pres-rename-btn" onClick={(event) => void handleRename(pres, displayName, event)} title={tr('Đổi tên')} aria-label={tr('Đổi tên {{name}}', { name: displayName })} disabled={renamingId === pres.id}>
                           {renamingId === pres.id ? <Loader2 size={14} className="spin" /> : <Pencil size={14} />}
                         </button>
-                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id}>
+                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id || duplicatingId === pres.id}>
                           {deleting === pres.id ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                         </button>
                       </div>
