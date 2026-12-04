@@ -364,8 +364,8 @@ export default function ElementCanvas({
     ]);
   };
 
-  const alignSelection = (mode) => {
-    const patches = alignPatches(latest.current.elements, selectionIds, mode);
+  const alignSelection = (mode, ids = selectionIds) => {
+    const patches = alignPatches(latest.current.elements, ids, mode);
     if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
   };
 
@@ -374,15 +374,15 @@ export default function ElementCanvas({
     if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
   };
 
-  const groupSelection = () => {
-    const next = groupElements(latest.current.elements, selectionIds);
+  const groupSelection = (ids = selectionIds) => {
+    const next = groupElements(latest.current.elements, ids);
     if (next === latest.current.elements) return;
     commit(next);
-    selectMany(expandToGroups(next, selectionIds));
+    selectMany(expandToGroups(next, ids));
   };
 
-  const ungroupSelection = () => {
-    commit(ungroupElements(latest.current.elements, selectionIds));
+  const ungroupSelection = (ids = selectionIds) => {
+    commit(ungroupElements(latest.current.elements, ids));
   };
 
   // Dragging one member of a multi-selection or of a group moves all of them together.
@@ -909,8 +909,8 @@ export default function ElementCanvas({
               canUngroup={hasGroup(elements, selectionIds)}
               onAlign={alignSelection}
               onDistribute={distributeSelection}
-              onGroup={groupSelection}
-              onUngroup={ungroupSelection}
+              onGroup={() => groupSelection()}
+              onUngroup={() => ungroupSelection()}
             />
           )}
         </span>
