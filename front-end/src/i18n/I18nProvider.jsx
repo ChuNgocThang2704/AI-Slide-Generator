@@ -1202,6 +1202,10 @@ const ENGLISH = {
   'Chưa có nhật ký AI': 'No AI logs yet',
   'Nhật ký sẽ xuất hiện khi AI bắt đầu xử lý bài trình chiếu.': 'Logs will appear when AI starts processing the presentation.',
   '{{count}} bước xử lý': '{{count}} processing steps',
+  'Thao tác với bài trình chiếu': 'Presentation actions',
+  'Lịch sử tiến trình AI': 'AI progress history',
+  'Chọn': 'Select',
+  'Bỏ chọn': 'Deselect',
 };
 
 const readInitialLanguage = () => {
