@@ -6,11 +6,12 @@ import { useDocumentStore, useUIStore } from '../../store';
 import { documentService } from '../../services/documentService';
 import { useI18n } from '../../i18n/I18nContext';
 import {
-  AlertCircle, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, FileText,
+  AlertCircle, ArrowUpDown, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, FileText, Info,
   HardDrive, Loader2, Plus, RefreshCw, Search, Sparkles, Trash2, UploadCloud, X,
 } from 'lucide-react';
 import './DocumentsPage.css';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 
 const PAGE_SIZE = 10;
 
@@ -28,6 +29,7 @@ export default function DocumentsPage() {
   const navigate = useNavigate();
   const { tr, locale } = useI18n();
   const requestIdRef = useRef(0);
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với tài liệu') });
   const detailDialogRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
@@ -272,6 +274,24 @@ export default function DocumentsPage() {
     });
   };
 
+  // Right-click on a row: the row's own buttons, plus selection and deleting the whole selection.
+  const openDocumentMenu = (event, document) => {
+    const selected = selectedIds.has(document.id);
+    const bulk = selected && selectedIds.size > 1;
+    const busy = deletingIds.size > 0;
+    openMenu(event, [
+      { id: 'details', label: tr('Xem chi tiết'), icon: Info, onSelect: () => setDetailDocument(document) },
+      { id: 'view', label: tr('Mở tệp'), icon: Eye, onSelect: () => void handleView(document.id) },
+      { id: 'create', label: tr('Tạo slide từ tệp này'), icon: Sparkles, onSelect: () => handleCreateSlide(document) },
+      { type: 'separator' },
+      { id: 'select', label: selected ? tr('Bỏ chọn') : tr('Chọn'), icon: Check, onSelect: () => toggleDocument(document.id) },
+      { type: 'separator' },
+      bulk
+        ? { id: 'delete-selected', label: tr('Xóa {{count}} tài liệu đã chọn', { count: selectedIds.size }), icon: Trash2, danger: true, disabled: busy, onSelect: () => void handleBulkDelete() }
+        : { id: 'delete', label: tr('Xóa'), icon: Trash2, danger: true, disabled: busy, onSelect: () => void handleDelete(document.id, { stopPropagation: () => {} }) },
+    ]);
+  };
+
   const toggleDocument = (id) => {
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -445,7 +465,7 @@ export default function DocumentsPage() {
                   const selected = selectedIds.has(document.id);
                   const deletingDocument = deletingIds.has(document.id);
                   return (
-                    <div key={document.id} className={`docs-row${selected ? ' selected' : ''}`} onClick={() => setDetailDocument(document)}>
+                    <div key={document.id} className={`docs-row${selected ? ' selected' : ''}`} onClick={() => setDetailDocument(document)} onContextMenu={(event) => openDocumentMenu(event, document)}>
                       <div className="col-select" onClick={(event) => event.stopPropagation()}>
                         <input type="checkbox" checked={selected} onChange={() => toggleDocument(document.id)} aria-label={tr('Chọn {{name}}', { name: document.fileName })} />
                       </div>
@@ -509,6 +529,7 @@ export default function DocumentsPage() {
         </div>,
         document.body
       )}
+      {contextMenu}
     </div>
   );
 }
