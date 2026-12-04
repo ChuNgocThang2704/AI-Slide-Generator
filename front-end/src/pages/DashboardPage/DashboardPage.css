@@ -374,10 +374,12 @@ html[data-theme='light'] .search-icon { color: #8a90a2; }
   transform: translateY(-3px);
   transition: opacity 0.2s, transform 0.2s, background 0.2s;
   pointer-events: none;
+  cursor: pointer;
 }
 .pres-card:hover .pres-thumb-overlay {
   opacity: 1;
   transform: translateY(0);
+  pointer-events: auto;
 }
 
 .pres-select-btn {
@@ -431,6 +433,8 @@ html[data-theme='light'] .search-icon { color: #8a90a2; }
   overflow: hidden;
 }
 
+.pres-activity-btn,
+.pres-duplicate-btn,
 .pres-rename-btn,
 .pres-delete-btn {
   background: none;
@@ -443,8 +447,12 @@ html[data-theme='light'] .search-icon { color: #8a90a2; }
   flex-shrink: 0;
   display: flex;
 }
+.pres-activity-btn:hover:not(:disabled) { color: #7dd3fc; background: rgba(56,189,248,.11); }
+.pres-duplicate-btn:hover:not(:disabled) { color: #63d7c1; background: rgba(45,212,191,.12); }
 .pres-rename-btn:hover:not(:disabled) { color: #a89fff; background: rgba(108,99,255,.12); }
 .pres-delete-btn:hover:not(:disabled) { color: #f87171; background: rgba(239,68,68,0.1); }
+.pres-activity-btn:disabled,
+.pres-duplicate-btn:disabled,
 .pres-rename-btn:disabled,
 .pres-delete-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -480,7 +488,11 @@ html[data-theme='light'] .search-icon { color: #8a90a2; }
 
 .pres-progress { display:flex; flex-direction:column; gap:5px; margin-top:9px; }
 .pres-progress-row { display:flex; align-items:center; gap:8px; color:#8faeff; font-size:11px; font-weight:700; }
-.pres-progress-stage { overflow:hidden; color:#8b93a7; font-size:11px; font-weight:500; white-space:nowrap; text-overflow:ellipsis; }
+.pres-progress-footer { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.pres-progress-stage { min-width:0; flex:1; overflow:hidden; color:#8b93a7; font-size:11px; font-weight:500; white-space:nowrap; text-overflow:ellipsis; }
+.pres-cancel-generation { min-width:66px; height:25px; display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:0 8px; color:#e15b69; border:1px solid rgba(225,91,105,.3); border-radius:6px; background:rgba(225,91,105,.08); font:inherit; font-size:10px; font-weight:700; cursor:pointer; }
+.pres-cancel-generation:hover:not(:disabled) { color:#fff; border-color:#df5967; background:#d9505f; }
+.pres-cancel-generation:disabled { opacity:.58; cursor:wait; }
 .pres-thumb-live { display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:currentColor; animation:pres-live 1.2s ease-in-out infinite; }
 @keyframes pres-live { 50% { opacity:.3; } }
 @media (prefers-reduced-motion: reduce) { .pres-thumb-live { animation:none; } }
