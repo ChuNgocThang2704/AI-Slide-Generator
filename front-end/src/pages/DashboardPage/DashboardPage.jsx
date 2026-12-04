@@ -16,7 +16,7 @@ import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud,
-  ArrowUpDown, Check, Copy, ListFilter, Pencil, X,
+  ArrowUpDown, Check, Copy, ListFilter, Pencil, Square, X,
 } from 'lucide-react';
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
@@ -47,6 +47,7 @@ const getStatusBadge = (status, tr) => {
     'COMPLETED': { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
     2: { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
     'FAILED': { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+    'CANCELLED': { label: tr('Đã hủy'), color: '#e39b48', bg: 'rgba(227,155,72,0.15)' },
   };
   return mapping[key] || { label: tr('Đang xử lý...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
 };
@@ -169,6 +170,7 @@ export default function DashboardPage() {
   const [deleting, setDeleting] = useState(null);
   const [renamingId, setRenamingId] = useState(null);
   const [duplicatingId, setDuplicatingId] = useState(null);
+  const [cancelingId, setCancelingId] = useState(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
@@ -278,7 +280,13 @@ export default function DashboardPage() {
         const next = { ...current };
         results.forEach((result) => {
           if (result.status === 'fulfilled') {
-            next[result.value.id] = result.value.progress;
+            const incoming = result.value.progress;
+            const completed = Number(incoming?.progress) >= 100
+              || incoming?.projectStatus === 1
+              || String(incoming?.aiStatus || '').toLowerCase() === 'completed';
+            if (current[result.value.id]?.aiStatus !== 'cancelled' || completed) {
+              next[result.value.id] = incoming;
+            }
           }
         });
         return next;
@@ -544,6 +552,50 @@ export default function DashboardPage() {
         loading: false,
         error: errorResponse?.message || tr('Không thể tải bản xem trước'),
       } : current);
+    }
+  };
+
+  const handleCancelGeneration = async (project, displayName, event) => {
+    event.stopPropagation();
+    const confirmed = await confirmDialog({
+      title: tr('Hủy tạo bài trình chiếu'),
+      message: tr('Bạn có chắc muốn dừng quá trình tạo "{{name}}"? Nội dung chưa hoàn tất sẽ không được sử dụng.', { name: displayName }),
+      confirmLabel: tr('Dừng tạo slide'),
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    setCancelingId(project.id);
+    try {
+      await projectService.cancel(project.id);
+      let progress = null;
+      try {
+        progress = await projectService.getProgress(project.id);
+      } catch {
+        progress = null;
+      }
+
+      if (projectStatusGroup(project, progress) === 'completed') {
+        updateProject(project.id, { status: 1 });
+        setProgressById((current) => ({ ...current, [project.id]: progress }));
+        addToast(tr('Bài trình chiếu đã hoàn tất trước khi yêu cầu hủy được xử lý'), 'info');
+        return;
+      }
+
+      const cancelledProgress = {
+        ...(progressById[project.id] || {}),
+        ...(progress || {}),
+        projectStatus: 2,
+        aiStatus: 'cancelled',
+        errorMessage: tr('Tác vụ đã bị hủy.'),
+      };
+      updateProject(project.id, { status: 2 });
+      setProgressById((current) => ({ ...current, [project.id]: cancelledProgress }));
+      addToast(tr('Đã hủy tiến trình tạo slide'), 'success');
+    } catch (errorResponse) {
+      addToast(errorResponse?.message || tr('Không thể hủy tiến trình tạo slide'), 'error');
+    } finally {
+      setCancelingId(null);
     }
   };
 
@@ -824,7 +876,7 @@ export default function DashboardPage() {
                         <button className="pres-rename-btn" onClick={(event) => void handleRename(pres, displayName, event)} title={tr('Đổi tên')} aria-label={tr('Đổi tên {{name}}', { name: displayName })} disabled={renamingId === pres.id}>
                           {renamingId === pres.id ? <Loader2 size={14} className="spin" /> : <Pencil size={14} />}
                         </button>
-                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id || duplicatingId === pres.id}>
+                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id || duplicatingId === pres.id || cancelingId === pres.id}>
                           {deleting === pres.id ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                         </button>
                       </div>
@@ -845,9 +897,15 @@ export default function DashboardPage() {
                           <div className="pres-progress-track"><span style={{ width: `${progressPercent}%` }} /></div>
                           <span>{progressPercent}%</span>
                         </div>
-                        <span className="pres-progress-stage">
-                          {tr(generationMessage(progressPercent, taskProgress?.aiStatus, Boolean(taskProgress?.result?.images)))}
-                        </span>
+                        <div className="pres-progress-footer">
+                          <span className="pres-progress-stage">
+                            {cancelingId === pres.id ? tr('Đang hủy...') : tr(generationMessage(progressPercent, taskProgress?.aiStatus, Boolean(taskProgress?.result?.images)))}
+                          </span>
+                          <button type="button" className="pres-cancel-generation" onClick={(event) => void handleCancelGeneration(pres, displayName, event)} disabled={Boolean(cancelingId)} title={tr('Hủy tạo bài trình chiếu')}>
+                            {cancelingId === pres.id ? <Loader2 size={11} className="spin" /> : <Square size={10} fill="currentColor" />}
+                            {tr('Hủy tạo')}
+                          </button>
+                        </div>
                       </div>
                     )}
                     <div className="pres-date">
