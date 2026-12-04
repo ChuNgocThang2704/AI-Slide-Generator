@@ -18,6 +18,7 @@ import './TemplatesPage.css';
 import PlanLocked from '../../components/common/PlanLocked';
 import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 
 const TEMPLATE_ACCEPT = '.pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.template';
 
@@ -27,6 +28,7 @@ export default function TemplatesPage() {
   const { tr, locale } = useI18n();
   const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
   const detailDialogRef = useRef(null);
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với template') });
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -220,6 +222,19 @@ export default function TemplatesPage() {
     navigate('/generate', { state: { preSelectedTemplateId: template.id } });
   };
 
+  // Right-click on a template card: use it, see its details, or delete one of the user's own.
+  const openTemplateMenu = (event, template, isBuiltIn) => {
+    openMenu(event, [
+      { id: 'use', label: tr('Dùng template'), icon: ArrowRight, onSelect: () => applyTemplate(template) },
+      { id: 'details', label: tr('Xem chi tiết'), icon: Eye, onSelect: () => setDetailTemplate({ template, isBuiltIn }) },
+      !isBuiltIn && { type: 'separator' },
+      !isBuiltIn && {
+        id: 'delete', label: tr('Xóa template'), icon: Trash2, danger: true,
+        disabled: deletingId === template.id, onSelect: () => void handleDelete(template),
+      },
+    ]);
+  };
+
   const switchSource = (source) => {
     setActiveSource(source);
     setSearch('');
@@ -354,7 +369,7 @@ export default function TemplatesPage() {
             {filteredTemplates.map((template) => {
               const isBuiltIn = activeSource === 'builtin';
               return (
-                <article className="template-card" key={template.id}>
+                <article className="template-card" key={template.id} onContextMenu={(event) => openTemplateMenu(event, template, isBuiltIn)}>
                   <button type="button" className="template-card-preview-button" onClick={() => setDetailTemplate({ template, isBuiltIn })} aria-label={`${tr('Xem chi tiết')} ${template.name || ''}`}>
                     {renderPreview(template, isBuiltIn, 'template-card-preview')}
                     <span className="template-preview-action"><Eye size={16} /> {tr('Xem chi tiết')}</span>
@@ -451,6 +466,7 @@ export default function TemplatesPage() {
         </div>,
         document.body,
       )}
+      {contextMenu}
     </main>
   );
 }
