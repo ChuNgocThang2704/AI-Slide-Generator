@@ -93,7 +93,8 @@
 .templates-upload-item.done .templates-upload-progress span { background: #19a76f; }
 .templates-upload-item.error .templates-upload-progress span { background: #dc4c60; }
 
-.templates-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+/* Cards never get narrower than their action row (use, details, delete), so the delete button is never cut off. */
+.templates-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 18px; }
 .template-card { min-width: 0; overflow: hidden; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); }
 .template-card { transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease; }
 .template-card:hover { transform: translateY(-2px); border-color: rgba(108, 99, 255, .42); box-shadow: var(--app-shadow); }
@@ -107,7 +108,7 @@
 .template-card-type { flex: 0 0 auto; padding: 3px 6px; color: var(--app-text-secondary); border: 1px solid var(--app-border); border-radius: 4px; font-size: .55rem; font-weight: 750; }
 .template-card-date { display: flex; align-items: center; gap: 5px; margin-top: 8px; color: var(--app-text-muted); font-size: .72rem; }
 .template-card-actions { gap: 8px; margin-top: 14px; }
-.template-use-btn { min-height: 36px; display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 7px; padding: 0 11px; font-size: .78rem; }
+.template-use-btn { min-width: 0; min-height: 36px; display: inline-flex; flex: 1; align-items: center; white-space: nowrap; justify-content: center; gap: 7px; padding: 0 11px; font-size: .78rem; }
 .template-icon-btn, .template-delete-btn { width: 36px; height: 36px; flex: 0 0 36px; display: inline-flex; align-items: center; justify-content: center; color: var(--app-text-muted); border: 1px solid var(--app-border); border-radius: 6px; background: transparent; cursor: pointer; }
 .template-icon-btn:hover { color: #675ff0; border-color: rgba(108, 99, 255, .35); background: rgba(108, 99, 255, .08); }
 .template-delete-btn:hover:not(:disabled) { color: #e34d5f; border-color: rgba(227, 77, 95, .35); background: rgba(227, 77, 95, .08); }
@@ -164,7 +165,6 @@
   .templates-toolbar-right { justify-content: stretch; }
   .templates-search { width: 100%; }
   .templates-sort { width: 165px; }
-  .templates-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 720px) {
