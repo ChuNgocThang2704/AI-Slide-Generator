@@ -1220,6 +1220,7 @@ const ENGLISH = {
   'Mở tệp': 'Open file',
   'Xóa {{count}} tài liệu đã chọn': 'Delete {{count}} selected documents',
   'Thao tác với template': 'Template actions',
+  'Thao tác với slide trong dàn ý': 'Outline slide actions',
 };
 
 const readInitialLanguage = () => {
