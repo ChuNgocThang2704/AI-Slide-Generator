@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Plus, RotateCcw, Save, Search, Trash2, X,
+  ChevronLeft, ChevronRight, Copy, Eye, Loader2, Pencil, Plus, RotateCcw, Save, Search, Shield, Trash2, User, X,
 } from 'lucide-react';
 import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useUIStore } from '../../store';
@@ -14,11 +14,13 @@ import AdminPageFrame from './AdminPageFrame.jsx';
 import './Admin.css';
 import SelectMenu from '../../components/common/SelectMenu';
 import DatePicker from '../../components/common/DatePicker';
+import { useContextMenu } from '../../components/common/useContextMenu';
 
 export default function AdminUsersPage() {
   const { tr, locale } = useI18n();
   const { user } = useAuthStore();
   const { addToast } = useUIStore();
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với tài khoản') });
   const [loading, setLoading] = useState(true);
 
   const [usersList, setUsersList] = useState([]);
@@ -128,6 +130,33 @@ export default function AdminUsersPage() {
     }
   };
 
+  const copyEmail = async (email) => {
+    try {
+      await navigator.clipboard.writeText(email);
+      addToast(tr('Đã sao chép email'), 'success');
+    } catch {
+      addToast(tr('Không thể sao chép email'), 'error');
+    }
+  };
+
+  // Right-click on a member row: the row's buttons, the role switch and copying the email, in one place.
+  const openMemberMenu = (event, member) => {
+    const admin = isAdminMember(member);
+    const self = member.email === user?.email;
+    const roleLocked = roleSavingId === member.id || self || (admin && adminCount <= 1);
+    openMenu(event, [
+      { id: 'view', label: tr('Xem chi tiết'), icon: Eye, onSelect: () => openUser(member, 'view') },
+      { id: 'edit', label: tr('Chỉnh sửa'), icon: Pencil, onSelect: () => openUser(member, 'edit') },
+      member.email && { id: 'copy-email', label: tr('Sao chép email'), icon: Copy, onSelect: () => void copyEmail(member.email) },
+      { type: 'separator' },
+      admin
+        ? { id: 'make-user', label: tr('Chuyển thành User'), icon: User, disabled: roleLocked, onSelect: () => handleRoleChange(member, false) }
+        : { id: 'make-admin', label: tr('Cấp quyền Admin'), icon: Shield, disabled: roleLocked, onSelect: () => handleRoleChange(member, true) },
+      { type: 'separator' },
+      { id: 'delete', label: tr('Xóa tài khoản'), icon: Trash2, danger: true, disabled: self, onSelect: () => handleDeleteUser(member.id) },
+    ]);
+  };
+
   const handleUserField = (event) => {
     const { name, value, type, checked } = event.target;
     setUserForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }));
@@ -229,7 +258,7 @@ export default function AdminUsersPage() {
               const statusMeta = getUserStatusMeta(u.status);
               const packageMeta = getPackageMeta(u.packageCode);
               return (
-              <tr key={u.id}>
+              <tr key={u.id} onContextMenu={(event) => openMemberMenu(event, u)}>
                 <td><strong>{u.profile?.fullName || u.fullName || u.username || 'N/A'}</strong></td>
                 <td>{u.email}</td>
                 <td>
@@ -337,6 +366,7 @@ export default function AdminUsersPage() {
           </section>
         </div>
       )}
+      {contextMenu}
     </AdminPageFrame>
   );
 }
