@@ -278,15 +278,15 @@ export default function ElementCanvas({
     setCroppingId(null);
   };
 
-  const removeSelected = () => {
-    const doomed = selectionIds.filter((sid) => selectable(latest.current.elements.find((item) => item.id === sid)));
+  const removeSelected = (ids = selectionIds) => {
+    const doomed = ids.filter((sid) => selectable(latest.current.elements.find((item) => item.id === sid)));
     if (!doomed.length) return;
     commit(latest.current.elements.filter((item) => !doomed.includes(item.id)));
     selectMany([]);
   };
 
-  const copySelected = () => {
-    const picked = latest.current.elements.filter((item) => selectionIds.includes(item.id));
+  const copySelected = (ids = selectionIds) => {
+    const picked = latest.current.elements.filter((item) => ids.includes(item.id));
     if (!picked.length) return;
     setClipboard(cloneElementList(picked));
     setHasClipboard(true);
@@ -302,23 +302,23 @@ export default function ElementCanvas({
     setHasClipboard(true);
   };
 
-  const duplicateSelected = () => {
-    if (!selectionIds.length) return;
-    const copies = cloneSelection(latest.current.elements, selectionIds);
+  const duplicateSelected = (ids = selectionIds) => {
+    if (!ids.length) return;
+    const copies = cloneSelection(latest.current.elements, ids);
     commit([...latest.current.elements, ...copies]);
     selectMany(copies.map((item) => item.id));
   };
 
-  const moveLayer = (direction) => {
-    if (!selectionIds.length) return;
-    commit(reorderLayers(latest.current.elements, selectionIds, direction));
+  const moveLayer = (direction, ids = selectionIds) => {
+    if (!ids.length) return;
+    commit(reorderLayers(latest.current.elements, ids, direction));
   };
 
-  const toggleLock = () => {
-    if (!selectionIds.length) return;
-    const picked = latest.current.elements.filter((item) => selectionIds.includes(item.id));
+  const toggleLock = (ids = selectionIds) => {
+    if (!ids.length) return;
+    const picked = latest.current.elements.filter((item) => ids.includes(item.id));
     const lock = !picked.every((item) => item.locked);
-    commit(latest.current.elements.map((item) => (selectionIds.includes(item.id) ? { ...item, locked: lock } : item)));
+    commit(latest.current.elements.map((item) => (ids.includes(item.id) ? { ...item, locked: lock } : item)));
     setEditingId(null);
     setCroppingId(null);
   };
@@ -834,9 +834,9 @@ export default function ElementCanvas({
         </button>
         </>)}
         <i className="ea-sep" aria-hidden="true"/>
-        <button type="button" onClick={copySelected} disabled={!selectedId} title={tr('Sao chép (Ctrl+C)')}><Copy size={15}/></button>
-        <button type="button" onClick={pasteElement} disabled={!hasClipboard} title={tr('Dán (Ctrl+V)')}><ClipboardPaste size={15}/></button>
-        <button type="button" onClick={duplicateSelected} disabled={!selectedId} title={tr('Nhân bản (Ctrl+D)')}><Copy size={15}/><Plus size={10}/></button>
+        <button type="button" onClick={() => copySelected()} disabled={!selectedId} title={tr('Sao chép (Ctrl+C)')}><Copy size={15}/></button>
+        <button type="button" onClick={() => pasteElement()} disabled={!hasClipboard} title={tr('Dán (Ctrl+V)')}><ClipboardPaste size={15}/></button>
+        <button type="button" onClick={() => duplicateSelected()} disabled={!selectedId} title={tr('Nhân bản (Ctrl+D)')}><Copy size={15}/><Plus size={10}/></button>
         {onCopyToAllSlides && (
           <button
             type="button"
@@ -874,10 +874,10 @@ export default function ElementCanvas({
           )}
         </span>
         <i className="ea-sep" aria-hidden="true"/>
-        <button type="button" onClick={toggleLock} disabled={!selectedId} title={tr(selectedElement?.locked ? 'Mở khóa phần tử' : 'Khóa phần tử')}>
+        <button type="button" onClick={() => toggleLock()} disabled={!selectedId} title={tr(selectedElement?.locked ? 'Mở khóa phần tử' : 'Khóa phần tử')}>
           {selectedElement?.locked ? <Unlock size={15}/> : <Lock size={15}/>}
         </button>
-        <button type="button" className="danger" onClick={removeSelected} disabled={!selectedId || selectedElement?.locked} title={tr('Xóa (Delete)')}><Trash2 size={15}/></button>
+        <button type="button" className="danger" onClick={() => removeSelected()} disabled={!selectedId || selectedElement?.locked} title={tr('Xóa (Delete)')}><Trash2 size={15}/></button>
       </div>
   );
 
