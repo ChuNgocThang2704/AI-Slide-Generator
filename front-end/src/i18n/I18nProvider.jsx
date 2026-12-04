@@ -1216,6 +1216,9 @@ const ENGLISH = {
   'Dán': 'Paste',
   'Đặt lên mọi slide': 'Put on every slide',
   'Thêm hộp chữ': 'Add text box',
+  'Thao tác với tài liệu': 'Document actions',
+  'Mở tệp': 'Open file',
+  'Xóa {{count}} tài liệu đã chọn': 'Delete {{count}} selected documents',
 };
 
 const readInitialLanguage = () => {
