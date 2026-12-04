@@ -1223,6 +1223,8 @@ const ENGLISH = {
   'Thao tác với slide trong dàn ý': 'Outline slide actions',
   'Xóa {{count}} slide đã chọn': 'Delete {{count}} selected slides',
   'Chọn tất cả slide': 'Select all slides',
+  'Căn giữa slide theo chiều ngang': 'Center on slide horizontally',
+  'Căn giữa slide theo chiều dọc': 'Center on slide vertically',
 };
 
 const readInitialLanguage = () => {
