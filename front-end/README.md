@@ -1,6 +1,6 @@
-# LecGen Frontend
+# PSlide Frontend
 
-Frontend React + Vite cho luồng tạo, render, chỉnh sửa và xuất slide của LecGen.
+Frontend React + Vite cho luồng tạo, render, chỉnh sửa và xuất slide của PSlide.
 
 ## Chức năng hiện tại
 
