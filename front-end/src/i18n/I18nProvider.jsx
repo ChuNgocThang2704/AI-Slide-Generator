@@ -1162,6 +1162,16 @@ const ENGLISH = {
   'Đã tạo bản sao "{{name}}"': 'Created copy "{{name}}"',
   'Bài trình chiếu này chưa có slide để nhân bản': 'This presentation has no slides to duplicate',
   'Không thể nhân bản bài trình chiếu': 'Could not duplicate the presentation',
+  'Xem trước bài trình chiếu': 'Preview presentation',
+  'Xem trước {{name}}': 'Preview {{name}}',
+  'Đang tải thêm slide': 'Loading more slides',
+  'Đang tải toàn bộ bài trình chiếu...': 'Loading the full presentation...',
+  'Bài trình chiếu chưa có nội dung': 'This presentation has no content yet',
+  'Không thể tải bản xem trước': 'Could not load the preview',
+  'Mở slide {{number}}': 'Open slide {{number}}',
+  'Slide trước': 'Previous slide',
+  'Slide {{current}} / {{total}}': 'Slide {{current}} / {{total}}',
+  'Mở trong editor': 'Open in editor',
 };
 
 const readInitialLanguage = () => {
