@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { confirmDialog, promptDialog } from '../../services/dialogService';
 import { useAuthStore, useProjectStore, useUIStore } from '../../store';
@@ -9,6 +9,7 @@ import SelectMenu from '../../components/common/SelectMenu';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { duplicateProject as duplicateProjectDeck, EMPTY_PROJECT_COPY } from '../../utils/projectDuplicate';
+import PresentationPreviewDialog from './PresentationPreviewDialog';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
@@ -172,6 +173,8 @@ export default function DashboardPage() {
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
   const [activePreviewId, setActivePreviewId] = useState(null);
+  const [presentationPreview, setPresentationPreview] = useState(null);
+  const previewRequestRef = useRef(0);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
@@ -501,6 +504,49 @@ export default function DashboardPage() {
     }
   };
 
+  const closePresentationPreview = useCallback(() => {
+    previewRequestRef.current += 1;
+    setPresentationPreview(null);
+  }, []);
+
+  const handlePreview = async (project, displayName, event) => {
+    event.stopPropagation();
+    const requestId = previewRequestRef.current + 1;
+    previewRequestRef.current = requestId;
+    const cachedSlides = Array.isArray(previewById[project.id]) ? previewById[project.id] : [];
+    setPresentationPreview({
+      project,
+      name: displayName,
+      slides: cachedSlides,
+      loading: true,
+      error: null,
+    });
+
+    try {
+      const pages = await projectService.getSlidePages(project.id);
+      if (previewRequestRef.current !== requestId) return;
+      const slides = formatSlideDeck(
+        pages || [],
+        project.presentationMode || '',
+        project.templateId || 'soft-blue'
+      );
+      setPresentationPreview({
+        project,
+        name: displayName,
+        slides,
+        loading: false,
+        error: slides.length ? null : tr('Bài trình chiếu chưa có nội dung'),
+      });
+    } catch (errorResponse) {
+      if (previewRequestRef.current !== requestId) return;
+      setPresentationPreview((current) => current?.project?.id === project.id ? {
+        ...current,
+        loading: false,
+        error: errorResponse?.message || tr('Không thể tải bản xem trước'),
+      } : current);
+    }
+  };
+
   const handleOpen = (pres) => {
     navigate(`/editor/${pres.id}`);
   };
@@ -759,9 +805,11 @@ export default function DashboardPage() {
                         <div className="pres-thumb-bar" style={{ background: '#6c63ff' }} />
                       </>
                     )}
-                    <div className="pres-thumb-overlay" title={tr('Xem slide')} aria-label={tr('Xem slide')}>
-                      <Eye size={18} />
-                    </div>
+                    {isCompleted && (
+                      <button type="button" className="pres-thumb-overlay" onClick={(event) => void handlePreview(pres, displayName, event)} title={tr('Xem trước bài trình chiếu')} aria-label={tr('Xem trước {{name}}', { name: displayName })}>
+                        <Eye size={18} />
+                      </button>
+                    )}
                   </div>
 
                   <div className="pres-info">
@@ -851,6 +899,16 @@ export default function DashboardPage() {
           </nav>
         )}
       </div>
+      <PresentationPreviewDialog
+        key={presentationPreview?.project?.id || 'closed'}
+        preview={presentationPreview}
+        onClose={closePresentationPreview}
+        onOpenEditor={() => {
+          const project = presentationPreview?.project;
+          closePresentationPreview();
+          if (project) handleOpen(project);
+        }}
+      />
     </div>
   );
 }
