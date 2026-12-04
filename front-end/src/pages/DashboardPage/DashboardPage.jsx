@@ -10,13 +10,14 @@ import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { duplicateProject as duplicateProjectDeck, EMPTY_PROJECT_COPY } from '../../utils/projectDuplicate';
 import PresentationPreviewDialog from './PresentationPreviewDialog';
+import ProjectActivityDialog from '../../components/projects/ProjectActivityDialog';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud,
-  ArrowUpDown, Check, Copy, ListFilter, Pencil, Square, X,
+  ArrowUpDown, Check, Copy, FileClock, ListFilter, Pencil, Square, X,
 } from 'lucide-react';
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
@@ -176,6 +177,7 @@ export default function DashboardPage() {
   const [previewById, setPreviewById] = useState({});
   const [activePreviewId, setActivePreviewId] = useState(null);
   const [presentationPreview, setPresentationPreview] = useState(null);
+  const [activityProject, setActivityProject] = useState(null);
   const previewRequestRef = useRef(0);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
@@ -868,6 +870,17 @@ export default function DashboardPage() {
                     <div className="pres-info-top">
                       <h4 className="pres-title-text">{displayName}</h4>
                       <div className="pres-card-actions">
+                        <button
+                          className="pres-activity-btn"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setActivityProject({ id: pres.id, name: displayName });
+                          }}
+                          title={tr('Xem lịch sử và tiến trình')}
+                          aria-label={tr('Xem hoạt động của {{name}}', { name: displayName })}
+                        >
+                          <FileClock size={14} />
+                        </button>
                         {isCompleted && (
                           <button className="pres-duplicate-btn" onClick={(event) => void handleDuplicate(pres, displayName, event)} title={tr('Nhân bản')} aria-label={tr('Nhân bản {{name}}', { name: displayName })} disabled={duplicatingId === pres.id}>
                             {duplicatingId === pres.id ? <Loader2 size={14} className="spin" /> : <Copy size={14} />}
@@ -967,6 +980,13 @@ export default function DashboardPage() {
           if (project) handleOpen(project);
         }}
       />
+      {activityProject && (
+        <ProjectActivityDialog
+          projectId={activityProject.id}
+          projectName={activityProject.name}
+          onClose={() => setActivityProject(null)}
+        />
+      )}
     </div>
   );
 }
