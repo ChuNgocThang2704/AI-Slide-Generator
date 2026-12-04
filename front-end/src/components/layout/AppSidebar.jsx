@@ -11,7 +11,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import InterfaceSwitchers from '../common/InterfaceSwitchers';
 import './AppSidebar.css';
 
-const STORAGE_KEY = 'lecgen.sidebar-collapsed';
+const STORAGE_KEY = 'pslide.sidebar-collapsed';
 
 function readCollapsedState() {
   try {

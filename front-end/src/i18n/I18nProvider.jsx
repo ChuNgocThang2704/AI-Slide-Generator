@@ -1,7 +1,7 @@
 import React from 'react';
 import { I18nContext } from './I18nContext';
 
-const STORAGE_KEY = 'lecgen.language';
+const STORAGE_KEY = 'pslide.language';
 const DEFAULT_LANGUAGE = 'vi';
 
 const ENGLISH = {

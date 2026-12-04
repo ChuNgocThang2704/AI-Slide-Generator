@@ -1,5 +1,5 @@
 # Running the server stack on this machine behind ngrok (with docker-compose.azure.yml):
-#   docker compose -p lecgen -f docker-compose.yml -f docker-compose.azure.yml -f docker-compose.local.yml up -d
+#   docker compose -p pslide -f docker-compose.yml -f docker-compose.azure.yml -f docker-compose.local.yml up -d
 #   ngrok http 80 --url frail-dissuade-step.ngrok-free.dev
 # The databases are reached only inside the Docker network; Windows reserves some of their usual ports.
 # After recreating a service, restart api-gateway: it keeps the old container address.

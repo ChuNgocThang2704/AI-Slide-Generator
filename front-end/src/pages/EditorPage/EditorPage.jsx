@@ -603,7 +603,7 @@ export default function EditorPage() {
     // A presenter-view popup (see startPresenterView) is a second, independent tab: it
     // can't share React state, so it asks for the current slide/stage and issues next/prev
     // the same way local controls do, over a BroadcastChannel scoped to this project.
-    const channel = new BroadcastChannel(`lecgen-present-${id}`);
+    const channel = new BroadcastChannel(`pslide-present-${id}`);
     presentChannelRef.current = channel;
     channel.onmessage = (event) => {
       handlePresentationMessage(event.data || {});
@@ -1661,7 +1661,7 @@ export default function EditorPage() {
   const startPresenterView = () => startPresentation({ presenter: true });
 
   const openAudienceWindow = () => {
-    window.open(`/present/${id}`, `lecgen-audience-${id}`, 'width=1280,height=720');
+    window.open(`/present/${id}`, `pslide-audience-${id}`, 'width=1280,height=720');
     setAudienceOpen(true);
   };
 
