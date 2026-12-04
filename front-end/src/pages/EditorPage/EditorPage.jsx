@@ -1314,6 +1314,15 @@ export default function EditorPage() {
     ]);
   };
 
+  // Right-click on the empty part of the slide list, below the last thumbnail.
+  const openThumbnailListMenu = (event) => {
+    if (event.target.closest('.thumb2')) return;
+    openSlideMenu(event, [
+      { id: 'add-end', label: tr('Thêm slide mới'), icon: Plus, onSelect: () => addSlide(slides.length - 1) },
+      { id: 'select-all', label: tr('Chọn tất cả slide'), icon: Check, shortcut: 'Ctrl+A', disabled: slides.length < 2, onSelect: () => setSelectedSlideIndexes(new Set(slides.map((_, index) => index))) },
+    ]);
+  };
+
   const handleTabClick = (tabId) => {
     if (rightTab === tabId) {
       setRightTab(null);
@@ -1891,6 +1900,7 @@ export default function EditorPage() {
             ref={thumbsRef}
             tabIndex={0}
             aria-label={tr('Danh sách slide')}
+            onContextMenu={draftShown ? undefined : openThumbnailListMenu}
             onKeyDown={(event) => {
               if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'a') return;
               event.preventDefault();
