@@ -12,7 +12,7 @@
 	<artifactId>notification-service</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>notification-service</name>
-	<description>Notification Service for LecGen</description>
+	<description>Notification Service for PSlide</description>
 
 	<properties>
 		<java.version>21</java.version>
