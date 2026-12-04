@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Type, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { GraphicInspector } from './GraphicTools';
 import { ArtGlyph, IconGlyph, ShapeGlyph } from './ElementGlyphs';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../utils/selection';
 import SelectionTools from './SelectionTools';
 import { getClipboard, setClipboard } from '../../utils/elementClipboard';
+import { useContextMenu } from '../common/useContextMenu';
 import { createElementsFromSlide, createTextElement } from '../../utils/slideElements';
 import { normalizeBoundaryElements, normalizeTableElements } from '../../utils/templateLayouts';
 import { resolveAssetUrl } from '../../utils/assetUrl';
@@ -321,6 +322,46 @@ export default function ElementCanvas({
     commit(latest.current.elements.map((item) => (ids.includes(item.id) ? { ...item, locked: lock } : item)));
     setEditingId(null);
     setCroppingId(null);
+  };
+
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với phần tử') });
+
+  // Right-click on an element: it joins the selection first (with its group), as in other slide editors.
+  const openElementMenu = (event, element) => {
+    // While a text box is being edited the browser's own menu (copy, paste, spelling) is the useful one.
+    if (editingId === element.id) return;
+    const ids = selectionIds.includes(element.id)
+      ? selectionIds
+      : expandToGroups(latest.current.elements, [element.id]);
+    if (!selectionIds.includes(element.id)) selectMany(ids, element.id);
+    setFormatOpen(false);
+    setAlignOpen(false);
+    const picked = latest.current.elements.filter((item) => ids.includes(item.id));
+    const allLocked = picked.length > 0 && picked.every((item) => item.locked);
+    const canPaste = Boolean(getClipboard()?.length);
+    openMenu(event, [
+      { id: 'copy', label: tr('Sao chép'), icon: Copy, shortcut: 'Ctrl+C', onSelect: () => copySelected(ids) },
+      { id: 'paste', label: tr('Dán'), icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !canPaste, onSelect: () => pasteElement() },
+      { id: 'duplicate', label: tr('Nhân bản'), icon: CopyPlus, shortcut: 'Ctrl+D', onSelect: () => duplicateSelected(ids) },
+      onCopyToAllSlides && ids.length === 1 && {
+        id: 'all-slides', label: tr('Đặt lên mọi slide'), icon: CopyPlus, onSelect: () => onCopyToAllSlides(element),
+      },
+      { type: 'separator' },
+      { id: 'front', label: tr('Đưa lên trên'), icon: ArrowUpToLine, onSelect: () => moveLayer('front', ids) },
+      { id: 'back', label: tr('Đưa xuống dưới'), icon: ArrowDownToLine, onSelect: () => moveLayer('back', ids) },
+      { type: 'separator' },
+      { id: 'lock', label: allLocked ? tr('Mở khóa phần tử') : tr('Khóa phần tử'), icon: allLocked ? Unlock : Lock, onSelect: () => toggleLock(ids) },
+      { id: 'delete', label: tr('Xóa'), icon: Trash2, shortcut: 'Delete', danger: true, disabled: allLocked, onSelect: () => removeSelected(ids) },
+    ]);
+  };
+
+  // Right-click on an empty part of the slide.
+  const openCanvasMenu = (event) => {
+    const canPaste = Boolean(getClipboard()?.length);
+    openMenu(event, [
+      { id: 'paste', label: tr('Dán'), icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !canPaste, onSelect: () => pasteElement() },
+      { id: 'add-text', label: tr('Thêm hộp chữ'), icon: Type, onSelect: () => addText() },
+    ]);
   };
 
   const alignSelection = (mode) => {
@@ -882,7 +923,7 @@ export default function ElementCanvas({
   );
 
   return (
-    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
+    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee} onContextMenu={readonly || !onUpdate ? undefined : openCanvasMenu}>
       {preserveTemplate ? (
         <div className="element-canvas-template">
           <EditableSlide slide={{ ...slide, elements: [] }} theme={theme} readonly />
@@ -899,6 +940,7 @@ export default function ElementCanvas({
         />
       )}
       {!readonly && (actionsHost ? createPortal(actionBar, actionsHost) : actionBar)}
+      {contextMenu}
 
       {isMulti && selectionBounds && (
         <div
@@ -929,7 +971,12 @@ export default function ElementCanvas({
             zIndex: index + 1,
             transform: `rotate(${element.rotation || 0}deg)`,
           }}
+          onContextMenu={readonly || !onUpdate ? undefined : (event) => openElementMenu(event, element)}
           onPointerDown={readonly ? undefined : (event) => {
+            if (event.button === 2) {
+              event.stopPropagation();
+              return;
+            }
             if (editingId === element.id || croppingId === element.id) {
               event.stopPropagation();
               return;
