@@ -1172,6 +1172,15 @@ const ENGLISH = {
   'Slide trước': 'Previous slide',
   'Slide {{current}} / {{total}}': 'Slide {{current}} / {{total}}',
   'Mở trong editor': 'Open in editor',
+  'Đã hủy': 'Cancelled',
+  'Hủy tạo': 'Stop',
+  'Hủy tạo bài trình chiếu': 'Stop presentation generation',
+  'Bạn có chắc muốn dừng quá trình tạo "{{name}}"? Nội dung chưa hoàn tất sẽ không được sử dụng.': 'Stop generating "{{name}}"? Unfinished content will not be used.',
+  'Dừng tạo slide': 'Stop generation',
+  'Đang hủy...': 'Stopping...',
+  'Đã hủy tiến trình tạo slide': 'Presentation generation stopped',
+  'Không thể hủy tiến trình tạo slide': 'Could not stop presentation generation',
+  'Bài trình chiếu đã hoàn tất trước khi yêu cầu hủy được xử lý': 'The presentation finished before the stop request was processed',
 };
 
 const readInitialLanguage = () => {
