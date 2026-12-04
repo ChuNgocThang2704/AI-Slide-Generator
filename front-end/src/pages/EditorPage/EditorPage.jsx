@@ -752,6 +752,24 @@ export default function EditorPage() {
     handleDeckUpdate(nextSlides, nextActive);
   }, [activeIdx, addToast, handleDeckUpdate]);
 
+  const deleteSlides = useCallback((indexes) => {
+    const doomed = new Set(indexes);
+    if (doomed.size <= 1) {
+      deleteSlide([...doomed][0]);
+      return;
+    }
+    if (doomed.size >= slidesRef.current.length) {
+      addToast('Bài trình chiếu cần ít nhất một slide', 'warning');
+      return;
+    }
+    const nextSlides = slidesRef.current.filter((_, slideIndex) => !doomed.has(slideIndex));
+    const removedBefore = [...doomed].filter((slideIndex) => slideIndex < activeIdx).length;
+    const nextActive = Math.max(0, Math.min(activeIdx - removedBefore, nextSlides.length - 1));
+    setSelectedSlideIndexes(new Set([nextActive]));
+    slideSelectionAnchorRef.current = nextActive;
+    handleDeckUpdate(nextSlides, nextActive);
+  }, [activeIdx, addToast, deleteSlide, handleDeckUpdate]);
+
   const reorderSlides = useCallback((fromIndex, toIndex) => {
     if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
     const nextSlides = [...slidesRef.current];
@@ -1280,6 +1298,8 @@ export default function EditorPage() {
       slideSelectionAnchorRef.current = index;
     }
     const last = slides.length - 1;
+    // A right-click inside the current selection keeps it, so the menu can act on all of it.
+    const selectedCount = selectedSlideIndexes.has(index) ? selectedSlideIndexes.size : 1;
     openSlideMenu(event, [
       { id: 'add-before', label: tr('Thêm slide phía trên'), icon: ArrowUpToLine, onSelect: () => addSlide(index - 1) },
       { id: 'add-after', label: tr('Thêm slide phía dưới'), icon: ArrowDownToLine, onSelect: () => addSlide(index) },
@@ -1288,7 +1308,9 @@ export default function EditorPage() {
       { id: 'move-up', label: tr('Di chuyển lên'), icon: ArrowUp, disabled: index === 0, onSelect: () => reorderSlides(index, index - 1) },
       { id: 'move-down', label: tr('Di chuyển xuống'), icon: ArrowDown, disabled: index === last, onSelect: () => reorderSlides(index, index + 1) },
       { type: 'separator' },
-      { id: 'delete', label: tr('Xóa slide'), icon: Trash2, danger: true, disabled: slides.length <= 1, onSelect: () => deleteSlide(index) },
+      selectedCount > 1
+        ? { id: 'delete-selected', label: tr('Xóa {{count}} slide đã chọn', { count: selectedCount }), icon: Trash2, danger: true, disabled: selectedCount >= slides.length, onSelect: () => deleteSlides(selectedSlideIndexes) }
+        : { id: 'delete', label: tr('Xóa slide'), icon: Trash2, danger: true, disabled: slides.length <= 1, onSelect: () => deleteSlide(index) },
     ]);
   };
 
