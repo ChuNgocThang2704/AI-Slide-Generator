@@ -6,6 +6,7 @@ import { projectService } from '../../services/documentService';
 import { isCustomTemplateId, templateService } from '../../services/templateService';
 import ElementCanvas from '../../components/slides/ElementCanvas';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
 import { duplicateProject as duplicateProjectDeck, EMPTY_PROJECT_COPY } from '../../utils/projectDuplicate';
@@ -17,7 +18,7 @@ import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud,
-  ArrowUpDown, Check, Copy, FileClock, ListFilter, Pencil, Square, X,
+  ArrowUpDown, Check, Copy, ExternalLink, FileClock, ListFilter, Pencil, Square, X,
 } from 'lucide-react';
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
@@ -179,6 +180,7 @@ export default function DashboardPage() {
   const [presentationPreview, setPresentationPreview] = useState(null);
   const [activityProject, setActivityProject] = useState(null);
   const previewRequestRef = useRef(0);
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với bài trình chiếu') });
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
@@ -601,6 +603,27 @@ export default function DashboardPage() {
     }
   };
 
+  // The card's right-click menu: the same actions as its buttons, gathered in one place.
+  const openCardMenu = (event, pres, displayName, statusGroup) => {
+    const isCompleted = statusGroup === 'completed';
+    const isGenerating = statusGroup === 'processing';
+    const busy = deleting === pres.id || duplicatingId === pres.id || cancelingId === pres.id;
+    // The card handlers stop the click from reaching the card; a menu pick has no such click.
+    const menuEvent = { stopPropagation: () => {}, preventDefault: () => {} };
+    openMenu(event, [
+      { id: 'open', label: tr('Mở trong editor'), icon: ExternalLink, onSelect: () => handleOpen(pres) },
+      isCompleted && { id: 'preview', label: tr('Xem trước'), icon: Eye, onSelect: () => void handlePreview(pres, displayName, menuEvent) },
+      { id: 'activity', label: tr('Lịch sử tiến trình AI'), icon: FileClock, onSelect: () => setActivityProject({ id: pres.id, name: displayName }) },
+      { type: 'separator' },
+      isCompleted && { id: 'duplicate', label: tr('Nhân bản'), icon: Copy, disabled: busy, onSelect: () => void handleDuplicate(pres, displayName, menuEvent) },
+      { id: 'rename', label: tr('Đổi tên'), icon: Pencil, disabled: renamingId === pres.id, onSelect: () => void handleRename(pres, displayName, menuEvent) },
+      { id: 'select', label: selectedIds.has(pres.id) ? tr('Bỏ chọn') : tr('Chọn'), icon: Check, onSelect: () => toggleSelected(pres.id, menuEvent) },
+      isGenerating && { id: 'cancel', label: tr('Hủy tạo'), icon: Square, disabled: Boolean(cancelingId), onSelect: () => void handleCancelGeneration(pres, displayName, menuEvent) },
+      { type: 'separator' },
+      { id: 'delete', label: tr('Xóa'), icon: Trash2, danger: true, disabled: busy, onSelect: () => void handleDelete(pres.id, menuEvent) },
+    ]);
+  };
+
   const handleOpen = (pres) => {
     navigate(`/editor/${pres.id}`);
   };
@@ -821,6 +844,7 @@ export default function DashboardPage() {
                   key={pres.id}
                   className={`pres-card${selected ? ' selected' : ''}`}
                   onClick={() => handleOpen(pres)}
+                  onContextMenu={(event) => openCardMenu(event, pres, displayName, statusGroup)}
                   onMouseEnter={() => setActivePreviewId(pres.id)}
                   onMouseLeave={() => setActivePreviewId((current) => current === pres.id ? null : current)}
                 >
@@ -980,6 +1004,7 @@ export default function DashboardPage() {
           if (project) handleOpen(project);
         }}
       />
+      {contextMenu}
       {activityProject && (
         <ProjectActivityDialog
           projectId={activityProject.id}
