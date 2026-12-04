@@ -1206,6 +1206,11 @@ const ENGLISH = {
   'Lịch sử tiến trình AI': 'AI progress history',
   'Chọn': 'Select',
   'Bỏ chọn': 'Deselect',
+  'Thao tác với slide': 'Slide actions',
+  'Thêm slide phía trên': 'New slide above',
+  'Thêm slide phía dưới': 'New slide below',
+  'Di chuyển lên': 'Move up',
+  'Di chuyển xuống': 'Move down',
 };
 
 const readInitialLanguage = () => {
