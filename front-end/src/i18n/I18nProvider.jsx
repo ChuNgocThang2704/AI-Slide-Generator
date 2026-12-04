@@ -1221,6 +1221,8 @@ const ENGLISH = {
   'Xóa {{count}} tài liệu đã chọn': 'Delete {{count}} selected documents',
   'Thao tác với template': 'Template actions',
   'Thao tác với slide trong dàn ý': 'Outline slide actions',
+  'Xóa {{count}} slide đã chọn': 'Delete {{count}} selected slides',
+  'Chọn tất cả slide': 'Select all slides',
 };
 
 const readInitialLanguage = () => {
