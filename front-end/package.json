@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "test:documents-browser": "node tests/documents.browser.cjs",
     "test:template-library": "node --test tests/templateLibrary.test.js",
-    "test:layouts": "node --test tests/jwt.test.js tests/roles.test.js tests/adminShared.test.js tests/templateLayouts.test.js tests/layoutMatrix.test.js tests/dynamicTemplate.test.js tests/generatedTheme.test.js tests/templateArt.test.js tests/shapeLibrary.test.js tests/ornaments.test.js tests/selection.test.js tests/generationErrors.test.js tests/generationStages.test.js tests/outlineOrder.test.js tests/pptxImport.test.js tests/templateAvoid.test.js tests/twoColumns.test.js tests/coverSubtitle.test.js tests/closingSlide.test.js tests/lectureScript.test.js tests/templateLibrary.test.js tests/projectLibrary.test.js tests/chartValues.test.js tests/deckPurpose.test.js",
+    "test:layouts": "node --test tests/jwt.test.js tests/roles.test.js tests/adminShared.test.js tests/templateLayouts.test.js tests/layoutMatrix.test.js tests/dynamicTemplate.test.js tests/generatedTheme.test.js tests/templateArt.test.js tests/shapeLibrary.test.js tests/ornaments.test.js tests/selection.test.js tests/generationErrors.test.js tests/generationStages.test.js tests/outlineOrder.test.js tests/pptxImport.test.js tests/templateAvoid.test.js tests/twoColumns.test.js tests/coverSubtitle.test.js tests/closingSlide.test.js tests/lectureScript.test.js tests/templateLibrary.test.js tests/projectLibrary.test.js tests/projectDuplicate.test.js tests/projectActivity.test.js tests/chartValues.test.js tests/deckPurpose.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
