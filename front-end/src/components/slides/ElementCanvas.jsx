@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Type, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignHorizontalJustifyCenter, AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, Group, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Type, Ungroup, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { GraphicInspector } from './GraphicTools';
 import { ArtGlyph, IconGlyph, ShapeGlyph } from './ElementGlyphs';
 import {
@@ -324,6 +324,27 @@ export default function ElementCanvas({
     setCroppingId(null);
   };
 
+  const alignSelection = (mode, ids = selectionIds) => {
+    const patches = alignPatches(latest.current.elements, ids, mode);
+    if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
+  };
+
+  const distributeSelection = (axis) => {
+    const patches = distributePatches(latest.current.elements, selectionIds, axis);
+    if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
+  };
+
+  const groupSelection = (ids = selectionIds) => {
+    const next = groupElements(latest.current.elements, ids);
+    if (next === latest.current.elements) return;
+    commit(next);
+    selectMany(expandToGroups(next, ids));
+  };
+
+  const ungroupSelection = (ids = selectionIds) => {
+    commit(ungroupElements(latest.current.elements, ids));
+  };
+
   const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với phần tử') });
 
   // Right-click on an element: it joins the selection first (with its group), as in other slide editors.
@@ -347,6 +368,11 @@ export default function ElementCanvas({
         id: 'all-slides', label: tr('Đặt lên mọi slide'), icon: CopyPlus, onSelect: () => onCopyToAllSlides(element),
       },
       { type: 'separator' },
+      { id: 'center-h', label: ids.length > 1 ? tr('Căn giữa ngang') : tr('Căn giữa slide theo chiều ngang'), icon: AlignHorizontalJustifyCenter, disabled: allLocked, onSelect: () => alignSelection('center', ids) },
+      { id: 'center-v', label: ids.length > 1 ? tr('Căn giữa dọc') : tr('Căn giữa slide theo chiều dọc'), icon: AlignVerticalJustifyCenter, disabled: allLocked, onSelect: () => alignSelection('middle', ids) },
+      ids.length > 1 && !hasGroup(latest.current.elements, ids) && { id: 'group', label: tr('Gộp nhóm'), icon: Group, shortcut: 'Ctrl+G', onSelect: () => groupSelection(ids) },
+      hasGroup(latest.current.elements, ids) && { id: 'ungroup', label: tr('Tách nhóm'), icon: Ungroup, shortcut: 'Ctrl+Shift+G', onSelect: () => ungroupSelection(ids) },
+      { type: 'separator' },
       { id: 'front', label: tr('Đưa lên trên'), icon: ArrowUpToLine, onSelect: () => moveLayer('front', ids) },
       { id: 'back', label: tr('Đưa xuống dưới'), icon: ArrowDownToLine, onSelect: () => moveLayer('back', ids) },
       { type: 'separator' },
@@ -362,27 +388,6 @@ export default function ElementCanvas({
       { id: 'paste', label: tr('Dán'), icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !canPaste, onSelect: () => pasteElement() },
       { id: 'add-text', label: tr('Thêm hộp chữ'), icon: Type, onSelect: () => addText() },
     ]);
-  };
-
-  const alignSelection = (mode, ids = selectionIds) => {
-    const patches = alignPatches(latest.current.elements, ids, mode);
-    if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
-  };
-
-  const distributeSelection = (axis) => {
-    const patches = distributePatches(latest.current.elements, selectionIds, axis);
-    if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
-  };
-
-  const groupSelection = (ids = selectionIds) => {
-    const next = groupElements(latest.current.elements, ids);
-    if (next === latest.current.elements) return;
-    commit(next);
-    selectMany(expandToGroups(next, ids));
-  };
-
-  const ungroupSelection = (ids = selectionIds) => {
-    commit(ungroupElements(latest.current.elements, ids));
   };
 
   // Dragging one member of a multi-selection or of a group moves all of them together.
