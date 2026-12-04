@@ -1211,6 +1211,11 @@ const ENGLISH = {
   'Thêm slide phía dưới': 'New slide below',
   'Di chuyển lên': 'Move up',
   'Di chuyển xuống': 'Move down',
+  'Thao tác với phần tử': 'Element actions',
+  'Sao chép': 'Copy',
+  'Dán': 'Paste',
+  'Đặt lên mọi slide': 'Put on every slide',
+  'Thêm hộp chữ': 'Add text box',
 };
 
 const readInitialLanguage = () => {
