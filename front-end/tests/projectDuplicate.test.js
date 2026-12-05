@@ -6,7 +6,7 @@ const sourceProject = {
   id: 'source-1',
   templateId: 'soft-blue',
   presentationMode: 'presentation',
-  deckMaster: '{"footer":"LecGen"}',
+  deckMaster: '{"footer":"PSlide"}',
 };
 
 const sourcePages = [{
