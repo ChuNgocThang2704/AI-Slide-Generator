@@ -96,7 +96,7 @@ export default function AuthPage({ mode = 'login' }) {
           <Link to="/" className="auth-logo">
             <div className="logo-icon"><Sparkles size={20} /></div>
             <span style={{ fontFamily: 'Be Vietnam Pro', fontWeight: 800, fontSize: '1.3rem' }}>
-              Lec<span className="gradient-text">Gen</span>
+              P<span className="gradient-text">Slide</span>
             </span>
           </Link>
 
@@ -264,7 +264,7 @@ export default function AuthPage({ mode = 'login' }) {
                   type="button"
                   className="demo-btn"
                   onClick={() => {
-                    setForm({ name: 'Demo User', email: 'demo@lecgen.ai', password: '123456' });
+                    setForm({ name: 'Demo User', email: 'demo@pslide.ai', password: '123456' });
                     setTimeout(() => document.getElementById('auth-submit')?.click(), 100);
                   }}
                 >

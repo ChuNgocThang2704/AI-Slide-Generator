@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { confirmDialog, promptDialog } from '../../services/dialogService';
 import { useAuthStore, useProjectStore, useUIStore } from '../../store';
@@ -6,19 +6,24 @@ import { projectService } from '../../services/documentService';
 import { isCustomTemplateId, templateService } from '../../services/templateService';
 import ElementCanvas from '../../components/slides/ElementCanvas';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 import { formatSlideDeck, toSlidePageUpdate } from '../../utils/slideMapping';
 import { slidesFromImportedManifest } from '../../utils/pptxImport';
+import { duplicateProject as duplicateProjectDeck, EMPTY_PROJECT_COPY } from '../../utils/projectDuplicate';
+import PresentationPreviewDialog from './PresentationPreviewDialog';
+import ProjectActivityDialog from '../../components/projects/ProjectActivityDialog';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
 import {
   Plus, Trash2, Clock, Loader2,
   Sparkles, Search, FileText, Eye, ChevronLeft, ChevronRight, BarChart3, Palette, UploadCloud,
-  ArrowUpDown, Check, ListFilter, Pencil, X,
+  ArrowUpDown, Check, Copy, ExternalLink, FileClock, ListFilter, Pencil, Square, X,
 } from 'lucide-react';
 import './DashboardPage.css';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import {
+  duplicateProjectName,
   MAX_PROJECT_NAME_LENGTH,
   normalizeProjectName,
   PROJECT_SORT_OPTIONS,
@@ -44,6 +49,7 @@ const getStatusBadge = (status, tr) => {
     'COMPLETED': { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
     2: { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
     'FAILED': { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+    'CANCELLED': { label: tr('Đã hủy'), color: '#e39b48', bg: 'rgba(227,155,72,0.15)' },
   };
   return mapping[key] || { label: tr('Đang xử lý...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
 };
@@ -165,10 +171,16 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(null);
   const [renamingId, setRenamingId] = useState(null);
+  const [duplicatingId, setDuplicatingId] = useState(null);
+  const [cancelingId, setCancelingId] = useState(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [progressById, setProgressById] = useState({});
   const [previewById, setPreviewById] = useState({});
   const [activePreviewId, setActivePreviewId] = useState(null);
+  const [presentationPreview, setPresentationPreview] = useState(null);
+  const [activityProject, setActivityProject] = useState(null);
+  const previewRequestRef = useRef(0);
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với bài trình chiếu') });
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
@@ -272,7 +284,13 @@ export default function DashboardPage() {
         const next = { ...current };
         results.forEach((result) => {
           if (result.status === 'fulfilled') {
-            next[result.value.id] = result.value.progress;
+            const incoming = result.value.progress;
+            const completed = Number(incoming?.progress) >= 100
+              || incoming?.projectStatus === 1
+              || String(incoming?.aiStatus || '').toLowerCase() === 'completed';
+            if (current[result.value.id]?.aiStatus !== 'cancelled' || completed) {
+              next[result.value.id] = incoming;
+            }
           }
         });
         return next;
@@ -473,6 +491,139 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDuplicate = async (project, displayName, event) => {
+    event.stopPropagation();
+    const name = duplicateProjectName(displayName, tr('Bản sao'));
+    const confirmed = await confirmDialog({
+      title: tr('Nhân bản bài trình chiếu'),
+      message: tr('Tạo một bản sao đầy đủ của "{{name}}"?', { name: displayName }),
+      confirmLabel: tr('Tạo bản sao'),
+    });
+    if (!confirmed) return;
+
+    setDuplicatingId(project.id);
+    try {
+      const copy = await duplicateProjectDeck({ project, name, service: projectService });
+      await loadProjects({ silent: true });
+      addToast(tr('Đã tạo bản sao "{{name}}"', { name: copy.name }), 'success');
+    } catch (errorResponse) {
+      const message = errorResponse?.code === EMPTY_PROJECT_COPY
+        ? tr('Bài trình chiếu này chưa có slide để nhân bản')
+        : errorResponse?.message || tr('Không thể nhân bản bài trình chiếu');
+      addToast(message, 'error');
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+
+  const closePresentationPreview = useCallback(() => {
+    previewRequestRef.current += 1;
+    setPresentationPreview(null);
+  }, []);
+
+  const handlePreview = async (project, displayName, event) => {
+    event.stopPropagation();
+    const requestId = previewRequestRef.current + 1;
+    previewRequestRef.current = requestId;
+    const cachedSlides = Array.isArray(previewById[project.id]) ? previewById[project.id] : [];
+    setPresentationPreview({
+      project,
+      name: displayName,
+      slides: cachedSlides,
+      loading: true,
+      error: null,
+    });
+
+    try {
+      const pages = await projectService.getSlidePages(project.id);
+      if (previewRequestRef.current !== requestId) return;
+      const slides = formatSlideDeck(
+        pages || [],
+        project.presentationMode || '',
+        project.templateId || 'soft-blue'
+      );
+      setPresentationPreview({
+        project,
+        name: displayName,
+        slides,
+        loading: false,
+        error: slides.length ? null : tr('Bài trình chiếu chưa có nội dung'),
+      });
+    } catch (errorResponse) {
+      if (previewRequestRef.current !== requestId) return;
+      setPresentationPreview((current) => current?.project?.id === project.id ? {
+        ...current,
+        loading: false,
+        error: errorResponse?.message || tr('Không thể tải bản xem trước'),
+      } : current);
+    }
+  };
+
+  const handleCancelGeneration = async (project, displayName, event) => {
+    event.stopPropagation();
+    const confirmed = await confirmDialog({
+      title: tr('Hủy tạo bài trình chiếu'),
+      message: tr('Bạn có chắc muốn dừng quá trình tạo "{{name}}"? Nội dung chưa hoàn tất sẽ không được sử dụng.', { name: displayName }),
+      confirmLabel: tr('Dừng tạo slide'),
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    setCancelingId(project.id);
+    try {
+      await projectService.cancel(project.id);
+      let progress = null;
+      try {
+        progress = await projectService.getProgress(project.id);
+      } catch {
+        progress = null;
+      }
+
+      if (projectStatusGroup(project, progress) === 'completed') {
+        updateProject(project.id, { status: 1 });
+        setProgressById((current) => ({ ...current, [project.id]: progress }));
+        addToast(tr('Bài trình chiếu đã hoàn tất trước khi yêu cầu hủy được xử lý'), 'info');
+        return;
+      }
+
+      const cancelledProgress = {
+        ...(progressById[project.id] || {}),
+        ...(progress || {}),
+        projectStatus: 2,
+        aiStatus: 'cancelled',
+        errorMessage: tr('Tác vụ đã bị hủy.'),
+      };
+      updateProject(project.id, { status: 2 });
+      setProgressById((current) => ({ ...current, [project.id]: cancelledProgress }));
+      addToast(tr('Đã hủy tiến trình tạo slide'), 'success');
+    } catch (errorResponse) {
+      addToast(errorResponse?.message || tr('Không thể hủy tiến trình tạo slide'), 'error');
+    } finally {
+      setCancelingId(null);
+    }
+  };
+
+  // The card's right-click menu: the same actions as its buttons, gathered in one place.
+  const openCardMenu = (event, pres, displayName, statusGroup) => {
+    const isCompleted = statusGroup === 'completed';
+    const isGenerating = statusGroup === 'processing';
+    const busy = deleting === pres.id || duplicatingId === pres.id || cancelingId === pres.id;
+    // The card handlers stop the click from reaching the card; a menu pick has no such click.
+    const menuEvent = { stopPropagation: () => {}, preventDefault: () => {} };
+    openMenu(event, [
+      { id: 'open', label: tr('Mở trong editor'), icon: ExternalLink, onSelect: () => handleOpen(pres) },
+      isCompleted && { id: 'preview', label: tr('Xem trước'), icon: Eye, onSelect: () => void handlePreview(pres, displayName, menuEvent) },
+      { id: 'activity', label: tr('Lịch sử tiến trình AI'), icon: FileClock, onSelect: () => setActivityProject({ id: pres.id, name: displayName }) },
+      { type: 'separator' },
+      isCompleted && { id: 'duplicate', label: tr('Nhân bản'), icon: Copy, disabled: busy, onSelect: () => void handleDuplicate(pres, displayName, menuEvent) },
+      { id: 'rename', label: tr('Đổi tên'), icon: Pencil, disabled: renamingId === pres.id, onSelect: () => void handleRename(pres, displayName, menuEvent) },
+      { id: 'select', label: selectedIds.has(pres.id) ? tr('Bỏ chọn') : tr('Chọn'), icon: Check, onSelect: () => toggleSelected(pres.id, menuEvent) },
+      isGenerating && { id: 'cancel', label: tr('Hủy tạo'), icon: Square, disabled: Boolean(cancelingId), onSelect: () => void handleCancelGeneration(pres, displayName, menuEvent) },
+      { type: 'separator' },
+      { id: 'delete', label: tr('Xóa'), icon: Trash2, danger: true, disabled: busy, onSelect: () => void handleDelete(pres.id, menuEvent) },
+    ]);
+  };
+
   const handleOpen = (pres) => {
     navigate(`/editor/${pres.id}`);
   };
@@ -652,7 +803,7 @@ export default function DashboardPage() {
         {loading ? (
           <div className="dash-empty">
             <div className="spinner-large"></div>
-            <h3>{tr('Đang tải projects...')}</h3>
+            <h3>{tr('Đang tải bài trình chiếu...')}</h3>
           </div>
         ) : filtered.length === 0 ? (
           <div className="dash-empty">
@@ -693,6 +844,7 @@ export default function DashboardPage() {
                   key={pres.id}
                   className={`pres-card${selected ? ' selected' : ''}`}
                   onClick={() => handleOpen(pres)}
+                  onContextMenu={(event) => openCardMenu(event, pres, displayName, statusGroup)}
                   onMouseEnter={() => setActivePreviewId(pres.id)}
                   onMouseLeave={() => setActivePreviewId((current) => current === pres.id ? null : current)}
                 >
@@ -731,19 +883,37 @@ export default function DashboardPage() {
                         <div className="pres-thumb-bar" style={{ background: '#6c63ff' }} />
                       </>
                     )}
-                    <div className="pres-thumb-overlay" title={tr('Xem slide')} aria-label={tr('Xem slide')}>
-                      <Eye size={18} />
-                    </div>
+                    {isCompleted && (
+                      <button type="button" className="pres-thumb-overlay" onClick={(event) => void handlePreview(pres, displayName, event)} title={tr('Xem trước bài trình chiếu')} aria-label={tr('Xem trước {{name}}', { name: displayName })}>
+                        <Eye size={18} />
+                      </button>
+                    )}
                   </div>
 
                   <div className="pres-info">
                     <div className="pres-info-top">
                       <h4 className="pres-title-text">{displayName}</h4>
                       <div className="pres-card-actions">
+                        <button
+                          className="pres-activity-btn"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setActivityProject({ id: pres.id, name: displayName });
+                          }}
+                          title={tr('Xem lịch sử và tiến trình')}
+                          aria-label={tr('Xem hoạt động của {{name}}', { name: displayName })}
+                        >
+                          <FileClock size={14} />
+                        </button>
+                        {isCompleted && (
+                          <button className="pres-duplicate-btn" onClick={(event) => void handleDuplicate(pres, displayName, event)} title={tr('Nhân bản')} aria-label={tr('Nhân bản {{name}}', { name: displayName })} disabled={duplicatingId === pres.id}>
+                            {duplicatingId === pres.id ? <Loader2 size={14} className="spin" /> : <Copy size={14} />}
+                          </button>
+                        )}
                         <button className="pres-rename-btn" onClick={(event) => void handleRename(pres, displayName, event)} title={tr('Đổi tên')} aria-label={tr('Đổi tên {{name}}', { name: displayName })} disabled={renamingId === pres.id}>
                           {renamingId === pres.id ? <Loader2 size={14} className="spin" /> : <Pencil size={14} />}
                         </button>
-                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id}>
+                        <button className="pres-delete-btn" onClick={(e) => handleDelete(pres.id, e)} title={tr('Xóa')} disabled={deleting === pres.id || duplicatingId === pres.id || cancelingId === pres.id}>
                           {deleting === pres.id ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                         </button>
                       </div>
@@ -764,9 +934,15 @@ export default function DashboardPage() {
                           <div className="pres-progress-track"><span style={{ width: `${progressPercent}%` }} /></div>
                           <span>{progressPercent}%</span>
                         </div>
-                        <span className="pres-progress-stage">
-                          {tr(generationMessage(progressPercent, taskProgress?.aiStatus, Boolean(taskProgress?.result?.images)))}
-                        </span>
+                        <div className="pres-progress-footer">
+                          <span className="pres-progress-stage">
+                            {cancelingId === pres.id ? tr('Đang hủy...') : tr(generationMessage(progressPercent, taskProgress?.aiStatus, Boolean(taskProgress?.result?.images)))}
+                          </span>
+                          <button type="button" className="pres-cancel-generation" onClick={(event) => void handleCancelGeneration(pres, displayName, event)} disabled={Boolean(cancelingId)} title={tr('Hủy tạo bài trình chiếu')}>
+                            {cancelingId === pres.id ? <Loader2 size={11} className="spin" /> : <Square size={10} fill="currentColor" />}
+                            {tr('Hủy tạo')}
+                          </button>
+                        </div>
                       </div>
                     )}
                     <div className="pres-date">
@@ -818,6 +994,24 @@ export default function DashboardPage() {
           </nav>
         )}
       </div>
+      <PresentationPreviewDialog
+        key={presentationPreview?.project?.id || 'closed'}
+        preview={presentationPreview}
+        onClose={closePresentationPreview}
+        onOpenEditor={() => {
+          const project = presentationPreview?.project;
+          closePresentationPreview();
+          if (project) handleOpen(project);
+        }}
+      />
+      {contextMenu}
+      {activityProject && (
+        <ProjectActivityDialog
+          projectId={activityProject.id}
+          projectName={activityProject.name}
+          onClose={() => setActivityProject(null)}
+        />
+      )}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { authService } from '../../services/authService';
 import { isAdmin } from '../../utils/roles';
 import {
   Sparkles, LayoutDashboard, LogOut, User, CreditCard,
-  ChevronDown, Menu, X, FileText, ShieldAlert, Clapperboard } from 'lucide-react';
+  ChevronDown, Menu, X, FileText, ShieldAlert, Mic } from 'lucide-react';
 import InterfaceSwitchers from '../common/InterfaceSwitchers';
 import { useI18n } from '../../i18n/I18nContext';
 import './Navbar.css';
@@ -52,7 +52,7 @@ export default function Navbar() {
           <div className="logo-icon">
             <Sparkles size={18} />
           </div>
-          <span className="logo-text">Lec<span className="logo-accent">Gen</span></span>
+          <span className="logo-text">P<span className="logo-accent">Slide</span></span>
         </Link>
 
         {/* Desktop Nav Links */}
@@ -76,7 +76,7 @@ export default function Navbar() {
               <FileText size={15} /> {tr('Tài liệu')}
             </Link>
             <Link to="/script" className={`nav-link ${isActive('/script') ? 'active' : ''}`}>
-              <Clapperboard size={15} /> {tr('Kịch bản')}
+              <Mic size={15} /> {tr('Kịch bản')}
             </Link>
             {canManage && (
               <Link to="/admin" className={`nav-link ${isActive('/admin') ? 'active' : ''}`}>
@@ -114,7 +114,7 @@ export default function Navbar() {
                     <FileText size={15} /> {tr('Tài liệu')}
                   </Link>
                   <Link to="/script" className="dropdown-item" onClick={() => setDropdownOpen(false)}>
-                    <Clapperboard size={15} /> {tr('Kịch bản bài giảng')}
+                    <Mic size={15} /> {tr('Kịch bản thuyết trình')}
                   </Link>
                   {canManage && (
                     <Link to="/admin" className="dropdown-item" onClick={() => setDropdownOpen(false)}>
@@ -160,7 +160,7 @@ export default function Navbar() {
               <Link to="/dashboard" className="mobile-link" onClick={() => setMenuOpen(false)}>Dashboard</Link>
               <Link to="/generate" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Tạo slide')}</Link>
               <Link to="/documents" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Tài liệu')}</Link>
-              <Link to="/script" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Kịch bản bài giảng')}</Link>
+              <Link to="/script" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Kịch bản thuyết trình')}</Link>
               {canManage && (
                 <Link to="/admin" className="mobile-link" onClick={() => setMenuOpen(false)}>{tr('Quản trị')}</Link>
               )}

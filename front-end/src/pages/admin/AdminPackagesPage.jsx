@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Pencil, Save, X } from 'lucide-react';
+import { Copy, Loader2, Pencil, RefreshCw, Save, X } from 'lucide-react';
 import { useUIStore } from '../../store';
 import { adminService } from '../../services/adminService';
 import { useI18n } from '../../i18n/I18nContext';
 import { formatCurrency } from './adminShared.js';
 import AdminPageFrame from './AdminPageFrame.jsx';
 import './Admin.css';
+import { useContextMenu } from '../../components/common/useContextMenu';
 
 export default function AdminPackagesPage() {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [packages, setPackages] = useState([]);
   const [packageDialog, setPackageDialog] = useState(null);
   const [packageForm, setPackageForm] = useState({ priceVnd: '', priceUsd: '' });
   const [packageSaving, setPackageSaving] = useState(false);
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với gói cước') });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -31,6 +33,25 @@ export default function AdminPackagesPage() {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  const copyPackageCode = async (code) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      addToast(tr('Đã sao chép mã gói'), 'success');
+    } catch {
+      addToast(tr('Không thể sao chép mã gói'), 'error');
+    }
+  };
+
+  // Right-click on a package row: edit its price, copy its code, or reload the list.
+  const openPackageMenu = (event, subscriptionPackage) => {
+    openMenu(event, [
+      { id: 'edit-price', label: tr('Sửa giá'), icon: Pencil, onSelect: () => openPackagePriceEditor(subscriptionPackage) },
+      subscriptionPackage.code && { id: 'copy-code', label: tr('Sao chép mã gói'), icon: Copy, onSelect: () => void copyPackageCode(subscriptionPackage.code) },
+      { type: 'separator' },
+      { id: 'reload', label: tr('Tải lại danh sách'), icon: RefreshCw, disabled: loading, onSelect: () => void load() },
+    ]);
+  };
 
   const openPackagePriceEditor = (subscriptionPackage) => {
     setPackageDialog(subscriptionPackage);
@@ -89,7 +110,7 @@ export default function AdminPackagesPage() {
           </thead>
           <tbody>
             {packages.map((subscriptionPackage) => (
-              <tr key={subscriptionPackage.id}>
+              <tr key={subscriptionPackage.id} onContextMenu={(event) => openPackageMenu(event, subscriptionPackage)}>
                 <td><strong>{subscriptionPackage.name || subscriptionPackage.code}</strong></td>
                 <td>{Number(subscriptionPackage.billingCycle) === 1 ? tr('Hằng năm') : tr('Hằng tháng')}</td>
                 <td>{formatCurrency(subscriptionPackage.priceVnd, 'VND')}</td>
@@ -131,6 +152,7 @@ export default function AdminPackagesPage() {
           </section>
         </div>
       )}
+      {contextMenu}
     </AdminPageFrame>
   );
 }

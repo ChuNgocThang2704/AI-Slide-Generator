@@ -1,0 +1,69 @@
+/* The app's right-click menu (see ContextMenu.jsx); dark by default, light theme below. It sits in <body>. */
+.context-menu {
+  position: fixed;
+  z-index: 3100;
+  min-width: 210px;
+  max-width: 300px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 11px;
+  background: #171628;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, .42);
+  font-family: Inter, 'Be Vietnam Pro', sans-serif;
+  outline: none;
+  user-select: none;
+  animation: context-menu-in .12s ease-out;
+}
+
+.context-menu-item {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, .84);
+  font: inherit;
+  font-size: .82rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.context-menu-item.is-active { background: rgba(124, 115, 255, .18); color: #fff; }
+.context-menu-item:disabled { opacity: .4; cursor: default; }
+.context-menu-item.is-danger { color: #f38b95; }
+.context-menu-item.is-danger.is-active { background: rgba(239, 68, 68, .16); color: #ff9ea7; }
+
+.context-menu-icon { width: 18px; flex: none; display: inline-flex; justify-content: center; color: rgba(255, 255, 255, .55); }
+.context-menu-item.is-active .context-menu-icon { color: inherit; }
+.context-menu-item.is-danger .context-menu-icon { color: inherit; }
+.context-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.context-menu-shortcut {
+  flex: none;
+  margin-left: 14px;
+  color: rgba(255, 255, 255, .38);
+  font-family: inherit;
+  font-size: .7rem;
+  letter-spacing: .02em;
+}
+.context-menu-separator { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .08); }
+
+html[data-theme='light'] .context-menu { border-color: #e4e7ef; background: #fff; box-shadow: 0 16px 38px rgba(30, 41, 59, .16); }
+html[data-theme='light'] .context-menu-item { color: #334155; }
+html[data-theme='light'] .context-menu-item.is-active { background: #f1f0ff; color: #1e293b; }
+html[data-theme='light'] .context-menu-icon { color: #8a90a2; }
+html[data-theme='light'] .context-menu-item.is-active .context-menu-icon { color: #5b50e6; }
+html[data-theme='light'] .context-menu-item.is-danger { color: #dc2f3f; }
+html[data-theme='light'] .context-menu-item.is-danger.is-active { background: #fdecee; color: #c81e2e; }
+html[data-theme='light'] .context-menu-item.is-danger .context-menu-icon { color: inherit; }
+html[data-theme='light'] .context-menu-shortcut { color: #98a0b3; }
+html[data-theme='light'] .context-menu-separator { background: #eceef4; }
+
+@keyframes context-menu-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .context-menu { animation: none; } }

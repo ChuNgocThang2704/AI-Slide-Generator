@@ -1,7 +1,7 @@
 # PSlide
 
-PSlide là hệ thống tạo, quản lý và chỉnh sửa bài giảng/bài thuyết trình bằng AI. Người dùng nhập yêu cầu, dùng lại
-tài liệu đã tải lên hoặc gửi PDF/DOCX/TXT; hệ thống lập dàn ý để người dùng duyệt, viết bài theo dàn ý bằng mô hình mở
+PSlide là hệ thống tạo, quản lý và chỉnh sửa bài trình chiếu bằng AI. Người dùng nhập yêu cầu, dùng lại
+tài liệu đã tải lên hoặc gửi PDF/DOCX; hệ thống lập dàn ý để người dùng duyệt, viết bài theo dàn ý bằng mô hình mở
 Qwen3.5-9B tự triển khai, rồi trả về deck JSON để giao diện web hiển thị, chỉnh sửa và xuất PPTX/PDF.
 
 Chức năng chính:
@@ -9,8 +9,8 @@ Chức năng chính:
 - Tạo slide từ yêu cầu hoặc tài liệu; xem, sửa, kéo thả dàn ý trước khi viết.
 - Trình soạn thảo slide, sửa bài bằng lời nhắn tự nhiên, xuất PPTX và PDF ngay trên trình duyệt.
 - Bảng, biểu đồ chỉnh sửa được; ảnh minh hoạ từ tài liệu, ảnh kho hoặc AI, có kiểm duyệt.
-- Kịch bản bài giảng cho bộ slide có sẵn, xuất Excel.
-- Quản lý tài liệu, mẫu slide, mẫu PowerPoint riêng; gói dịch vụ, thanh toán PayOS/Stripe.
+- Kịch bản thuyết trình cho bộ slide có sẵn (AI tự nhận bài giảng hay bài thuyết trình), xuất Excel.
+- Quản lý bài trình chiếu, tài liệu, mẫu slide, mẫu PowerPoint riêng; gói dịch vụ, thanh toán PayOS/Stripe.
 - Thống kê cá nhân; khu vực quản trị người dùng, gói, doanh thu, hoạt động.
 
 ## Video demo
@@ -160,7 +160,7 @@ dùng cho môi trường thật.
 |---|---|---|
 | Nguyễn Trí Dũng | [dungnguyen2112](https://github.com/dungnguyen2112) | Đánh giá, lựa chọn và triển khai mô hình AI; quy trình sinh slide bằng AI (lập dàn ý, sinh slide theo dàn ý, kiểm soát chất lượng); thống kê doanh thu, thống kê hoạt động, quản lý hồ sơ cá nhân; triển khai hệ thống |
 | Chu Ngọc Thắng | [ChuNgocThang2704](https://github.com/ChuNgocThang2704) | Khung kiến trúc microservices; quản lý thành viên và giao diện quản trị; chỉnh sửa slide (đồng bộ trang slide, AI sửa slide, áp dụng template người dùng hoặc AI tạo); thanh toán gói dịch vụ |
-| Đào Đức Hiếu | [hieudwc](https://github.com/hieudwc) | Giao diện cơ bản (thanh điều hướng, chủ đề sáng/tối, đa ngôn ngữ, giao diện thích ứng, trang quản lý bài trình chiếu); quản lý tài liệu; quản lý template; tạo kịch bản bài giảng bằng AI và xuất Excel |
+| Đào Đức Hiếu | [hieudwc](https://github.com/hieudwc) | Giao diện cơ bản (thanh điều hướng, chủ đề sáng/tối, đa ngôn ngữ, giao diện thích ứng, trang quản lý bài trình chiếu); quản lý tài liệu; quản lý template; tạo kịch bản thuyết trình bằng AI và xuất Excel |
 
 ## Tài liệu
 

@@ -32,12 +32,14 @@ import {
   LayoutTemplate, Check, Loader2, Maximize2, Minimize2,
   Info, Palette, Save, Sparkles, X, FileText, Play, Presentation, Cloud, CloudOff,
   Undo2, Redo2, Copy, Trash2, GripVertical, Plus, ZoomIn, ZoomOut, UploadCloud,
-  ImagePlus, Scissors, Type, BarChart3, MonitorPlay, Hash, AlertCircle
+  ImagePlus, Scissors, Type, BarChart3, MonitorPlay, Hash, AlertCircle,
+  ArrowUp, ArrowDown, ArrowUpToLine, ArrowDownToLine
 } from 'lucide-react';
 import { GenerationPreview, GenerationSteps } from '../../components/generation/GenerationProgress';
 import { GENERATION_STEPS, generationMessage, generationStep } from '../../utils/generationStages';
 import './EditorPage.css';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 import PlanLocked from '../../components/common/PlanLocked';
 import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 
@@ -187,6 +189,7 @@ export default function EditorPage() {
   const { addToast } = useUIStore();
   const { tr } = useI18n();
   const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
+  const { openMenu: openSlideMenu, contextMenu: slideContextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với slide') });
 
   // ── State ──
   const [activeIdx, setActiveIdx] = useState(0);
@@ -603,7 +606,7 @@ export default function EditorPage() {
     // A presenter-view popup (see startPresenterView) is a second, independent tab: it
     // can't share React state, so it asks for the current slide/stage and issues next/prev
     // the same way local controls do, over a BroadcastChannel scoped to this project.
-    const channel = new BroadcastChannel(`lecgen-present-${id}`);
+    const channel = new BroadcastChannel(`pslide-present-${id}`);
     presentChannelRef.current = channel;
     channel.onmessage = (event) => {
       handlePresentationMessage(event.data || {});
@@ -748,6 +751,24 @@ export default function EditorPage() {
     const nextActive = activeIdx > index ? activeIdx - 1 : Math.min(activeIdx, nextSlides.length - 1);
     handleDeckUpdate(nextSlides, nextActive);
   }, [activeIdx, addToast, handleDeckUpdate]);
+
+  const deleteSlides = useCallback((indexes) => {
+    const doomed = new Set(indexes);
+    if (doomed.size <= 1) {
+      deleteSlide([...doomed][0]);
+      return;
+    }
+    if (doomed.size >= slidesRef.current.length) {
+      addToast('Bài trình chiếu cần ít nhất một slide', 'warning');
+      return;
+    }
+    const nextSlides = slidesRef.current.filter((_, slideIndex) => !doomed.has(slideIndex));
+    const removedBefore = [...doomed].filter((slideIndex) => slideIndex < activeIdx).length;
+    const nextActive = Math.max(0, Math.min(activeIdx - removedBefore, nextSlides.length - 1));
+    setSelectedSlideIndexes(new Set([nextActive]));
+    slideSelectionAnchorRef.current = nextActive;
+    handleDeckUpdate(nextSlides, nextActive);
+  }, [activeIdx, addToast, deleteSlide, handleDeckUpdate]);
 
   const reorderSlides = useCallback((fromIndex, toIndex) => {
     if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
@@ -1269,6 +1290,39 @@ export default function EditorPage() {
     }
   }, []);
 
+  // Right-click on a slide thumbnail: the slide becomes the active one, then the menu acts on it.
+  const openThumbnailMenu = (event, index) => {
+    if (!selectedSlideIndexes.has(index)) {
+      setActiveIdx(index);
+      setSelectedSlideIndexes(new Set([index]));
+      slideSelectionAnchorRef.current = index;
+    }
+    const last = slides.length - 1;
+    // A right-click inside the current selection keeps it, so the menu can act on all of it.
+    const selectedCount = selectedSlideIndexes.has(index) ? selectedSlideIndexes.size : 1;
+    openSlideMenu(event, [
+      { id: 'add-before', label: tr('Thêm slide phía trên'), icon: ArrowUpToLine, onSelect: () => addSlide(index - 1) },
+      { id: 'add-after', label: tr('Thêm slide phía dưới'), icon: ArrowDownToLine, onSelect: () => addSlide(index) },
+      { id: 'duplicate', label: tr('Nhân bản slide'), icon: Copy, onSelect: () => duplicateSlide(index) },
+      { type: 'separator' },
+      { id: 'move-up', label: tr('Di chuyển lên'), icon: ArrowUp, disabled: index === 0, onSelect: () => reorderSlides(index, index - 1) },
+      { id: 'move-down', label: tr('Di chuyển xuống'), icon: ArrowDown, disabled: index === last, onSelect: () => reorderSlides(index, index + 1) },
+      { type: 'separator' },
+      selectedCount > 1
+        ? { id: 'delete-selected', label: tr('Xóa {{count}} slide đã chọn', { count: selectedCount }), icon: Trash2, danger: true, disabled: selectedCount >= slides.length, onSelect: () => deleteSlides(selectedSlideIndexes) }
+        : { id: 'delete', label: tr('Xóa slide'), icon: Trash2, danger: true, disabled: slides.length <= 1, onSelect: () => deleteSlide(index) },
+    ]);
+  };
+
+  // Right-click on the empty part of the slide list, below the last thumbnail.
+  const openThumbnailListMenu = (event) => {
+    if (event.target.closest('.thumb2')) return;
+    openSlideMenu(event, [
+      { id: 'add-end', label: tr('Thêm slide mới'), icon: Plus, onSelect: () => addSlide(slides.length - 1) },
+      { id: 'select-all', label: tr('Chọn tất cả slide'), icon: Check, shortcut: 'Ctrl+A', disabled: slides.length < 2, onSelect: () => setSelectedSlideIndexes(new Set(slides.map((_, index) => index))) },
+    ]);
+  };
+
   const handleTabClick = (tabId) => {
     if (rightTab === tabId) {
       setRightTab(null);
@@ -1661,7 +1715,7 @@ export default function EditorPage() {
   const startPresenterView = () => startPresentation({ presenter: true });
 
   const openAudienceWindow = () => {
-    window.open(`/present/${id}`, `lecgen-audience-${id}`, 'width=1280,height=720');
+    window.open(`/present/${id}`, `pslide-audience-${id}`, 'width=1280,height=720');
     setAudienceOpen(true);
   };
 
@@ -1846,6 +1900,7 @@ export default function EditorPage() {
             ref={thumbsRef}
             tabIndex={0}
             aria-label={tr('Danh sách slide')}
+            onContextMenu={draftShown ? undefined : openThumbnailListMenu}
             onKeyDown={(event) => {
               if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'a') return;
               event.preventDefault();
@@ -1888,6 +1943,7 @@ export default function EditorPage() {
                 }}
                 onDragEnd={() => setDraggedSlideIndex(null)}
                 onClick={(event) => selectThumbnail(event, i)}
+                onContextMenu={(event) => openThumbnailMenu(event, i)}
               >
                 <span className="thumb2-num">{i + 1}</span>
                 <div className="thumb2-preview">
@@ -2342,7 +2398,7 @@ export default function EditorPage() {
                     <InfoRow label={tr('Tiêu đề')} value={activeSlide?.title || '—'} stacked />
                     {activeSlide?.pedagogicalRole && (
                       <InfoRow
-                        label={tr('Vai trò bài giảng')}
+                        label={tr('Vai trò slide')}
                         value={tr(PEDAGOGICAL_ROLE_LABELS[activeSlide.pedagogicalRole] || activeSlide.pedagogicalRole)}
                       />
                     )}
@@ -2400,6 +2456,7 @@ export default function EditorPage() {
           </div>
         ))}
       </div>
+      {slideContextMenu}
       {presenting && activeSlide && (
         <div
           ref={presentationRef}

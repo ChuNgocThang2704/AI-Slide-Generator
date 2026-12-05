@@ -1,6 +1,6 @@
-"""Ghi kịch bản giảng vào phần ghi chú (speaker notes) của chính bộ slide gốc.
+"""Ghi kịch bản thuyết trình vào phần ghi chú (speaker notes) của chính bộ slide gốc.
 
-Chế độ trình chiếu của PowerPoint sẽ hiện lời thoại dưới mỗi slide để giảng viên đọc khi quay video. Bản thân
+Chế độ trình chiếu của PowerPoint sẽ hiện lời thoại dưới mỗi slide để người trình bày đọc khi nói. Bản thân
 slide không bị đụng tới: chỉ phần ghi chú thay đổi, và ghi chú cũ của slide được giữ ở phía trên kịch bản.
 """
 
@@ -14,14 +14,14 @@ from services.lecture_script.writer import SCENE_INTRO, SCENE_OUTRO
 
 # Everything from this line on is the script; an export of an already exported deck replaces it.
 SCRIPT_MARK = {"vi": "— Lời thoại —", "en": "— Script —"}
-_ALT_MARK = {"vi": "Phụ đề (English):", "en": "Subtitles (Tiếng Việt):"}
+_ALT_MARK = {"vi": "Bản dịch (English):", "en": "Translation (Tiếng Việt):"}
 _INTRO = {"vi": "[Lời mở đầu]", "en": "[Opening]"}
 _OUTRO = {"vi": "[Lời kết]", "en": "[Closing]"}
 
 
 def notes_by_slide(rows: List[Dict[str, Any]], slide_count: int, language: str = "vi",
                    with_subtitles: bool = False) -> Dict[int, List[str]]:
-    """Chia các dòng kịch bản về từng slide theo thứ tự cắt video: {số slide: các đoạn sẽ ghi vào ghi chú}."""
+    """Chia các dòng kịch bản về từng slide theo thứ tự trình bày: {số slide: các đoạn sẽ ghi vào ghi chú}."""
     language = "en" if language == "en" else "vi"
     out: Dict[int, List[str]] = {}
     current = 1

@@ -63,6 +63,13 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
     @Query(value = "SELECT CAST(created_at AS DATE) as d, COUNT(id) FROM projects WHERE is_active = true AND created_at >= :startDate AND created_at < :endDate GROUP BY d ORDER BY d ASC", nativeQuery = true)
     List<Object[]> countProjectsByDay(@Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 
+    /**
+     * Decks a user created in a period, soft-deleted ones included. Plan limits count every deck that was
+     * generated, so the statistics page must too, or deleting a deck makes the two numbers disagree.
+     */
+    @Query(value = "SELECT COUNT(*) FROM projects WHERE owner_id = :ownerId AND created_at >= :startDate AND created_at < :endDate", nativeQuery = true)
+    long countCreatedByOwnerBetweenIncludingDeleted(@Param("ownerId") String ownerId, @Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
+
     long countByOwnerId(UUID ownerId);
 
     @Query("SELECT p.status, COUNT(p) FROM Project p WHERE p.ownerId = :ownerId GROUP BY p.status")

@@ -65,6 +65,22 @@ def _looks_title_cased(words: List[str]) -> bool:
     return capped >= 2 and capped >= 0.7 * len(rest)
 
 
+_PART_BREAK = re.compile(r"\s*[·•|\n;]\s*|(?<=[.!?:])\s+")
+
+
+def _plain_text_parts(text: str) -> List[str]:
+    """Các đoạn của một đoạn văn không viết hoa kiểu tiêu đề tiếng Anh.
+
+    Mục lục hay danh sách tiêu đề chép lại ("Áp Lực Đô Thị Hóa Và Nhu Cầu Quy Hoạch · Lợi Ích…") viết hoa mọi chữ:
+    đó không phải bằng chứng tên riêng, dù nó nằm ở ý trên slide hay trong ghi chú.
+    """
+    parts = [part for part in _PART_BREAK.split(str(text or "")) if part and part.strip()]
+    return [
+        part for part in parts
+        if not _looks_title_cased([_core(token)[1] for token in part.split() if _core(token)[1].isalpha()])
+    ]
+
+
 def sentence_case_title(title: str, proper: Set[str], seen_lower: Set[str]) -> str:
     """One Vietnamese title in Vietnamese capitals.
 
@@ -120,13 +136,13 @@ def sentence_case_deck_titles(structured: Dict[str, Any], indices: Optional[Iter
     slides = [s for s in (structured.get("slides") or []) if isinstance(s, dict)]
     body: List[str] = []
     for slide in slides:
-        # The cover's agenda repeats the titles in their (wrong) capitals: it is no evidence.
+        # The cover's agenda repeats the titles in their (wrong) capitals: it is no evidence. Nor is a list of titles
+        # written anywhere else, in a bullet or in the speaker notes.
         if str(slide.get("layout") or "").lower() not in {"intro", "title"}:
-            body.extend(
-                str(b) for b in (slide.get("bullets") or [])
-                if isinstance(b, str) and not _looks_title_cased([_core(t)[1] for t in b.split() if _core(t)[1].isalpha()])
-            )
-        body.append(str(slide.get("notes") or slide.get("script") or ""))
+            for bullet in slide.get("bullets") or []:
+                if isinstance(bullet, str):
+                    body.extend(_plain_text_parts(bullet))
+        body.extend(_plain_text_parts(str(slide.get("notes") or slide.get("script") or "")))
     proper, seen_lower = _body_evidence(body)
 
     def fix(value: str) -> str:

@@ -14,6 +14,14 @@ from typing import Any
 from services.llm.json_utils import parse_json_response
 from services.quality.grounding_policy import policy_for_extractor
 
+# The source may be in another language than the deck (an English document for a Vietnamese lesson): a repair that
+# copies the source's sentences leaves foreign text on the slide.
+_SAME_LANGUAGE = (
+    "Write the title, bullets and notes in the language the slide is written in, even when the source is in another "
+    "language: restate the source's facts in that language, keeping numbers, units, formulas and names exactly, and "
+    "never copy a source sentence in another language. "
+)
+
 
 def _clean(value: str) -> str:
     """Bỏ rào ```json quanh câu trả lời."""
@@ -112,7 +120,7 @@ async def _repair_once(
         "different views, make transparent arithmetic explicit, or pose clearly labelled discussion questions. "
         "A question must not presuppose an unsupported fact. Speaker notes also must contain only source-backed "
         "facts or clearly labelled questions; do not write plausible background narration. Preserve each slide "
-        "index, role and the deck's count/order. Return JSON only: "
+        f"index, role and the deck's count/order. {_SAME_LANGUAGE}Return JSON only: "
         "{\"slides\":[{\"index\":0,\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\"}]}"
     )}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     raw = await extractor._llm_completion_plain_text(
@@ -158,7 +166,7 @@ async def _repair_once(
             "strategy or plan. If the source has no more distinct facts for this slide, restate an "
             "already-supported fact from a different angle or pose one clearly labelled discussion "
             "question that does not presuppose an unsupported fact; do not leave title or bullets empty. "
-            "Return JSON only: {\"index\":0,\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\"}."
+            f"{_SAME_LANGUAGE}Return JSON only: {{\"index\":0,\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\"}}."
         )}, {"role": "user", "content": json.dumps(single, ensure_ascii=False)}]
         single_item = None
         for _repair_attempt in range(2):

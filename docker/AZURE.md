@@ -1,3 +1,17 @@
+# Current deployment (VM with HTTPS)
+
+Host: `datn@72.155.73.119`; directory: `/opt/pslide`. Vercel serves the frontend (`pslide.vercel.app`)
+and forwards `/api` and `/outputs` to `https://72-155-73-119.sslip.io` (Caddy, certificate renewed by itself; `SITE_ADDRESS` in `.env`).
+
+```sh
+cd /opt/pslide
+sudo docker compose -p pslide -f docker-compose.yml -f docker-compose.azure.yml -f docker-compose.vm.yml --parallel 1 up -d --build
+sudo docker compose -p pslide -f docker-compose.yml -f docker-compose.azure.yml -f docker-compose.vm.yml restart api-gateway
+```
+
+A new database creates an admin with the default password: change it before starting Caddy.
+The previous deployment is described below.
+
 # Azure deployment
 
 Host: `datn@20.196.66.24`; directory: `/opt/demodoan`.

@@ -15,7 +15,7 @@ python benchmarks/run_live_case.py vi_short_topic --base-url http://127.0.0.1:80
 python benchmarks/evaluate_review.py --set heldout --runs 1 --out result.json
 ```
 
-Bài sinh ra được lưu dưới `~/lecgen-benchmark`. Nếu bài đã sinh xong mà lưu lỗi, lấy lại bằng `--task-id TASK_ID`
+Bài sinh ra được lưu dưới `~/pslide-benchmark`. Nếu bài đã sinh xong mà lưu lỗi, lấy lại bằng `--task-id TASK_ID`
 mà không gọi AI lần nữa.
 
 ## Các file

@@ -33,7 +33,7 @@ export default function AdminActivityPage() {
   const { addToast } = useUIStore();
   const { theme } = useTheme();
   const range = useDateRange();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [usersDashboardData, setUsersDashboardData] = useState(null);
 
   // Axis and grid ink for the chart, which cannot read CSS variables.

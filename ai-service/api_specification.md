@@ -244,9 +244,9 @@ Khi `status = completed`, deck JSON nam tai `result.deck`.
     "color_theme": "modern",
     "title_slide": {
       "title": "He thong bai do xe thong minh",
-      "subtitle": "Tao boi LecGen"
+      "subtitle": "Tao boi PSlide"
     },
-    "content_slide_footer": "LecGen",
+    "content_slide_footer": "PSlide",
     "deck": {
       "title": "He thong bai do xe thong minh",
       "slides": []
@@ -597,18 +597,18 @@ Response thanh cong:
 
 Khi AI khong tra loi duoc: `{ "ok": false }` (phia goi dung template mac dinh).
 
-## 13. Lecture Script
+## 13. Speaking Script
 
-Kich ban bai giang cho mot bo slide co san (khong lien quan sinh slide). Cac buoc cham (generate, revise, translate) tra `task_id` va poll qua `GET /api/status/{task_id}` nhu tren.
+Kich ban thuyet trinh cho mot bo slide co san (khong lien quan sinh slide). AI doc yeu cau va noi dung slide de nhan ra bai giang (`lecture`) hay bai thuyet trinh (`presentation`) va chon giong phu hop. Cac buoc cham (generate, revise, translate) tra `task_id` va poll qua `GET /api/status/{task_id}` nhu tren.
 
 | Method | Path | Body | Ket qua khi `completed` |
 |---|---|---|---|
-| `POST` | `/api/lecture-script/generate` | multipart: `file` (.pptx/.pdf, toi da 80MB), `prompt`, `first_video` (`"true"` neu la video mo dau hoc phan), `figures` (`"false"` de khong doc hinh) | `{ "script": {title, language, slide_count, duration_minutes, word_count, rows, missing}, "slides": [...] }` |
-| `POST` | `/api/lecture-script/revise` | JSON: `{ "slides": [...], "rows": [...], "prompt": "...", "filename": "..." }` | Giong `generate` |
-| `POST` | `/api/lecture-script/translate` | JSON: `{ "scripts": ["..."], "target": "en" hoac "vi", "title": "...", "note": "..." }` | `{ "items": [{ "i": so thu tu, "text": "..." }], "failed": [...], "target": "en" }` |
+| `POST` | `/api/lecture-script/generate` | multipart: `file` (.pptx/.pdf, toi da 80MB), `prompt`, `first_video` (`"true"` neu file mo dau ca bo), `figures` (`"false"` de khong doc hinh) | `{ "script": {title, language, slide_count, duration_minutes, word_count, rows, missing, mode}, "slides": [...] }` |
+| `POST` | `/api/lecture-script/revise` | JSON: `{ "slides": [...], "rows": [...], "prompt": "...", "filename": "...", "mode": "lecture" hoac "presentation" }` | Giong `generate` |
+| `POST` | `/api/lecture-script/translate` | JSON: `{ "scripts": ["..."], "target": "en" hoac "vi", "title": "...", "note": "...", "mode": "lecture" hoac "presentation" }` | `{ "items": [{ "i": so thu tu, "text": "..." }], "failed": [...], "target": "en" }` |
 | `POST` | `/api/lecture-script/export` | JSON: `{ "sheets": [{ "title", "sheet", "language", "duration_minutes", "rows" }] }` | Tra thang file `.xlsx` (khong qua task) |
 
-Moi `row`: `{ "scene": "Slide 3", "slide": 3, "script": "loi thoai", "note": "luu y dung", "alt": "loi thoai ngon ngu con lai (phu de)" }`.
+Moi `row`: `{ "scene": "Slide 3", "slide": 3, "script": "loi thoai", "note": "ghi chu", "alt": "loi thoai ngon ngu con lai" }`.
 
 ## 14. API Summary
 
@@ -620,7 +620,7 @@ Moi `row`: `{ "scene": "Slide 3", "slide": 3, "script": "loi thoai", "note": "lu
 | `POST` | `/api/theme-brief` | De xuat phong cach template tu chu de. |
 | `GET` | `/api/status/{task_id}` | Poll tien do va lay result. |
 | `POST` | `/api/cancel/{task_id}` | Huy task dang chay. |
-| `POST` | `/api/lecture-script/generate` | Viet kich ban bai giang cho bo slide. |
+| `POST` | `/api/lecture-script/generate` | Viet kich ban thuyet trinh cho bo slide. |
 | `POST` | `/api/lecture-script/revise` | Viet lai kich ban theo yeu cau. |
 | `POST` | `/api/lecture-script/translate` | Dich loi thoai sang ngon ngu con lai. |
 | `POST` | `/api/lecture-script/export` | Xuat kich ban ra Excel. |

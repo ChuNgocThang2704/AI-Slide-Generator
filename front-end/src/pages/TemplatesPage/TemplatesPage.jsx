@@ -18,6 +18,7 @@ import './TemplatesPage.css';
 import PlanLocked from '../../components/common/PlanLocked';
 import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 
 const TEMPLATE_ACCEPT = '.pptx,.potx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.template';
 
@@ -27,6 +28,7 @@ export default function TemplatesPage() {
   const { tr, locale } = useI18n();
   const customTemplate = usePlanFeature(PLAN_FEATURE.CUSTOM_TEMPLATE);
   const detailDialogRef = useRef(null);
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với template') });
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -170,7 +172,8 @@ export default function TemplatesPage() {
   };
 
   const handleUpload = (event) => {
-    const files = event.target.files;
+    // Copy the files first: clearing the input (so the same file can be picked again) also empties its FileList.
+    const files = Array.from(event.target.files || []);
     event.target.value = '';
     if (files?.length) void processFiles(files);
   };
@@ -217,6 +220,19 @@ export default function TemplatesPage() {
   const applyTemplate = (template) => {
     setDetailTemplate(null);
     navigate('/generate', { state: { preSelectedTemplateId: template.id } });
+  };
+
+  // Right-click on a template card: use it, see its details, or delete one of the user's own.
+  const openTemplateMenu = (event, template, isBuiltIn) => {
+    openMenu(event, [
+      { id: 'use', label: tr('Dùng template'), icon: ArrowRight, onSelect: () => applyTemplate(template) },
+      { id: 'details', label: tr('Xem chi tiết'), icon: Eye, onSelect: () => setDetailTemplate({ template, isBuiltIn }) },
+      !isBuiltIn && { type: 'separator' },
+      !isBuiltIn && {
+        id: 'delete', label: tr('Xóa template'), icon: Trash2, danger: true,
+        disabled: deletingId === template.id, onSelect: () => void handleDelete(template),
+      },
+    ]);
   };
 
   const switchSource = (source) => {
@@ -341,9 +357,7 @@ export default function TemplatesPage() {
         )}
 
         {activeSource === 'mine' && loading ? (
-          <div className="templates-grid" aria-label={tr('Đang tải template...')}>
-            {[0, 1, 2].map((item) => <div className="template-skeleton" key={item} />)}
-          </div>
+          <div className="page-loading" role="status" aria-label={tr('Đang tải template...')}><Loader2 size={28} className="spin" /></div>
         ) : activeSource === 'mine' && loadError ? (
           <div className="templates-empty">
             <PanelsTopLeft size={28} />
@@ -355,7 +369,7 @@ export default function TemplatesPage() {
             {filteredTemplates.map((template) => {
               const isBuiltIn = activeSource === 'builtin';
               return (
-                <article className="template-card" key={template.id}>
+                <article className="template-card" key={template.id} onContextMenu={(event) => openTemplateMenu(event, template, isBuiltIn)}>
                   <button type="button" className="template-card-preview-button" onClick={() => setDetailTemplate({ template, isBuiltIn })} aria-label={`${tr('Xem chi tiết')} ${template.name || ''}`}>
                     {renderPreview(template, isBuiltIn, 'template-card-preview')}
                     <span className="template-preview-action"><Eye size={16} /> {tr('Xem chi tiết')}</span>
@@ -363,10 +377,10 @@ export default function TemplatesPage() {
                   <div className="template-card-content">
                     <div className="template-card-meta">
                       <div className="template-card-name" title={template.name}>{template.name || tr('Template chưa đặt tên')}</div>
-                      <span className="template-card-type">{isBuiltIn ? 'LECGEN' : 'PPTX'}</span>
+                      <span className="template-card-type">{isBuiltIn ? 'PSLIDE' : 'PPTX'}</span>
                     </div>
                     <div className="template-card-date">
-                      <Clock3 size={13} /> {isBuiltIn ? tr('Template có sẵn trong LecGen') : (formatDate(template.createdAt) || tr('Đã lưu trong thư viện'))}
+                      <Clock3 size={13} /> {isBuiltIn ? tr('Template có sẵn trong PSlide') : (formatDate(template.createdAt) || tr('Đã lưu trong thư viện'))}
                     </div>
                     <div className="template-card-actions">
                       <button type="button" className="btn btn-primary template-use-btn" onClick={() => applyTemplate(template)}>{tr('Dùng template')} <ArrowRight size={15} /></button>
@@ -418,12 +432,12 @@ export default function TemplatesPage() {
             <div className="template-detail-body">
               <div className="template-detail-preview-wrap">
                 {renderPreview(detailTemplate.template, detailTemplate.isBuiltIn, 'template-detail-preview')}
-                <span>{detailTemplate.isBuiltIn ? tr('Thiết kế LecGen') : tr('Template PowerPoint đã tải lên')}</span>
+                <span>{detailTemplate.isBuiltIn ? tr('Thiết kế PSlide') : tr('Template PowerPoint đã tải lên')}</span>
               </div>
               <div className="template-detail-info">
                 <dl className="template-detail-meta">
-                  <div><dt>{tr('Nguồn')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Có sẵn trong LecGen') : tr('Thư viện của bạn')}</dd></div>
-                  <div><dt>{tr('Định dạng')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Thiết kế LecGen') : 'PPTX / POTX'}</dd></div>
+                  <div><dt>{tr('Nguồn')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Có sẵn trong PSlide') : tr('Thư viện của bạn')}</dd></div>
+                  <div><dt>{tr('Định dạng')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Thiết kế PSlide') : 'PPTX / POTX'}</dd></div>
                   <div><dt>{tr('Số bố cục')}</dt><dd>{detailTemplate.isBuiltIn ? tr('Tự động') : (detailTemplate.template.numSlides || '—')}</dd></div>
                   <div><dt>{tr('Trạng thái')}</dt><dd className="template-ready"><CheckCircle2 size={14} /> {tr('Sẵn sàng')}</dd></div>
                   {!detailTemplate.isBuiltIn && <div><dt>{tr('Ngày tải')}</dt><dd>{formatDate(detailTemplate.template.createdAt) || '—'}</dd></div>}
@@ -452,6 +466,7 @@ export default function TemplatesPage() {
         </div>,
         document.body,
       )}
+      {contextMenu}
     </main>
   );
 }

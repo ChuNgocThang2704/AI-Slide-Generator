@@ -65,6 +65,24 @@ class TitleCaseTests(unittest.TestCase):
         sentence_case_deck_titles(deck)
         self.assertEqual(deck["slides"][0]["bullets"], ["Khái niệm và bản chất · Hạ tầng dưới dạng dịch vụ (IaaS)"])
 
+    def test_a_list_of_titles_in_the_notes_is_no_evidence_of_names(self):
+        agenda = "Áp Lực Đô Thị Hóa Và Nhu Cầu Quy Hoạch · Lợi Ích Về Sức Khỏe Thể Chất · Tổng Kết Và Định Hướng"
+        deck = {"title": "Bối cảnh giáo dục Và không gian sống xanh", "slides": [
+            {"title": "Bối cảnh giáo dục Và không gian sống xanh", "layout": "intro", "bullets": [],
+             "notes": f"Hôm nay chúng ta bàn về vấn đề này. {agenda}"},
+            {"title": "Áp Lực Đô Thị Hóa Và Nhu Cầu Quy Hoạch", "layout": "text_only",
+             "bullets": ["Đô thị hóa làm giảm diện tích cây xanh và sân chơi."], "notes": ""},
+            {"title": "Tổng kết Và định hướng tương lai", "layout": "text_only",
+             "bullets": ["Trường học cần kế hoạch trồng và chăm sóc cây ở Hà Nội."], "notes": "Tại Hà Nội, nhiều trường đã làm."},
+        ]}
+        sentence_case_deck_titles(deck)
+        self.assertEqual([s["title"] for s in deck["slides"]], [
+            "Bối cảnh giáo dục và không gian sống xanh",
+            "Áp lực đô thị hóa và nhu cầu quy hoạch",
+            "Tổng kết và định hướng tương lai",
+        ])
+        self.assertEqual(deck["title"], "Bối cảnh giáo dục và không gian sống xanh")
+
 
 if __name__ == "__main__":
     unittest.main()

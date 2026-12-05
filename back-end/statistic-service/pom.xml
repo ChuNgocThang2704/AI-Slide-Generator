@@ -12,7 +12,7 @@
 	<artifactId>statistic-service</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>statistic-service</name>
-	<description>Statistic and Dashboard Service for LecGen</description>
+	<description>Statistic and Dashboard Service for PSlide</description>
 
 	<properties>
 		<java.version>21</java.version>

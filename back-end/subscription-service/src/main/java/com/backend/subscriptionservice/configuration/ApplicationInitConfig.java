@@ -36,6 +36,7 @@ public class ApplicationInitConfig {
             log.info("Start initializing subscription-service packages and features...");
             migratePackageBillingCycleConstraint();
             migrateUserSubscriptionVersions();
+            migrateLegacyPaymentStatuses();
             retireUnusedFeatureKeys();
 
             // 1. Khởi tạo Gói FREE ($0 USD / 0 VNĐ)
@@ -189,6 +190,37 @@ public class ApplicationInitConfig {
         int updated = jdbcTemplate.update("UPDATE user_subscriptions SET version = 0 WHERE version IS NULL");
         if (updated > 0) {
             log.info("Backfilled optimistic-lock version for {} subscription(s).", updated);
+        }
+    }
+
+    /**
+     * Gives a payment status to transactions created before the payment_status column existed, so the
+     * statistics no longer show them as "unclassified". Before that column, only a successful payment set
+     * expire_date (and reset start_date to the moment of payment), so a row counts as paid when it has
+     * paid_at or expire_date, or is ACTIVE or CANCELED (cancel only applies to a running, paid plan). A paid
+     * plan that later ran out is EXPIRED but still has its expire_date, so it is not mistaken for an unpaid
+     * order. Paid rows also get paid_at from start_date, so total revenue matches the sum of the per-period
+     * revenue. Every other row never reached payment and is marked EXPIRED. Only rows with no payment
+     * status are touched, so it is safe to run on every start and never overwrites the payment flow.
+     */
+    private void migrateLegacyPaymentStatuses() {
+        int updated = jdbcTemplate.update("""
+                UPDATE user_subscriptions
+                SET payment_status = CASE
+                        WHEN paid_at IS NOT NULL OR expire_date IS NOT NULL OR status IN (?, ?) THEN ?
+                        ELSE ?
+                    END,
+                    paid_at = CASE
+                        WHEN paid_at IS NULL AND (expire_date IS NOT NULL OR status IN (?, ?)) THEN start_date
+                        ELSE paid_at
+                    END
+                WHERE order_code IS NOT NULL AND payment_status IS NULL
+                """,
+                Constants.SUBSCRIPTION_STATUS.ACTIVE, Constants.SUBSCRIPTION_STATUS.CANCELED,
+                Constants.PAYMENT_STATUS.SUCCESS, Constants.PAYMENT_STATUS.EXPIRED,
+                Constants.SUBSCRIPTION_STATUS.ACTIVE, Constants.SUBSCRIPTION_STATUS.CANCELED);
+        if (updated > 0) {
+            log.info("Backfilled payment status for {} legacy transaction(s).", updated);
         }
     }
 

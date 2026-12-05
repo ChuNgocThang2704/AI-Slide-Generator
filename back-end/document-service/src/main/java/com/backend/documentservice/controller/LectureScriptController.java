@@ -24,7 +24,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.UUID;
 
-/** Lecture script for an uploaded deck: write, rewrite on request, export to Excel, keep as sets. */
+/** Speaking script for an uploaded deck: write, rewrite on request, export to Excel, keep as sets. */
 @RestController
 @RequestMapping("/lecture-script")
 @RequiredArgsConstructor
@@ -67,7 +67,7 @@ public class LectureScriptController {
     @PostMapping("/export")
     public ResponseEntity<byte[]> export(@RequestBody JsonNode request) {
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"kich-ban-dung.xlsx\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"kich-ban-thuyet-trinh.xlsx\"")
                 .contentType(MediaType.parseMediaType(XLSX))
                 .body(lectureScriptService.export(request));
     }

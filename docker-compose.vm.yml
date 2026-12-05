@@ -1,0 +1,43 @@
+# Running the server stack on a public VM with HTTPS (with docker-compose.azure.yml). See docker/AZURE.md.
+#   sudo docker compose -p pslide -f docker-compose.yml -f docker-compose.azure.yml -f docker-compose.vm.yml --parallel 1 up -d --build
+# Only Caddy is reachable from outside; everything else stays inside the Docker network.
+services:
+  postgres:
+    ports: !reset []
+  mysql:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  rabbitmq:
+    ports: !reset []
+  user-service:
+    ports: !reset []
+  subscription-service:
+    ports: !reset []
+  payment-service:
+    ports: !reset []
+  statistic-service:
+    ports: !reset []
+  document-service:
+    ports: !reset []
+  ai-service:
+    ports: !reset []
+  template-service:
+    ports: !reset []
+  api-gateway:
+    ports: !reset []
+  frontend:
+    ports: !reset []
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    command: ["caddy", "reverse-proxy", "--from", "${SITE_ADDRESS}", "--to", "frontend:80"]
+    volumes:
+      - caddy-data:/data
+    networks:
+      - ai-slide-net
+volumes:
+  caddy-data:

@@ -1,6 +1,6 @@
 """Endpoint theo dõi task: hỏi trạng thái, tiến độ, kết quả của một task, và yêu cầu huỷ task đang chạy.
 
-Mọi loại task (tạo bài, lập dàn ý, sửa bài, kịch bản giảng) đều dùng chung hai endpoint này.
+Mọi loại task (tạo bài, lập dàn ý, sửa bài, kịch bản thuyết trình) đều dùng chung hai endpoint này.
 """
 from fastapi import APIRouter
 

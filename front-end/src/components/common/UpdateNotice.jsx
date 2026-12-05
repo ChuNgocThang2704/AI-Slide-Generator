@@ -50,7 +50,7 @@ export default function UpdateNotice() {
   return (
     <div className="update-notice" role="status">
       <RefreshCw size={16} />
-      <span>{tr('Đã có phiên bản mới của LecGen. Tải lại trang để dùng bản mới nhất.')}</span>
+      <span>{tr('Đã có phiên bản mới của PSlide. Tải lại trang để dùng bản mới nhất.')}</span>
       <button type="button" className="update-notice-reload" onClick={() => window.location.reload()}>{tr('Tải lại')}</button>
       <button type="button" className="update-notice-close" onClick={() => setDismissed(true)} aria-label={tr('Đóng')}><X size={15} /></button>
     </div>

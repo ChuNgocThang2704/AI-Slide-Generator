@@ -52,7 +52,7 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
 
         try {
             PaymentLinkItem item = PaymentLinkItem.builder()
-                    .name(request.getDescription() != null ? request.getDescription() : "Thanh toan LecGen")
+                    .name(request.getDescription() != null ? request.getDescription() : "Thanh toan PSlide")
                     .quantity(1)
                     .price(amount)
                     .build();
@@ -60,7 +60,7 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
             CreatePaymentLinkRequest paymentData = CreatePaymentLinkRequest.builder()
                     .orderCode(paymentCode)
                     .amount(amount)
-                    .description(request.getDescription() != null ? request.getDescription() : "Thanh toan LecGen")
+                    .description(request.getDescription() != null ? request.getDescription() : "Thanh toan PSlide")
                     .returnUrl(request.getReturnUrl())
                     .cancelUrl(request.getCancelUrl())
                     .items(Collections.singletonList(item))

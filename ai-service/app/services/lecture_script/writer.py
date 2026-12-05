@@ -1,8 +1,9 @@
-"""Lecture script ("kịch bản dựng") for an uploaded slide deck.
+"""Speaking script for an uploaded slide deck.
 
-The user brings a finished deck (PPTX or PDF). For each slide the lecturer's spoken words are
-written, in the form a video team records from: an opening on camera, one scene per slide, a
-closing on camera. Nothing here touches slide generation: the deck is only read.
+The user brings a finished deck (PPTX or PDF). For each slide the speaker's words are written:
+an opening, one part per slide, a closing. A deck that teaches is voiced by a lecturer; any other deck
+(report, pitch, proposal) by a presenter. The user's own request decides which when it says so,
+otherwise the AI reads the slides. Nothing here touches slide generation: the deck is only read.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import json
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from services.deck.presentation_mode import classify_presentation_mode
 from services.llm.json_utils import parse_json_response
 
 MAX_SLIDES = 80
@@ -33,7 +35,9 @@ _SMOOTH_EDGE_SHARE = 0.005          # a picture with a smaller share of sharp ed
 
 SCENE_INTRO = "Lời mở đầu"
 SCENE_OUTRO = "Lời kết"
-NOTE_PRESENTER = "Hình ảnh GV"     # not filled in by the AI: the editing notes column is left to the video team
+
+LECTURE, PRESENTATION = "lecture", "presentation"
+SCRIPT_MODES = (LECTURE, PRESENTATION)
 
 _EMU_PICTURE = 13
 _EMU_GROUP = 6
@@ -335,7 +339,7 @@ async def describe_figures(extractor, slides: List[Dict[str, Any]], vietnamese: 
             return [None] * len(group)
         if vietnamese:
             ask = (
-                "Mỗi hình dưới đây nằm trong một slide bài giảng (tiêu đề slide ghi trước hình). Với MỖI hình, viết mô tả để giảng viên giảng cho người nghe không nhìn thấy hình: "
+                "Mỗi hình dưới đây nằm trong một slide (tiêu đề slide ghi trước hình). Với MỖI hình, viết mô tả để người trình bày giải thích cho người nghe không nhìn thấy hình: "
                 "loại hình (sơ đồ, biểu đồ, bảng, ảnh chụp màn hình, ảnh minh hoạ), các thành phần chính, nhãn chữ đọc được, mũi tên hay quan hệ giữa chúng. "
                 "2-4 câu tiếng Việt, CHỈ tả điều thực sự nhìn thấy: không đoán tên một thành phần nếu hình không ghi, không suy ra từ tiêu đề; chỗ nào không có chữ thì nói là không có chữ. "
                 f"Hình chỉ để trang trí (ảnh nền, logo, họa tiết, ảnh người, và dãy biểu tượng nhỏ minh hoạ cho các bước hay ý mà chữ của chúng đã có trên slide, như các icon trong vòng tròn nối nhau) thì mô tả của hình đó là đúng hai chữ: {_DECORATIVE}.\n"
@@ -344,7 +348,7 @@ async def describe_figures(extractor, slides: List[Dict[str, Any]], vietnamese: 
             )
         else:
             ask = (
-                "Each picture below sits in a lecture slide (the slide title is written before the picture). For EACH picture write a description for a lecturer who will explain it to "
+                "Each picture below sits in a slide (the slide title is written before the picture). For EACH picture write a description for a speaker who will explain it to "
                 "listeners who cannot see it: the kind of picture (diagram, chart, table, screenshot, illustration), its main parts, readable labels, arrows or relations between them. "
                 "2-4 sentences, ONLY what is really visible: do not guess the name of a part the picture does not label, do not infer from the title, and say so where there is no text. "
                 f"A picture that is only decoration (a background, logo, pattern, a person, and a row of small icons that merely illustrate steps or points whose words are already on the slide, like icons in linked circles) gets exactly the two words: {_DECORATIVE}.\n"
@@ -409,17 +413,17 @@ async def describe_figures(extractor, slides: List[Dict[str, Any]], vietnamese: 
 
 # ── writing the script ─────────────────────────────────────────────────────────
 
-_STYLE_VI = """Bạn viết LỜI THOẠI cho giảng viên đọc khi quay video bài giảng (kịch bản dựng), dựa trên slide có sẵn.
+_LECTURE_VI = """Bạn viết LỜI THOẠI cho giảng viên nói khi giảng bài bằng bộ slide có sẵn.
 
 Văn phong bắt buộc:
-- Đây là lời NÓI của giảng viên trước sinh viên: tự nhiên, ấm áp, mạch lạc. Mặc định giảng viên xưng "thầy", gọi người học là "các em"; xen kẽ "chúng ta". (Nếu yêu cầu thêm của người dùng nêu cách xưng hô khác thì theo đó.)
+- Đây là lời NÓI của người giảng trước người học: tự nhiên, ấm áp, mạch lạc. Mặc định xưng "thầy", gọi người học là "các em", giữ một cách xưng hô cho cả bài; xen kẽ "chúng ta". (Nếu yêu cầu thêm của người dùng nêu cách xưng hô khác thì theo đó.)
 - Giảng giải nội dung slide chứ không đọc lại nguyên văn: nêu ý, giải thích vì sao, nối các ý với nhau, thêm ví dụ ngắn khi slide quá cô đọng. Không bịa số liệu, tên riêng, mốc thời gian không có trên slide.
 - ĐỘ DÀI: mỗi slide 5-7 đoạn, mỗi đoạn 1-2 câu, mỗi câu không quá 28 từ; tổng cộng khoảng 105-130 từ, KHÔNG BAO GIỜ quá 150 từ (slide rất ít nội dung: 60-90 từ). Giảng giải đủ ý: nói rõ khái niệm, vì sao nó quan trọng, một ví dụ hoặc hình ảnh so sánh ngắn khi slide có nhiều thuật ngữ. Các đoạn cách nhau bằng MỘT DÒNG TRỐNG.
-- Mở đầu mỗi slide bằng một câu dẫn tự nhiên, đa dạng, ví dụ: "Chúng ta bắt đầu với...", "Mời các em quan sát...", "Vậy ... là gì?", "Tiếp theo, thầy sẽ...", "Các em thấy đấy,...". Không mở đầu slide nào bằng "Slide này" và không lặp một kiểu mở đầu ở hai slide liền nhau. Câu "Mời các em quan sát..." chỉ dùng cho slide có has_figure=true. Trong các slide được giao, mỗi kiểu mở đầu dùng nhiều nhất một lần.
+- Mở đầu mỗi slide bằng một câu dẫn tự nhiên, đa dạng, ví dụ: "Chúng ta bắt đầu với...", "Mời các em quan sát...", "Vậy ... là gì?", "Tiếp theo, chúng ta sẽ...", "Các em thấy đấy,...". Không mở đầu slide nào bằng "Slide này" và không lặp một kiểu mở đầu ở hai slide liền nhau. Câu "Mời các em quan sát..." chỉ dùng cho slide có has_figure=true. Trong các slide được giao, mỗi kiểu mở đầu dùng nhiều nhất một lần.
 - Cứ khoảng hai, ba slide thì có một câu hỏi gợi mở cho người học ("Theo các em, ...?", "Vậy ... là gì?") rồi tự trả lời ngay sau đó.
 - Slide liệt kê nhiều ý thì đếm thành lời: "thứ nhất..., thứ hai..., và thứ ba...", mỗi ý một đoạn.
 - Lời chào đã có ở phần Lời mở đầu: không slide nào chào lại hay "chào mừng" lại người học.
-- Kết mỗi slide bằng một câu chốt ý hoặc một câu dẫn sang slide kế tiếp (dựa vào tiêu đề slide kế tiếp được cung cấp).
+- Kết mỗi slide bằng một câu chốt ý hoặc một câu dẫn sang slide kế tiếp (dựa vào tiêu đề slide kế tiếp được cung cấp). Slide cuối chỉ chốt ý của chính nó: lời tổng kết, cảm ơn và chào đã có ở Lời kết.
 - Thuật ngữ tiếng Anh giữ nguyên, lần đầu xuất hiện thì đặt trong ngoặc sau từ tiếng Việt, ví dụ "Mối đe dọa (Threat)". Từ đã là tiếng Anh hoặc tên riêng (Internet, Google) thì không chú thích lại chính nó: không viết "Internet (Internet)".
 - Không nói quá so với slide: tránh "tuyệt đối", "hoàn toàn", "luôn luôn", "cực kỳ" khi slide không khẳng định như vậy (TCP "tin cậy", không phải "tin cậy tuyệt đối").
 - Công thức, ký hiệu phải viết thành lời để đọc được: "Tấn công bằng Mối đe dọa cộng với Lỗ hổng", "K1 bằng K2".
@@ -431,7 +435,7 @@ Ví dụ lời thoại đúng văn phong (chỉ để học giọng văn, không
 ---
 Chúng ta bắt đầu với phần 2.1: Khái quát về Mối đe dọa, Lỗ hổng và Tấn công.
 
-Thầy muốn hỏi các em một câu: Theo các em, điều gì khiến một hệ thống máy tính không còn an toàn?
+Chúng ta thử trả lời một câu hỏi: điều gì khiến một hệ thống máy tính không còn an toàn?
 
 Đó chính là sự kết hợp giữa 3 yếu tố: Mối đe dọa (Threat), Điểm yếu (Weakness) và Lỗ hổng (Vulnerability).
 
@@ -452,7 +456,36 @@ Và thứ ba, công thức kinh điển: Tấn công bằng Mối đe dọa cộ
 Nếu chúng ta giảm thiểu được lỗ hổng, khả năng bị tấn công sẽ giảm xuống đáng kể.
 ---"""
 
-_STYLE_EN = """You write the SPOKEN SCRIPT a lecturer reads when recording a lecture video, based on an existing slide deck.
+_PRESENTATION_VI = """Bạn viết LỜI THOẠI cho người trình bày nói trước người nghe khi chiếu bộ slide có sẵn (báo cáo, giới thiệu, đề xuất, chia sẻ).
+
+Văn phong bắt buộc:
+- Đây là lời NÓI của người trình bày: tự nhiên, lịch sự, rõ ý, mạch lạc. Mặc định xưng "tôi", gọi người nghe là "quý vị và các bạn" ở lời chào và "các bạn" ở phần còn lại; xen kẽ "chúng ta". (Nếu yêu cầu thêm của người dùng nêu cách xưng hô, người nghe hay hoàn cảnh khác thì theo đó.)
+- KHÔNG phải giờ học: không xưng "thầy", "cô", không gọi "các em", không nói "bài học", "môn học", không giao bài tập, không kiểm tra người nghe.
+- Trình bày nội dung slide chứ không đọc lại nguyên văn: nêu ý chính, nói ý đó có nghĩa gì với người nghe, nối các ý với nhau. Chỉ dùng thông tin có trên slide: không bịa số liệu, tên riêng, mốc thời gian, kết quả, khách hàng, cam kết. Slide ít nội dung thì nói ngắn, không thêm dữ kiện cho đủ dài.
+- Có số liệu thì nói đúng con số trên slide và nêu điều nó cho thấy, không suy diễn nguyên nhân slide không ghi.
+- ĐỘ DÀI: mỗi slide 3-6 đoạn, mỗi đoạn 1-2 câu, mỗi câu không quá 28 từ; tổng cộng khoảng 80-120 từ, KHÔNG BAO GIỜ quá 150 từ (slide rất ít nội dung: 40-70 từ). Các đoạn cách nhau bằng MỘT DÒNG TRỐNG.
+- Mở đầu mỗi slide bằng một câu dẫn tự nhiên, đa dạng, ví dụ: "Trước hết, ...", "Về ..., ...", "Tiếp theo là...", "Điểm đáng chú ý ở đây là...". Không mở đầu slide nào bằng "Slide này" và không lặp một kiểu mở đầu ở hai slide liền nhau. Chỉ mời người nghe nhìn lên hình ở slide có has_figure=true. Trong các slide được giao, mỗi kiểu mở đầu dùng nhiều nhất một lần.
+- Câu hỏi gợi mở chỉ dùng khi thật hợp, nhiều nhất một câu cho cả nhóm slide được giao.
+- Slide liệt kê nhiều ý thì đếm thành lời: "thứ nhất..., thứ hai..., và thứ ba...", mỗi ý một đoạn.
+- Lời chào đã có ở phần Lời mở đầu: không slide nào chào lại hay cảm ơn người nghe.
+- Kết mỗi slide bằng một câu chốt ý hoặc một câu dẫn sang slide kế tiếp (dựa vào tiêu đề slide kế tiếp được cung cấp). Slide cuối chỉ chốt ý của chính nó: lời tổng kết, cảm ơn và chào đã có ở Lời kết.
+- Thuật ngữ tiếng Anh giữ nguyên như trên slide. Không nói quá so với slide: tránh "tuyệt đối", "hoàn toàn", "số một", "vượt trội" khi slide không khẳng định như vậy.
+- Công thức, ký hiệu, phần trăm phải viết để đọc được thành lời.
+- Chỉ văn xuôi thuần: không gạch đầu dòng, không markdown, không emoji, không ghi chú trong ngoặc vuông, không viết "(Slide 3)".
+- Slide có hình/sơ đồ: nếu có "figure_description" (mô tả hình do AI đã xem) thì trình bày đúng nội dung hình theo mô tả đó, nêu các thành phần và quan hệ chính; không thêm chi tiết ngoài mô tả. Không có mô tả mà slide ít chữ: mời người nghe nhìn hình theo tiêu đề, không tả chi tiết bạn không biết.
+
+Ví dụ lời thoại đúng văn phong (chỉ để học giọng văn, không chép nội dung):
+---
+Trước hết, tôi xin nói về lý do chúng tôi chọn vấn đề này.
+
+Hiện nay, phần lớn yêu cầu hỗ trợ vẫn được ghi nhận bằng tay, nên người phụ trách khó biết việc nào đang chờ xử lý.
+
+Điều đó dẫn đến hai hệ quả: thứ nhất là thời gian phản hồi kéo dài, thứ hai là một số yêu cầu bị bỏ sót.
+
+Từ thực trạng này, chúng ta sẽ cùng xem giải pháp được đề xuất.
+---"""
+
+_LECTURE_EN = """You write the SPOKEN SCRIPT of a lecturer teaching from an existing slide deck.
 
 Required style:
 - It is the lecturer speaking to students: natural, warm, clear. Use "I" for the lecturer, "you" for the learners and "we" together (unless the user's extra request asks for something else).
@@ -460,15 +493,78 @@ Required style:
 - LENGTH: 5-7 paragraphs per slide, 1-2 sentences each, no sentence over 28 words; about 105-130 words in total and NEVER more than 150 (60-90 for a sparse slide). Explain enough: the concept, why it matters, and a short example or comparison when the slide has many terms. Paragraphs are separated by ONE BLANK LINE.
 - Open each slide with a natural, varied lead-in ("Let's start with...", "Take a look at...", "So what is...?"). Never open with "This slide" and never use the same opener on two slides in a row.
 - The greeting belongs to the opening scene: no slide greets or welcomes the learners again.
-- Close each slide with a takeaway or a bridge to the next slide (its title is given).
+- Close each slide with a takeaway or a bridge to the next slide (its title is given). The last slide only closes its own point: the summary, thanks and goodbye belong to the closing.
 - Say formulas and symbols in words. Turn lists into sentences ("first..., second..., and finally...").
 - Plain prose only: no bullets, no markdown, no emoji, no bracketed stage directions.
 - For a slide with a figure: when "figure_description" is given (what the AI saw in the picture), explain the figure from it ("In this diagram, ..."), naming its parts and relations so a listener understands it without seeing it; add nothing beyond the description. Without a description, on a slide with little text: invite the learners to look at the figure according to the title and do not describe details you do not know."""
 
+_PRESENTATION_EN = """You write the SPOKEN SCRIPT of a presenter showing an existing slide deck to an audience (a report, a pitch, a proposal, a talk).
 
-def _style(vietnamese: bool) -> str:
-    """Chọn văn phong viết lời thoại theo ngôn ngữ."""
-    return _STYLE_VI if vietnamese else _STYLE_EN
+Required style:
+- It is a presenter speaking to an audience: natural, courteous, clear. Use "I" for the presenter (or "we" for their team) and "you" for the audience, unless the user's extra request names another speaker, audience or setting.
+- This is NOT a class: no "students", "lesson" or "lecture", no exercises, no quizzing of the audience.
+- Present the slide rather than read it out: state the point, say what it means for the audience, connect the ideas. Use only what the slides say: never invent figures, names, dates, results, customers or commitments. A slide with little content gets a short script, not added facts.
+- For a number, say the number on the slide and what it shows; do not add causes the slide does not give.
+- LENGTH: 3-6 paragraphs per slide, 1-2 sentences each, no sentence over 28 words; about 80-120 words in total and NEVER more than 150 (40-70 for a sparse slide). Paragraphs are separated by ONE BLANK LINE.
+- Open each slide with a natural, varied lead-in. Never open with "This slide" and never use the same opener on two slides in a row.
+- The greeting belongs to the opening: no slide greets or thanks the audience again.
+- Close each slide with a takeaway or a bridge to the next slide (its title is given). The last slide only closes its own point: the summary, thanks and goodbye belong to the closing.
+- Say formulas, symbols and percentages in words. Turn lists into sentences ("first..., second..., and finally...").
+- Plain prose only: no bullets, no markdown, no emoji, no bracketed stage directions.
+- For a slide with a figure: when "figure_description" is given (what the AI saw in the picture), explain the figure from it, naming its parts and relations; add nothing beyond the description. Without a description, on a slide with little text: invite the audience to look at the figure according to the title and do not describe details you do not know."""
+
+
+def _address(text: str, school: bool) -> str:
+    """Đổi cách xưng hô lớp học (thầy, các em) sang tôi, các bạn khi người học không phải học sinh, sinh viên."""
+    if school:
+        return text
+    for old, new in (("thầy", "tôi"), ("Thầy", "Tôi"), ("các em", "các bạn"), ("Các em", "Các bạn")):
+        text = text.replace(old, new)
+    return text
+
+
+def _style(vietnamese: bool, mode: str, school: bool = True) -> str:
+    """Chọn văn phong viết lời thoại theo ngôn ngữ, loại bài và người học."""
+    if mode == LECTURE:
+        return _address(_LECTURE_VI, school) if vietnamese else _LECTURE_EN
+    return _PRESENTATION_VI if vietnamese else _PRESENTATION_EN
+
+
+async def decide_mode(extractor, slides: List[Dict[str, Any]], prompt: str, requested: str = "auto") -> str:
+    """Loại bài của bộ slide: theo lựa chọn đã có, không có thì AI đọc yêu cầu và nội dung slide để nhận ra."""
+    if requested in SCRIPT_MODES:
+        return requested
+    source = "\n\n".join(
+        f"{slide.get('title') or ''}\n{slide.get('text') or ''}\n{slide.get('figure') or ''}".strip() for slide in slides
+    )
+    decision = await classify_presentation_mode(extractor, source, _clean(prompt))
+    return decision["mode"]
+
+
+async def decide_school(
+    extractor, slides: List[Dict[str, Any]], prompt: str, previous: Optional[List[str]] = None,
+) -> bool:
+    """Người học của bài giảng có phải học sinh, sinh viên không. Quyết định một lần để cả bài xưng hô như nhau."""
+    if any("các em" in str(text).lower() for text in previous or []):
+        return True
+    messages = [
+        {"role": "system", "content": (
+            "The slides teach something. Decide who the learners are. school is true for pupils or students taught in a school, college or "
+            "university (a subject, a course, a textbook chapter or an academic topic). school is false for employees, customers, "
+            "residents, the public or any other adults being trained, and when the user's request names such an audience. "
+            "Return ONLY JSON: {\"school\": true or false}."
+        )},
+        {"role": "user", "content": json.dumps({
+            "user_request": _clean(prompt)[:600],
+            "audience_sample": "\n".join(f"{slide.get('title') or ''}: {slide.get('text') or ''}" for slide in slides)[:4000],
+        }, ensure_ascii=False)},
+    ]
+    try:
+        parsed = await _ask_json(extractor, messages, max_tokens=60, purpose="lecture_script_audience")
+    except Exception as error:
+        print(f"[lecture_script] audience failed: {error!r}")
+        parsed = None
+    return bool(parsed) and parsed.get("school") is True
 
 
 def _outline(slides: List[Dict[str, Any]]) -> str:
@@ -522,7 +618,7 @@ async def _ask_json(extractor, messages, *, max_tokens: int, purpose: str) -> Op
 
 async def _write_batch(
     extractor, deck_title: str, outline: str, batch: List[Dict[str, Any]], next_title: str,
-    prompt: str, vietnamese: bool, previous: Optional[Dict[int, str]] = None,
+    prompt: str, vietnamese: bool, previous: Optional[Dict[int, str]] = None, mode: str = LECTURE, school: bool = True,
 ) -> Dict[int, str]:
     """Nhờ AI viết lời thoại cho một nhóm slide liền nhau."""
     payload = {
@@ -549,7 +645,7 @@ async def _write_batch(
             "Each slide has a \"current_script\": rewrite it to follow the user's extra request and keep what the request does not touch. "
         )
     system = (
-        _style(vietnamese) + _user_request(prompt, vietnamese)
+        _style(vietnamese, mode, school) + _user_request(prompt, vietnamese)
         + ("\n\nDàn ý toàn bộ bài (để nối mạch, không viết lời cho slide ngoài danh sách được giao):\n" if vietnamese
            else "\n\nOutline of the whole deck (for continuity only; write nothing for slides you were not given):\n")
         + outline
@@ -584,11 +680,26 @@ async def _write_batch(
     return found
 
 
-async def _write_frame(
-    extractor, deck_title: str, outline: str, prompt: str, vietnamese: bool,
-    previous: Optional[Dict[str, str]] = None, full_intro: bool = False, cover_text: str = "",
-) -> Dict[str, str]:
-    """Viết hai cảnh trước ống kính: lời mở đầu trước slide 2 và lời kết sau slide cuối."""
+def _frame_task(vietnamese: bool, mode: str, full_intro: bool) -> str:
+    """Yêu cầu viết lời mở đầu, lời kết và tên bài, theo ngôn ngữ và loại bài."""
+    if mode == PRESENTATION:
+        if vietnamese:
+            return (
+                "Viết hai đoạn người trình bày nói ngoài các slide nội dung:\n"
+                "- \"intro\" (Lời mở đầu, 40-80 từ, 2-4 đoạn ngắn cách nhau bằng dòng trống): chào người nghe, giới thiệu người trình bày hoặc "
+                "đơn vị CHỈ khi có ghi trong \"cover_slide_text\" hoặc yêu cầu của người dùng (không có thì chào rồi vào thẳng chủ đề), nêu chủ đề và các phần chính sẽ trình bày, dẫn vào nội dung.\n"
+                "- \"outro\" (Lời kết, 30-60 từ, MỘT đoạn): tóm lại ý chính theo dàn ý, cảm ơn người nghe, mời đặt câu hỏi hoặc góp ý.\n"
+                "Không bịa tên người, tên đơn vị, tên sự kiện nếu slide không ghi."
+                "\n- \"title\": tên ngắn của bài trình bày này (tối đa 14 từ) nêu đúng chủ đề; không ghi tên người, tên đơn vị."
+            )
+        return (
+            "Write the two passages the presenter speaks outside the content slides:\n"
+            "- \"intro\" (40-80 words, 2-4 short paragraphs separated by a blank line): greet the audience, name the presenter or "
+            "organisation ONLY when \"cover_slide_text\" or the user's request gives it (with no name, go straight from the greeting to the topic), state the topic and the main parts, lead into the content.\n"
+            "- \"outro\" (30-60 words, ONE paragraph): sum up the main points of the outline, thank the audience, invite questions.\n"
+            "Do not invent a person, organisation or event name that the slides do not give."
+            "\n- \"title\": a short name for this presentation (at most 14 words) that states its topic."
+        )
     if vietnamese:
         if full_intro:
             intro_spec = (
@@ -600,50 +711,56 @@ async def _write_frame(
             intro_spec = (
                 "- \"intro\" (Lời mở đầu, 30-55 từ, 2-3 đoạn ngắn cách nhau bằng dòng trống): chỉ chào ngắn rồi nói phần này học gì "
                 "(theo tiêu đề và dàn ý), mời vào nội dung. TUYỆT ĐỐI không chào mừng dài dòng, không giới thiệu tên giảng viên, "
-                "tên trường hay tên học phần (đã giới thiệu ở video đầu tiên). "
-                "Kiểu: \"Chào các em.\\n\\nTrong video này, chúng ta sẽ tìm hiểu về...\\n\\nCác em hãy cùng thầy đi vào nội dung chi tiết nhé.\".\n"
+                "tên trường hay tên học phần. "
+                "Kiểu: \"Chào các em.\\n\\nTrong phần này, chúng ta sẽ tìm hiểu về...\\n\\nCác em hãy cùng thầy đi vào nội dung chi tiết nhé.\".\n"
             )
-        task = (
-            "Viết hai đoạn giảng viên nói trước ống kính (không có slide):\n"
+        return (
+            "Viết hai đoạn giảng viên nói ngoài các slide nội dung:\n"
             + intro_spec
-            + "- \"outro\" (Lời kết, 30-55 từ, MỘT đoạn): tóm lại vừa học xong phần gì, hẹn nội dung tiếp theo, chào. "
+            + "- \"outro\" (Lời kết, 30-55 từ, MỘT đoạn): tóm lại vừa học xong phần gì, chào và hẹn gặp lại; không hẹn một nội dung đã nằm trong dàn ý. "
             "Kiểu: \"Vậy là chúng ta đã hoàn thành phần ... Xin chào và hẹn gặp lại các em.\"\n"
             "Không bịa tên giảng viên, tên trường hay tên môn học nếu slide không ghi."
-        )
-        task += (
             "\n- \"title\": tên ngắn của bài giảng này (tối đa 14 từ) nêu đúng các nội dung chính trong dàn ý, "
             "ví dụ \"Mối đe dọa, Lỗ hổng và Phân loại tấn công\"; không ghi tên trường, tên giảng viên."
         )
-        shape = "Trả về DUY NHẤT JSON: {\"title\":\"...\",\"intro\":\"...\",\"outro\":\"...\"}"
-    else:
-        if full_intro:
-            intro_spec = (
-                "- \"intro\" (70-110 words, 4-6 short paragraphs separated by a blank line): welcome the learners, introduce the lecturer "
-                "and the course (ONLY what the title slide in \"cover_slide_text\" says), say briefly what they will understand after it, "
-                "lead into the content.\n"
-            )
-        else:
-            intro_spec = (
-                "- \"intro\" (30-55 words, 2-3 short paragraphs separated by a blank line): a short greeting, then what this part covers "
-                "(from the title and outline), then lead into the content. Do NOT give a long welcome and do NOT introduce the lecturer, "
-                "school or course (the first video did that).\n"
-            )
-        task = (
-            "Write the two scenes the lecturer speaks on camera (no slide):\n"
-            + intro_spec
-            + "- \"outro\" (30-55 words, ONE paragraph): sum up what was covered, point to what comes next, say goodbye.\n"
-            "Do not invent a lecturer, school or course name that the slides do not give."
+    if full_intro:
+        intro_spec = (
+            "- \"intro\" (70-110 words, 4-6 short paragraphs separated by a blank line): welcome the learners, introduce the lecturer "
+            "and the course (ONLY what the title slide in \"cover_slide_text\" says), say briefly what they will understand after it, "
+            "lead into the content.\n"
         )
-        task += "\n- \"title\": a short name for this lecture (at most 14 words) built from the main topics of the outline."
-        shape = "Return ONLY JSON: {\"title\":\"...\",\"intro\":\"...\",\"outro\":\"...\"}"
+    else:
+        intro_spec = (
+            "- \"intro\" (30-55 words, 2-3 short paragraphs separated by a blank line): a short greeting, then what this part covers "
+            "(from the title and outline), then lead into the content. Do NOT give a long welcome and do NOT introduce the lecturer, "
+            "school or course.\n"
+        )
+    return (
+        "Write the two passages the lecturer speaks outside the content slides:\n"
+        + intro_spec
+        + "- \"outro\" (30-55 words, ONE paragraph): sum up what was covered and say goodbye; do not announce as upcoming anything already in the outline.\n"
+        "Do not invent a lecturer, school or course name that the slides do not give."
+        "\n- \"title\": a short name for this lecture (at most 14 words) built from the main topics of the outline."
+    )
+
+
+async def _write_frame(
+    extractor, deck_title: str, outline: str, prompt: str, vietnamese: bool,
+    previous: Optional[Dict[str, str]] = None, full_intro: bool = False, cover_text: str = "", mode: str = LECTURE, school: bool = True,
+) -> Dict[str, str]:
+    """Viết lời mở đầu trước slide nội dung đầu tiên và lời kết sau slide cuối."""
+    task = _frame_task(vietnamese, mode, full_intro)
+    if mode == LECTURE and vietnamese:
+        task = _address(task, school)
+    shape = ("Trả về DUY NHẤT JSON: " if vietnamese else "Return ONLY JSON: ") + "{\"title\":\"...\",\"intro\":\"...\",\"outro\":\"...\"}"
     payload: Dict[str, Any] = {"deck_title": deck_title, "outline": outline}
-    if full_intro and cover_text:
+    if cover_text and (full_intro or mode == PRESENTATION):
         payload["cover_slide_text"] = cover_text[:600]
     if previous:
         payload["current"] = previous
         task += ("\nĐã có bản hiện tại trong \"current\": viết lại theo yêu cầu thêm của người dùng." if vietnamese
                  else "\nThe current version is in \"current\": rewrite it to follow the user's extra request.")
-    system = _style(vietnamese) + _user_request(prompt, vietnamese) + "\n\n" + task + "\n" + shape
+    system = _style(vietnamese, mode, school) + _user_request(prompt, vietnamese) + "\n\n" + task + "\n" + shape
     messages = [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     for _ in range(2):
         try:
@@ -658,13 +775,24 @@ async def _write_frame(
     return {}
 
 
-def _fallback_frame(deck_title: str, vietnamese: bool) -> Dict[str, str]:
+def _fallback_frame(deck_title: str, vietnamese: bool, mode: str = LECTURE, school: bool = True) -> Dict[str, str]:
     """Lời mở đầu và kết soạn sẵn, chỉ dùng khi AI viết lời mở đầu và kết thất bại."""
+    if mode == PRESENTATION:
+        topic = deck_title or ("nội dung hôm nay" if vietnamese else "today's topic")
+        if vietnamese:
+            return {
+                "intro": f"Xin chào quý vị và các bạn.\n\nHôm nay, tôi xin trình bày nội dung: {topic}.\n\nSau đây, tôi xin đi vào phần chi tiết.",
+                "outro": f"Trên đây là phần trình bày về {topic}. Cảm ơn quý vị và các bạn đã lắng nghe, rất mong nhận được câu hỏi và góp ý.",
+            }
+        return {
+            "intro": f"Hello everyone.\n\nToday I would like to present: {topic}.\n\nLet's get started.",
+            "outro": f"That concludes my presentation on {topic}. Thank you for listening. I'd be glad to take your questions.",
+        }
     topic = deck_title or ("bài học hôm nay" if vietnamese else "today's lecture")
     if vietnamese:
         return {
-            "intro": f"Chào các em.\n\nHôm nay, thầy và các em sẽ cùng tìm hiểu nội dung: {topic}.\n\nCác em hãy cùng thầy đi vào nội dung chi tiết nhé.",
-            "outro": f"Vậy là chúng ta đã hoàn thành phần {topic}. Xin chào và hẹn gặp lại các em.",
+            "intro": _address("Chào các em.\n\nHôm nay, chúng ta sẽ cùng tìm hiểu nội dung: ", school) + topic + _address(".\n\nCác em hãy cùng thầy đi vào nội dung chi tiết nhé.", school),
+            "outro": f"Vậy là chúng ta đã hoàn thành phần {topic}." + _address(" Xin chào và hẹn gặp lại các em.", school),
         }
     return {
         "intro": f"Hello everyone.\n\nToday we will work through: {topic}.\n\nLet's get started.",
@@ -677,7 +805,7 @@ def deck_title_of(slides: List[Dict[str, Any]], filename: str = "") -> str:
     first = slides[0] if slides else {}
     lines = [line for line in str(first.get("text") or "").splitlines() if line.strip()]
     if has_cover(slides) and lines:
-        # A title slide often stacks school, course and chapter: the last two lines name the lecture.
+        # A title slide often stacks school, course and chapter: the last two lines name the talk.
         named = [line for line in lines if 3 <= len(line) <= 90 and not re.search(r"ths\.|ts\.|pgs\.|gv\b|@|khoa\s", line.lower())]
         if named:
             return " – ".join(named[-2:]) if len(named) > 2 else " – ".join(named)
@@ -688,7 +816,7 @@ def deck_title_of(slides: List[Dict[str, Any]], filename: str = "") -> str:
 
 
 def assemble_rows(slides: List[Dict[str, Any]], scripts: Dict[int, str], frame: Dict[str, str]) -> List[Dict[str, Any]]:
-    """Xếp các dòng theo thứ tự cắt video: lời mở đầu, mỗi slide một dòng, lời kết."""
+    """Xếp các dòng theo thứ tự trình bày: lời mở đầu, mỗi slide một dòng, lời kết."""
     rows: List[Dict[str, Any]] = [
         {"scene": SCENE_INTRO, "slide": 1 if has_cover(slides) else None, "script": frame.get("intro", ""), "note": ""}
     ]
@@ -708,9 +836,12 @@ Progress = Callable[[int], Awaitable[None]]
 async def write_script(
     extractor, slides: List[Dict[str, Any]], *, prompt: str = "", filename: str = "",
     previous_rows: Optional[List[Dict[str, Any]]] = None, on_progress: Optional[Progress] = None,
-    first_video: bool = False, look_at_figures: bool = True,
+    first_video: bool = False, look_at_figures: bool = True, mode: str = "auto",
 ) -> Dict[str, Any]:
-    """Viết cả kịch bản cho bộ slide. Có `previous_rows` thì chỉ viết lại theo lời nhắn mới trên kịch bản cũ."""
+    """Viết cả kịch bản cho bộ slide. Có `previous_rows` thì chỉ viết lại theo lời nhắn mới trên kịch bản cũ.
+
+    `mode` là loại bài (lecture, presentation), hoặc auto để AI tự nhận; kết quả trả lại loại đã dùng.
+    """
     vietnamese = looks_vietnamese(slides)
     if look_at_figures:
         figures = await describe_figures(extractor, slides, vietnamese)
@@ -718,9 +849,11 @@ async def write_script(
         figures = 0
         for slide in slides:
             slide.pop("images", None)
+    mode = await decide_mode(extractor, slides, prompt, mode)
     deck_title = deck_title_of(slides, filename)
     outline = _outline(slides)
     body = slides[1:] if has_cover(slides) else slides
+    parts = _outline(body)      # the title slide is not one of the parts the opening announces
 
     previous_scripts: Dict[int, str] = {}
     previous_frame: Dict[str, str] = {}
@@ -733,6 +866,10 @@ async def write_script(
             previous_frame["outro"] = str(row["script"])
         elif isinstance(row.get("slide"), int):
             previous_scripts[row["slide"]] = str(row["script"])
+
+    school = mode != LECTURE or not vietnamese or await decide_school(
+        extractor, slides, prompt, [*previous_frame.values(), *previous_scripts.values()],
+    )
 
     # A slide is written from its words or from what was seen in its figure (a screenshot, a diagram
     # with no caption). One with neither is left for the user: nothing is made up for it.
@@ -747,7 +884,7 @@ async def write_script(
         following = batches[index + 1][0].get("title", "") if index + 1 < len(batches) else ""
         async with gate:
             result = await _write_batch(
-                extractor, deck_title, outline, batch, following, prompt, vietnamese, previous_scripts or None,
+                extractor, deck_title, outline, batch, following, prompt, vietnamese, previous_scripts or None, mode, school,
             )
         done += 1
         if on_progress:
@@ -756,8 +893,9 @@ async def write_script(
 
     frame_task = asyncio.create_task(
         _write_frame(
-            extractor, deck_title, outline, prompt, vietnamese, previous_frame or None,
+            extractor, deck_title, parts, prompt, vietnamese, previous_frame or None,
             full_intro=first_video, cover_text=str(slides[0].get("text") or "") if has_cover(slides) else "",
+            mode=mode, school=school,
         )
     )
     results = await asyncio.gather(*(run(index, batch) for index, batch in enumerate(batches)))
@@ -767,7 +905,7 @@ async def write_script(
     frame = await frame_task or {}
     if previous_frame:
         frame = {**previous_frame, **frame}
-    frame = {**_fallback_frame(deck_title, vietnamese), **{key: value for key, value in frame.items() if value}}
+    frame = {**_fallback_frame(deck_title, vietnamese, mode, school), **{key: value for key, value in frame.items() if value}}
     # A slide the model skipped keeps what it had before; a slide never written stays empty for the user to fill.
     for number, text in previous_scripts.items():
         scripts.setdefault(number, text)
@@ -779,6 +917,7 @@ async def write_script(
     return {
         "title": frame.get("title") or deck_title,
         "language": "vi" if vietnamese else "en",
+        "mode": mode,
         "slide_count": len(slides),
         "figures_described": figures,
         "duration_minutes": estimated_minutes(rows),
@@ -788,20 +927,20 @@ async def write_script(
     }
 
 
-# ── English subtitles ──────────────────────────────────────────────────────────
+# ── translation ──────────────────────────────────────────────────────────
 
 _TRANSLATE_BATCH_CHARS = 2600
 TRANSLATION_TARGETS = ("en", "vi")
 
-_TO_ENGLISH = """You turn the spoken script of a Vietnamese university lecturer into English subtitles for a lecture video.
+_TO_ENGLISH = """You turn the spoken script of a Vietnamese {speaker} into English.
 
-Translate the MEANING and write what a good English-speaking lecturer would actually say to students. Never translate word by word:
+Translate the MEANING and write what a good English-speaking {speaker} would actually say to {audience}. Never translate word by word:
 - Build each sentence the English way. Inside one paragraph you may reorder, split or join sentences when it reads better.
 - Drop Vietnamese filler and politeness particles (nhé, nhỉ, đấy, thế, ạ, "các em thấy đấy" said out of habit) unless they carry meaning.
 - No calques: "khiến cho hệ thống gặp nguy hiểm" is "puts a system at risk", not "makes the system meet danger".
 - Spoken and plain, contractions welcome, no stiff written phrases ("in order to", "it is necessary that", "regarding").
-- Subtitles are read fast: keep sentences short, about 20 words at most.
-- Who is speaking: "thầy / cô / tôi" is "I", "các em / các bạn" is "you", "chúng ta / thầy trò mình" is "we".
+- Keep sentences short and easy to say, about 20 words at most.
+- Who is speaking: {pronouns}.
 - Keep technical terms, acronyms, product names and every number exactly. Where the Vietnamese gives a term followed by its English original in parentheses, use the English term once and drop the parentheses.
 - Natural does not mean shorter: keep every piece of meaning (who hopes or asks, where something is, each item of a list). Keep every fact and add none.
 
@@ -815,26 +954,47 @@ Natural (right): A threat exploits a vulnerability, and that's what leads to an 
 VI: Vì vậy, loại bỏ lỗ hổng là cách hiệu quả nhất để ngăn chặn tấn công thành công.
 Natural (right): So the most effective way to stop an attack is to get rid of the vulnerability."""
 
-_TO_VIETNAMESE = """Bạn chuyển lời thoại tiếng Anh của giảng viên thành phụ đề tiếng Việt cho video bài giảng đại học.
+_TO_VIETNAMESE = """Bạn chuyển lời thoại tiếng Anh của {speaker} sang tiếng Việt.
 
-Dịch Ý, viết đúng như một giảng viên người Việt sẽ nói với sinh viên. Tuyệt đối không dịch từng chữ:
+Dịch Ý, viết đúng như một {speaker} người Việt sẽ nói với {audience}. Tuyệt đối không dịch từng chữ:
 - Đặt câu theo cách nói tiếng Việt. Trong một đoạn được đảo trật tự, tách hoặc gộp câu cho tự nhiên.
 - Không bê nguyên cấu trúc tiếng Anh: tránh "nó là ... mà", tránh lạm dụng "bị / được", "một cách", "của" chồng nhau.
-- Văn nói, gần gũi, rõ ý; câu ngắn để đọc kịp phụ đề.
-- Xưng hô: "I" là "thầy" (trừ khi yêu cầu thêm nêu cách xưng khác), "you" là "các em", "we" là "chúng ta".
+- Văn nói, gần gũi, rõ ý; câu ngắn, dễ đọc thành lời.
+- Xưng hô (trừ khi yêu cầu thêm nêu cách xưng khác): {pronouns}.
 - Thuật ngữ chuyên ngành, từ viết tắt, tên riêng và mọi con số giữ nguyên. Thuật ngữ đã quen bằng tiếng Việt thì dùng tiếng Việt và để từ tiếng Anh trong ngoặc ở lần đầu, ví dụ "Mối đe dọa (Threat)".
 - Tự nhiên không có nghĩa là lược bớt: giữ đủ mọi ý (ai mong, ai hỏi, ở đâu, từng mục trong danh sách), không thêm ý.
 
 Ví dụ:
 EN: Take a look at this diagram of how threats and vulnerabilities relate.
 Dịch từng chữ (sai): Hãy nhìn vào sơ đồ này của cách các mối đe dọa và lỗ hổng liên hệ.
-Tự nhiên (đúng): Mời các em quan sát sơ đồ về quan hệ giữa mối đe dọa và lỗ hổng.
+Tự nhiên (đúng): Mời {audience_call} quan sát sơ đồ về quan hệ giữa mối đe dọa và lỗ hổng.
 EN: So the most effective way to stop an attack is to get rid of the vulnerability.
 Tự nhiên (đúng): Vì vậy, loại bỏ lỗ hổng là cách hiệu quả nhất để ngăn một cuộc tấn công."""
 
+# Who speaks to whom, per language and kind of deck: filled into the two prompts above.
+_TRANSLATE_ROLES = {
+    ("en", LECTURE): {
+        "speaker": "university lecturer", "audience": "students",
+        "pronouns": '"thầy / cô / tôi" is "I", "các em / các bạn" is "you", "chúng ta / thầy trò mình" is "we"',
+    },
+    ("en", PRESENTATION): {
+        "speaker": "presenter", "audience": "their audience",
+        "pronouns": '"tôi / em" is "I", "chúng tôi / chúng em" is "we", "quý vị / các bạn / thầy cô / hội đồng" is "you", "chúng ta" is "we"',
+    },
+    ("vi", LECTURE): {
+        "speaker": "giảng viên", "audience": "sinh viên", "audience_call": "các em",
+        "pronouns": 'lớp học ở trường thì "I" là "thầy", "you" là "các em"; đào tạo nhân viên, người đi làm hoặc không rõ thì "I" là "tôi", "you" là "các bạn"; "we" là "chúng ta"',
+    },
+    ("vi", PRESENTATION): {
+        "speaker": "người trình bày", "audience": "người nghe", "audience_call": "các bạn",
+        "pronouns": '"I" là "tôi", "you" là "các bạn" (lời chào: "quý vị và các bạn"), "we" là "chúng tôi" hoặc "chúng ta" tùy ý; không dùng "thầy", "cô", "các em"',
+    },
+}
+
+
 _TRANSLATE_CONTRACT = (
-    "\n\nYou get JSON {\"lecture\": title, \"rows\":[{\"i\": number, \"paragraphs\":[...]}]}. Each row is the script of one scene; "
-    "its paragraphs are the subtitle lines, so they must stay aligned: one paragraph in gives exactly one paragraph out, in the "
+    "\n\nYou get JSON {\"title\": title, \"rows\":[{\"i\": number, \"paragraphs\":[...]}]}. Each row is the script of one scene; "
+    "its paragraphs are shown beside the original, so they must stay aligned: one paragraph in gives exactly one paragraph out, in the "
     "same order, never merged, never dropped. Use the other paragraphs of the row as context.\n"
     "Return ONLY JSON {\"rows\":[{\"i\": number, \"paragraphs\":[...]}]} with the same rows and the same number of paragraphs in each."
 )
@@ -846,13 +1006,13 @@ def _paragraphs(script: Any) -> List[str]:
 
 
 async def _translate_rows(
-    extractor, rows: List[tuple], target: str, title: str, note: str,
+    extractor, rows: List[tuple], target: str, title: str, note: str, mode: str,
 ) -> Dict[int, List[str]]:
     """Dịch các đoạn của một nhóm dòng; trả {vị trí dòng: các đoạn đã dịch} cho những dòng AI trả về đủ đoạn."""
-    system = (_TO_ENGLISH if target == "en" else _TO_VIETNAMESE) + _TRANSLATE_CONTRACT
+    system = (_TO_ENGLISH if target == "en" else _TO_VIETNAMESE).format(**_TRANSLATE_ROLES[(target, mode)]) + _TRANSLATE_CONTRACT
     if _clean(note):
-        system += "\n\nExtra instruction from the user (about how the lecturer speaks; follow it): " + _clean(note)[:600]
-    payload = {"lecture": title, "rows": [{"i": index, "paragraphs": paragraphs} for index, paragraphs in rows]}
+        system += "\n\nExtra instruction from the user (about how the speaker talks; follow it): " + _clean(note)[:600]
+    payload = {"title": title, "rows": [{"i": index, "paragraphs": paragraphs} for index, paragraphs in rows]}
     messages = [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     size = sum(len(text) for _, paragraphs in rows for text in paragraphs)
     try:
@@ -875,10 +1035,11 @@ async def _translate_rows(
 
 async def translate_scripts(
     extractor, scripts: List[str], target: str = "en", *, title: str = "", note: str = "",
-    on_progress: Optional[Progress] = None,
+    on_progress: Optional[Progress] = None, mode: str = LECTURE,
 ) -> Dict[str, Any]:
     """Dịch các lời thoại sang ngôn ngữ đích, mỗi đoạn một đoạn. Trả về {"items": các dòng đã dịch, "failed": các dòng lỗi}."""
     target = target if target in TRANSLATION_TARGETS else "en"
+    mode = mode if mode in SCRIPT_MODES else LECTURE
     rows = [(index, _paragraphs(script)) for index, script in enumerate(scripts)]
     rows = [row for row in rows if row[1]]
     batches: List[List[tuple]] = []
@@ -901,10 +1062,10 @@ async def translate_scripts(
         """Dịch một nhóm dòng (chạy song song có giới hạn)."""
         nonlocal done
         async with gate:
-            found = await _translate_rows(extractor, batch, target, title, note)
+            found = await _translate_rows(extractor, batch, target, title, note, mode)
             for row in batch:                                   # a row that came back wrong gets one more try, alone
                 if row[0] not in found:
-                    found.update(await _translate_rows(extractor, [row], target, title, note))
+                    found.update(await _translate_rows(extractor, [row], target, title, note, mode))
         done += 1
         if on_progress:
             await on_progress(5 + int(90 * done / max(1, len(batches))))

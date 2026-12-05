@@ -38,7 +38,7 @@ def _submission_payload(case: dict) -> tuple[bytes, str]:
         if case.get("language") == "vi"
         else "Create a presentation covering the entire source document and preserve its factual details."
     )
-    boundary = f"lecgen-benchmark-{uuid.uuid4().hex}"
+    boundary = f"pslide-benchmark-{uuid.uuid4().hex}"
     parts = []
     for key, value in fields.items():
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode("utf-8"))
@@ -91,7 +91,7 @@ def main() -> int:
     parser.add_argument("case_id")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--timeout", type=int, default=600)
-    parser.add_argument("--output-dir", default=str(Path.home() / "lecgen-benchmark"))
+    parser.add_argument("--output-dir", default=str(Path.home() / "pslide-benchmark"))
     parser.add_argument("--task-id", default="", help="Resume an existing task without another AI call")
     args = parser.parse_args()
     cases = json.loads((Path(__file__).parent / "cases.json").read_text(encoding="utf-8"))

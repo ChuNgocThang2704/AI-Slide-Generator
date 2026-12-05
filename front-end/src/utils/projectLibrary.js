@@ -26,11 +26,19 @@ export function projectNameError(value) {
   return null;
 }
 
+export function duplicateProjectName(value, copyLabel = 'Bản sao') {
+  const name = normalizeProjectName(value) || 'Bài trình chiếu';
+  const suffix = ` - ${normalizeProjectName(copyLabel) || 'Bản sao'}`;
+  const available = Math.max(1, MAX_PROJECT_NAME_LENGTH - suffix.length);
+  return `${name.slice(0, available).trim()}${suffix}`;
+}
+
 export function projectStatusGroup(project, progress) {
   const status = typeof project?.status === 'string' ? project.status.toUpperCase() : project?.status;
   const aiStatus = String(progress?.aiStatus || '').toLowerCase();
   if (Number(progress?.progress) >= 100 || progress?.projectStatus === 1 || aiStatus === 'completed'
     || status === 1 || status === 'DONE' || status === 'COMPLETED') return 'completed';
+  if (aiStatus === 'cancelled' || aiStatus === 'canceled') return 'cancelled';
   if (progress?.projectStatus === 2 || aiStatus === 'failed' || aiStatus === 'error'
     || status === 2 || status === 'FAILED') return 'failed';
   return 'processing';
@@ -38,7 +46,10 @@ export function projectStatusGroup(project, progress) {
 
 export function filterProjectsByStatus(projects, filter, progressById = {}) {
   if (!filter || filter === 'all') return [...(projects || [])];
-  return (projects || []).filter((project) => projectStatusGroup(project, progressById[project.id]) === filter);
+  return (projects || []).filter((project) => {
+    const group = projectStatusGroup(project, progressById[project.id]);
+    return group === filter || (filter === 'failed' && group === 'cancelled');
+  });
 }
 
 export function sortProjects(projects, sort = 'updatedAt:desc', locale = 'vi') {

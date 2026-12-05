@@ -9,7 +9,7 @@ const unwrap = (response) => {
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-// Lecture script for an uploaded deck. Nothing is stored on the server: the page keeps the
+// Speaking script for an uploaded deck. Nothing is stored on the server: the page keeps the
 // script and the slide texts it was written from, and sends them back to rewrite or export.
 export const lectureScriptService = {
   async start(file, prompt, firstVideo = false, figures = true) {
@@ -24,13 +24,13 @@ export const lectureScriptService = {
     }));
   },
 
-  async revise({ slides, rows, prompt, filename }) {
-    return unwrap(await apiClient.post('/document/lecture-script/revise', { slides, rows, prompt, filename }, { timeout: 60000 }));
+  async revise({ slides, rows, prompt, filename, mode }) {
+    return unwrap(await apiClient.post('/document/lecture-script/revise', { slides, rows, prompt, filename, mode }, { timeout: 60000 }));
   },
 
   /** Scripts into the other language ("en" or "vi"): starts a task whose result is {items: [{i, text}], failed: [i]}. */
-  async translate({ scripts, target, title, note }) {
-    return unwrap(await apiClient.post('/document/lecture-script/translate', { scripts, target, title, note }, { timeout: 60000 }));
+  async translate({ scripts, target, title, note, mode }) {
+    return unwrap(await apiClient.post('/document/lecture-script/translate', { scripts, target, title, note, mode }, { timeout: 60000 }));
   },
 
   /** Resolves with {script, slides} once the task is done; `onProgress` gets 0-100 on the way. */
@@ -48,7 +48,7 @@ export const lectureScriptService = {
     throw new Error('Quá thời gian chờ. Hãy thử lại.');
   },
 
-  // Saved sets: the scripts of one sitting (a chapter's videos), kept so they can be reopened.
+  // Saved sets: the scripts of one sitting, kept so they can be reopened.
   async listSets() {
     return unwrap(await apiClient.get('/document/lecture-script/sets', { timeout: 30000 }));
   },

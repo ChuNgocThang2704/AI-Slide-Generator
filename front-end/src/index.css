@@ -483,3 +483,7 @@ textarea.input {
 .plan-locked--below::after { bottom: auto; top: calc(100% + 8px); }
 .plan-locked:hover::after,
 .plan-locked:focus-visible::after { opacity: 1; }
+
+/* A page that does not yet know what it will show: the spinner only appears when the answer takes a moment. */
+.page-loading { display: flex; justify-content: center; padding: 72px 24px; opacity: 0; animation: page-loading-in .2s ease .35s forwards; }
+@keyframes page-loading-in { to { opacity: 1; } }
