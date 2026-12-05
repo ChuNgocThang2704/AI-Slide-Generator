@@ -49,6 +49,18 @@ import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Nghiệp vụ bài trình chiếu (project) của document-service.
+ *
+ * Luồng tạo bài gồm hai bước, đều đi qua đây:
+ * 1. planOutline: kiểm yêu cầu và hạn mức, nhờ ai-service lập dàn ý. Chưa lưu gì, chưa trừ lượt.
+ * 2. createProject + generateSlidesAsync: người dùng duyệt dàn ý thì lưu project (trạng thái CREATE), rồi chạy
+ *    nền: gửi dàn ý sang ai-service, chờ kết quả, lưu các trang slide, đổi sang DONE và trừ lượt.
+ * Trong lúc chờ, giao diện hỏi getProjectProgress. Lỗi ở bất kỳ bước nào thì project thành FAILED, không trừ lượt.
+ *
+ * Ngoài ra là quản lý bài trình chiếu: danh sách (getProjectsByUser), cập nhật, xóa, hủy tác vụ.
+ * Danh sách được cache theo người dùng; mọi thao tác thay đổi bài đều xóa cache (@CacheEvict).
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -64,12 +76,17 @@ public class ProjectService {
     private final ObjectMapper objectMapper;
     private final SlideDeckService slideDeckService;
     private final SubscriptionClient subscriptionClient;
-    /** Who planned each outline (AI task id → user), so only they can read it or write a deck from it. */
+    /** Ai đã lập dàn ý nào (mã task AI → người dùng), để chỉ người đó xem, sửa hoặc tạo bài từ dàn ý. */
     private final Map<String, UUID> outlineOwners = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Value("${app.ai.url}")
     private String aiUrl;
 
+    /**
+     * Tạo bài sau khi người dùng duyệt dàn ý (Hình 4.6a). Kiểm lời nhắn, quyền với dàn ý và hạn mức; có file mới thì
+     * lưu SourceDocument; rồi lưu Project trạng thái CREATE với tên tạm suy ra từ lời nhắn hoặc tên file.
+     * Chưa gọi AI ở đây: controller gọi tiếp generateSlidesAsync.
+     */
     @Transactional
     @CacheEvict(allEntries = true)
     public ProjectResponse createProject(ProjectCreateRequest request, String userRole) {
@@ -77,7 +94,7 @@ public class ProjectService {
         validateGenerationPrompt(request);
         if (request.getOutlineTaskId() != null && !request.getOutlineTaskId().isBlank()
                 && !request.getOwnerId().equals(outlineOwners.get(request.getOutlineTaskId()))) {
-            // Only the user who planned an outline may write a deck from it.
+            // Chỉ người đã lập dàn ý mới được tạo bài từ dàn ý đó.
             throw new AppException(ErrorCode.ACCESS_DENIED);
         }
 
@@ -127,20 +144,21 @@ public class ProjectService {
     }
 
     /**
-     * Throws when the user has no deck left, counting decks still being built. A plan limits decks per day
-     * (MAX_SLIDES_PER_DAY), for the whole account (MAX_SLIDES_TOTAL, the Free trial), or both; a key the plan
-     * does not set comes back as allowed, so both are always asked.
+     * Báo lỗi khi người dùng đã hết lượt tạo bài, tính cả bài đang tạo dở. Gói giới hạn số bài mỗi ngày
+     * (MAX_SLIDES_PER_DAY, Pro và Ultra), tổng số bài của tài khoản (MAX_SLIDES_TOTAL, gói Free), hoặc cả hai.
+     * Khóa nào gói không đặt thì subscription-service trả "được phép", nên luôn hỏi cả hai.
      */
     private void ensureDeckQuotaLeft(UUID ownerId) {
-        // A deck is charged when it finishes, so decks still being built are not in the usage yet.
-        // They count against what is left, or several created together would all pass this check.
-        // Only recent ones: a deck left unfinished by a restart must not block the user for good.
+        // Lượt chỉ bị trừ khi bài xong, nên bài đang tạo chưa nằm trong số đã dùng. Phải trừ chúng khỏi số
+        // lượt còn lại, nếu không người dùng bấm tạo nhiều bài cùng lúc sẽ qua được bước kiểm này.
+        // Chỉ đếm bài tạo trong 25 phút gần nhất: bài bị bỏ dở vì máy chủ khởi động lại không chặn người dùng mãi.
         long inProgress = projectRepository.countByOwnerIdAndStatusAndCreatedAtAfter(
                 ownerId, Constants.PROJECT_STATUS.CREATE, Instant.now().minus(Duration.ofMinutes(25)));
         ensureDeckLeft(ownerId, Constants.QUOTA_KEY.DECKS_PER_DAY, inProgress, ErrorCode.QUOTA_EXCEEDED);
         ensureDeckLeft(ownerId, Constants.QUOTA_KEY.DECKS_TOTAL, inProgress, ErrorCode.TRIAL_QUOTA_EXCEEDED);
     }
 
+    /** Hỏi subscription-service còn lượt của một khóa hạn mức không; hết (sau khi trừ bài đang tạo) thì báo lỗi whenUsedUp. */
     private void ensureDeckLeft(UUID ownerId, String featureKey, long inProgress, ErrorCode whenUsedUp) {
         ApiResponse<QuotaCheckResponse> response = subscriptionClient.checkQuota(ownerId, featureKey);
         QuotaCheckResponse quota = response == null ? null : response.getData();
@@ -150,12 +168,12 @@ public class ProjectService {
     }
 
     /**
-     * Step one of a reviewed deck: asks the AI for the outline only and returns the AI task id.
-     * Nothing is saved and no quota is used; the deck is created (and charged) once the user approves.
+     * Bước một (Bảng 4.1, Hình 4.4): kiểm lời nhắn và hạn mức, lấy tài liệu nguồn nếu có, rồi nhờ ai-service lập
+     * dàn ý và trả về mã task AI. Không lưu gì và không trừ lượt; bài chỉ được tạo và tính lượt khi người dùng duyệt.
      */
     public String planOutline(ProjectCreateRequest request, String userRole) throws JsonProcessingException {
         validateGenerationPrompt(request);
-        // No outline for a user who could not create the deck afterwards.
+        // Hết lượt thì không lập dàn ý, vì người dùng sẽ không tạo được bài từ nó.
         ensureDeckQuotaLeft(request.getOwnerId());
 
         String documentUrl = "";
@@ -176,13 +194,13 @@ public class ProjectService {
         String taskId = aiService.planOutline(request.getPrompt(), documentUrl, fileName,
                 resolveUserRole(request.getOwnerId(), userRole), request.getPresentationMode());
         if (outlineOwners.size() > 10_000) {
-            outlineOwners.clear();  // only a bound: an outline is used within minutes of being planned
+            outlineOwners.clear();  // chỉ để giới hạn bộ nhớ: dàn ý thường được dùng trong vài phút sau khi lập
         }
         outlineOwners.put(taskId, request.getOwnerId());
         return taskId;
     }
 
-    /** Progress of an outline being planned, and the outline once it is ready: {status, progress, outline, ...}. */
+    /** Tiến độ lập dàn ý, và dàn ý khi đã xong: {status, progress, outline, deckTitle, presentationMode} hoặc errorMessage. */
     public JsonNode getOutlineStatus(String taskId, UUID ownerId) {
         if (!ownerId.equals(outlineOwners.get(taskId))) {
             throw new AppException(ErrorCode.ACCESS_DENIED);
@@ -204,8 +222,8 @@ public class ProjectService {
     }
 
     /**
-     * The AI changes the outline under review at the user's request. Only the user who planned the outline may change
-     * it; nothing is charged, since the deck is charged only when it is created.
+     * Nhờ AI sửa dàn ý đang duyệt theo lời nhắn (3 đến 1000 ký tự). Chỉ người lập dàn ý được sửa; không trừ lượt
+     * tạo bài, nhưng ai-service giới hạn 10 lần sửa cho một dàn ý (revisionsLeft).
      */
     public JsonNode reviseOutline(String taskId, UUID ownerId, OutlineReviseRequest request, String userRole) {
         if (!ownerId.equals(outlineOwners.get(taskId))) {
@@ -230,12 +248,9 @@ public class ProjectService {
     }
 
     /**
-     * Creates a project straight from a file the caller already parsed (see step 5: opening a
-     * real .pptx to edit), skipping the AI generation pipeline entirely — its slides come right
-     * after from syncSlidePages, not from generateSlidesAsync.
+     * Tạo bài từ file PPTX giao diện đã đọc sẵn, không qua AI; các trang được gửi ngay sau đó qua syncSlidePages.
+     * Nút nhập PPTX hiện đang tắt. Xóa cache để bài mới hiện ngay trong danh sách.
      */
-    // The dashboard's project list is cached per user/page: without this the new project
-    // would not appear there until that cache expired.
     @CacheEvict(allEntries = true)
     public ProjectResponse createImportedProject(UUID ownerId, ProjectImportRequest request) {
         log.info("[document-service] tạo project từ file đã import cho user: {}", ownerId);
@@ -249,10 +264,15 @@ public class ProjectService {
         return projectMapper.toDto(project);
     }
 
+    /** Trả value nếu có chữ, không thì fallback. */
     private static String firstNonBlank(String value, String fallback) {
         return value == null || value.isBlank() ? fallback : value;
     }
 
+    /**
+     * Từ chối lời nhắn quá ngắn trước khi tốn lời gọi AI: dưới 10 ký tự hoặc dưới 3 từ có nghĩa (từ 2 chữ cái trở lên).
+     * Khi có tài liệu, từ chối thêm các câu quá chung như "tạo slide từ tài liệu" (so sau khi bỏ dấu).
+     */
     private void validateGenerationPrompt(ProjectCreateRequest request) {
         String prompt = request.getPrompt() == null ? "" : request.getPrompt().trim();
         long meaningfulWords = Arrays.stream(prompt.split("\\s+"))
@@ -287,6 +307,12 @@ public class ProjectService {
         }
     }
 
+    /**
+     * Chạy nền sau createProject (Hình 4.6b–4.6d), không có request nào đang chờ.
+     * Lấy gói hiện tại và tài liệu nguồn, ghi nhật ký task, gửi dàn ý đã duyệt sang ai-service rồi chờ kết quả
+     * (aiService.generateSlides, tối đa 20 phút). Xong thì đặt tên bài theo tiêu đề bìa, lưu từng slide vào slide_pages,
+     * đổi project sang DONE và trừ một lượt ở cả hai bộ đếm. Lỗi thì đánh dấu FAILED và không trừ lượt.
+     */
     @Async
     public void generateSlidesAsync(UUID projectId, String userRole, String presentationMode,
                                     String outlineTaskId, String outlineJson) {
@@ -304,7 +330,7 @@ public class ProjectService {
                 fileName = doc.getFileName();
             }
 
-            // Khởi tạo Task Log EXTRACT_TEXT ban đầu
+            // Ghi nhật ký task (ai_task_logs) trạng thái đang xử lý; thống kê dùng bảng này để tính tỉ lệ thành công.
             AITaskLog textTaskLog = AITaskLog.builder()
                     .projectId(projectId)
                     .taskType(Constants.TASK_TYPE.EXTRACT_TEXT)
@@ -322,6 +348,7 @@ public class ProjectService {
                     finalDocumentUrl, 
                     finalFileName, 
                     effectiveUserRole, presentationMode, outlineTaskId, outlineJson,
+                    // Có mã task AI thì lưu ngay vào project để getProjectProgress hỏi được tiến độ.
                     taskId -> {
                         Project proj = projectRepository.findById(projectId).orElse(project);
                         proj.setAiTaskId(taskId);
@@ -350,6 +377,7 @@ public class ProjectService {
                 }
                 log.info("[document-service] AI sinh thành công {} slide cho project ID: {}", generatedSlides.size(), proj.getId());
 
+                // Mỗi slide trong kết quả của AI thành một dòng slide_pages; bảng, biểu đồ, gạch đầu dòng lưu dạng JSON.
                 ObjectMapper mapper = new ObjectMapper();
                 List<SlidePage> slidePagesToSave = new ArrayList<>();
 
@@ -370,6 +398,7 @@ public class ProjectService {
                         imageUrl = imageNode.path("url").asText("");
                     }
 
+                    // Ảnh do ai-service tạo có đường dẫn tương đối; ghép địa chỉ ai-service để tải được.
                     if (imageUrl != null && imageUrl.startsWith("/")) {
                         imageUrl = aiUrl + imageUrl;
                     }
@@ -404,8 +433,8 @@ public class ProjectService {
                 projectRepository.save(proj);
                 log.info("[document-service] Đã lưu thành công các slide.");
 
-                // Both counters move whatever the plan: the account total is what a Free trial spends,
-                // and a paid user who drops back to Free has already had more than the trial.
+                // Trừ lượt ở cả hai bộ đếm dù đang dùng gói nào: tổng tài khoản là lượt dùng thử của gói Free,
+                // và người từng trả phí rồi quay về Free đã dùng nhiều hơn lượt dùng thử.
                 for (String deckKey : List.of(Constants.QUOTA_KEY.DECKS_PER_DAY, Constants.QUOTA_KEY.DECKS_TOTAL)) {
                     try {
                         subscriptionClient.consumeQuota(InternalQuotaRequest.builder()
@@ -455,6 +484,7 @@ public class ProjectService {
         }
     }
 
+    /** Nhờ AI gợi ý giao diện (màu, phong cách) theo chủ đề, tối đa 1500 ký tự; chủ đề quá ngắn thì trả {ok: false}. */
     public JsonNode requestThemeBrief(String subject) {
         String text = subject == null ? "" : subject.trim();
         if (text.length() < 3) {
@@ -463,6 +493,11 @@ public class ProjectService {
         return aiService.themeBrief(text.length() > 1500 ? text.substring(0, 1500) : text);
     }
 
+    /**
+     * Tiến độ của một bài cho giao diện (Hình 4.6e). Bài đã DONE hoặc FAILED thì trả ngay từ cơ sở dữ liệu;
+     * đang tạo thì hỏi ai-service trạng thái task, đồng bộ vào ai_task_logs và trả kèm kết quả trung gian (dàn ý,
+     * bản nháp) để giao diện hiện slide mờ. Không gọi được ai-service thì vẫn trả "processing", không làm hỏng bài.
+     */
     @Transactional
     public ProjectProgressResponse getProjectProgress(UUID projectId, UUID userId) {
         log.info("[document-service] Lấy tiến trình project id: {} của user: {}", projectId, userId);
@@ -565,6 +600,7 @@ public class ProjectService {
         }
     }
 
+    /** Thông báo lỗi gần nhất trong nhật ký task của bài, để hiện cho người dùng. */
     private String findProjectFailureMessage(UUID projectId) {
         return aiTaskLogRepository.findByProjectIdOrderByStartedAtDesc(projectId).stream()
                 .filter(taskLog -> taskLog.getErrorMessage() != null
@@ -574,12 +610,17 @@ public class ProjectService {
                 .orElse("Lỗi từ AI Engine");
     }
 
+    /** Lần chạy AI gần nhất của bài, hoặc null. */
     private AITaskLog findLatestProjectTask(UUID projectId) {
         return aiTaskLogRepository.findByProjectIdOrderByStartedAtDesc(projectId).stream()
                 .findFirst()
                 .orElse(null);
     }
 
+    /**
+     * Gói đang dùng của người dùng, hỏi subscription-service; không hỏi được thì dùng vai trò trong JWT.
+     * Lý do: người vừa nâng cấp vẫn cầm JWT cũ ghi gói cũ, còn subscription-service luôn có gói mới nhất.
+     */
     String resolveUserRole(UUID userId, String fallbackRole) {
         try {
             ApiResponse<InternalUserStatusResponse> response =
@@ -603,6 +644,11 @@ public class ProjectService {
                 : fallbackRole;
     }
 
+    /**
+     * Đồng bộ ai_task_logs theo trạng thái task bên ai-service. Mỗi bài có hai dòng nhật ký: viết chữ (EXTRACT_TEXT) và
+     * làm ảnh (GEN_IMAGE). Xong thì cả hai SUCCESS; lỗi thì dòng đang chạy thành FAILED kèm thông báo; đang chạy thì
+     * chuyển dòng theo chặng (có "images" nghĩa là đã sang làm ảnh). Lỗi ở đây chỉ ghi log, không làm hỏng bài.
+     */
     void updateAiTaskLogsFromProgress(UUID projectId, String aiStatus, JsonNode resultNode) {
         try {
             List<AITaskLog> taskLogs = aiTaskLogRepository.findByProjectIdOrderByStartedAtDesc(projectId);
@@ -697,6 +743,7 @@ public class ProjectService {
         }
     }
 
+    /** Hủy bài đang tạo: báo ai-service hủy task (lỗi cũng bỏ qua) rồi đánh dấu FAILED. Bài không còn đang tạo thì bỏ qua. */
     @Transactional
     public void cancelProjectTask(UUID projectId, UUID userId) {
         log.info("[document-service] Hủy tác vụ project id: {} cho user: {}", projectId, userId);
@@ -794,6 +841,7 @@ public class ProjectService {
         };
     }
 
+    /** Thông tin một bài; không phải chủ bài thì ACCESS_DENIED. */
     public ProjectResponse getProjectDetail(UUID id, UUID userId) {
         log.info("[document-service] lấy chi tiết project id: {} của user: {}", id, userId);
         Project entity = projectRepository.findById(id)
@@ -806,6 +854,7 @@ public class ProjectService {
         return projectMapper.toDto(entity);
     }
 
+    /** Cập nhật thông tin bài (Bảng 4.6): chỉ đổi những trường được gửi lên (tên, mẫu, trạng thái, slideUrl, deckMaster). */
     @Transactional
     @CacheEvict(allEntries = true)
     public ProjectResponse updateProject(UUID id, UUID userId, ProjectUpdateRequest request) {
@@ -827,6 +876,7 @@ public class ProjectService {
         return projectMapper.toDto(project);
     }
 
+    /** Nhật ký các lần chạy AI của một bài; kiểm chủ bài trước. */
     public List<AITaskLogResponse> getTaskLogs(UUID id, UUID userId) {
         log.info("[document-service] lấy danh sách task log của project id: {} cho user: {}", id, userId);
         getProjectDetail(id, userId);
@@ -843,6 +893,10 @@ public class ProjectService {
                 .build()).collect(Collectors.toList());
     }
 
+    /**
+     * Xóa một hoặc nhiều bài (Bảng 4.7, Hình 4.16). Kiểm chủ sở hữu của tất cả trước: chỉ một bài không phải của
+     * người gọi là cả lệnh bị từ chối. Bài đang tạo thì báo ai-service hủy task; sau đó xóa mềm (is_active = false).
+     */
     @Transactional
     @CacheEvict(allEntries = true)
     public void deleteProjects(List<UUID> ids, UUID userId) {
@@ -869,7 +923,7 @@ public class ProjectService {
                             project.getId()
                     );
                 } catch (Exception e) {
-                    // Project deletion remains available even if the remote task already ended.
+                    // Task bên ai-service có thể đã kết thúc; vẫn xóa bài bình thường.
                     log.warn(
                             "[document-service] không thể hủy AI task {} trước khi xóa project {}: {}",
                             project.getAiTaskId(),
@@ -884,6 +938,7 @@ public class ProjectService {
         log.info("[document-service] xóa project thành công, ids: {}", ids);
     }
 
+    /** Loại tài liệu theo đuôi file: PDF, DOCX, còn lại coi là lời nhắn chữ. */
     private Integer determineFileType(String fileName) {
         if (fileName == null) return Constants.DOCUMENT_TYPE.TEXT_PROMPT;
         String lower = fileName.toLowerCase();

@@ -26,10 +26,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class StatisticExportService {
 
+    /** Báo cáo doanh thu hoặc báo cáo người dùng. */
     public enum Report { REVENUE, USERS }
 
     private final StatisticService statisticService;
 
+    /** Tạo file .xlsx cho khoảng ngày đã chọn (mặc định 30 ngày gần nhất) và trả về nội dung file. */
     public byte[] export(Report report, String startDate, String endDate) {
         LocalDate from = startDate == null || startDate.isBlank() ? LocalDate.now().minusDays(30) : LocalDate.parse(startDate);
         LocalDate to = endDate == null || endDate.isBlank() ? LocalDate.now() : LocalDate.parse(endDate);
@@ -49,6 +51,7 @@ public class StatisticExportService {
         }
     }
 
+    /** Báo cáo doanh thu: ba trang tính Tổng quan, Phân bổ gói, Giao dịch. */
     private void writeRevenue(XSSFWorkbook workbook, Styles styles, String range, Map<String, Object> data) {
         Sheet summary = sheet(workbook, styles, "Tổng quan", "Báo cáo doanh thu & giao dịch", range,
                 "Chỉ số", "Kỳ này", "Kỳ trước", "Tăng trưởng");
@@ -74,6 +77,7 @@ public class StatisticExportService {
         autosize(statuses, 3);
     }
 
+    /** Báo cáo người dùng: ba trang tính Tổng quan (kèm cảnh báo), Theo ngày, Người dùng tích cực. */
     private void writeUsers(XSSFWorkbook workbook, Styles styles, String range, Map<String, Object> data) {
         Sheet summary = sheet(workbook, styles, "Tổng quan", "Báo cáo hoạt động người dùng & AI", range,
                 "Chỉ số", "Kỳ này", "Kỳ trước", "Tăng trưởng");
@@ -105,6 +109,7 @@ public class StatisticExportService {
         autosize(top, 4);
     }
 
+    /** Tạo trang tính có tiêu đề (dòng 1), khoảng ngày (dòng 2), dòng tiêu đề cột (dòng 3, cố định khi cuộn). */
     private Sheet sheet(XSSFWorkbook workbook, Styles styles, String name, String title, String range, String... headers) {
         Sheet sheet = workbook.createSheet(name);
         Cell titleCell = sheet.createRow(0).createCell(0);
@@ -121,6 +126,7 @@ public class StatisticExportService {
         return sheet;
     }
 
+    /** Ghi một dòng chỉ số: kỳ này, kỳ trước, tăng trưởng. Trả về chỉ số dòng kế tiếp. */
     private int growthRow(Sheet sheet, Styles styles, int r, String label, Map<?, ?> metric) {
         return row(sheet, styles, r, label, metric.get("current_value"), metric.get("previous_value"),
                 growthText(metric.get("growth"), metric.get("current_value")));
@@ -135,6 +141,7 @@ public class StatisticExportService {
         return current instanceof Number n && n.doubleValue() > 0 ? "Mới" : "—";
     }
 
+    /** Ghi một dòng; số ghi thành ô số (định dạng #,##0.##), còn lại ghi chữ, null bỏ trống. Trả về chỉ số dòng kế tiếp. */
     private int row(Sheet sheet, Styles styles, int r, Object... values) {
         Row row = sheet.createRow(r);
         for (int i = 0; i < values.length; i++) {
@@ -152,6 +159,7 @@ public class StatisticExportService {
         return r + 1;
     }
 
+    /** Giãn cột theo nội dung, thêm chút lề, tối đa 60 ký tự. */
     private static void autosize(Sheet sheet, int columns) {
         for (int i = 0; i < columns; i++) {
             sheet.autoSizeColumn(i);

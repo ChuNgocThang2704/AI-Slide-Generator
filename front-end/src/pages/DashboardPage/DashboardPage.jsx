@@ -200,7 +200,6 @@ export default function DashboardPage() {
         status: statusFilter,
         sort: recent ? 'updatedAt:desc' : sort,
       });
-      console.log('Projects loaded:', data);
       if (data.items) {
         let items = data.items;
 

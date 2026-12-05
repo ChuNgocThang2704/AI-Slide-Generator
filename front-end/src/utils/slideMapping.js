@@ -2,19 +2,19 @@ import { inferImageFit } from './imageFit.js';
 import { bulletsBesideTable, reflowSlideTemplate } from './slideElements.js';
 import { ADAPTIVE_TEMPLATES, normalizeBoundaryElements, normalizeTableElements, orderedBodyElements } from './templateLayouts.js';
 
-// Compositions the first template generator produced (rails, split columns,
-// per-theme text profiles). They hid the traditional horizontal text layout,
-// so slides still carrying them return to the classic arrangement on load.
+// Bố cục do bộ sinh mẫu đời đầu tạo ra (thanh dọc, cột chia đôi, kiểu chữ riêng từng giao diện). Chúng che mất
+// bố cục chữ ngang truyền thống, nên slide còn mang chúng được trả về bố cục cổ điển khi mở.
 const LEGACY_GENERATED_LAYOUT = /(^title-rail$|-points$|-text$)/;
-// Cover/closing slides saved by the first generator carry the bare "cover"
-// marker (the current engine writes cover-* / closing-*).
+// Slide bìa/kết do bộ sinh đời đầu lưu mang nhãn "cover" trần (bộ hiện tại ghi cover-* / closing-*).
 const hasLegacyBoundaryLayout = (elements) => elements.some((element) => (
   element?.type === 'text' && element.templateLayout === 'cover'
 ));
+// Có phần tử nào mang bố cục đời đầu ở trên không.
 const isLegacyGeneratedLayout = (elements) => elements.some((element) => (
   element?.type === 'text' && LEGACY_GENERATED_LAYOUT.test(String(element.templateLayout || ''))
 ));
 
+// Lấy danh sách gạch đầu dòng của trang; backend có thể trả mảng, chuỗi JSON hoặc chuỗi chữ thường (mỗi dòng một ý).
 export function parseBullets(page) {
   if (Array.isArray(page?.bullets)) return page.bullets;
   if (typeof page?.bullets === 'string') {
@@ -22,7 +22,7 @@ export function parseBullets(page) {
       const parsed = JSON.parse(page.bullets);
       if (Array.isArray(parsed)) return parsed;
     } catch {
-      // Plain text bullets are handled below.
+      // Không phải JSON: xử lý như chữ thường ở dưới.
     }
     return page.bullets.split('\n').filter((line) => line.trim());
   }
@@ -33,17 +33,19 @@ export function parseBullets(page) {
 // summary of up to four points keeps it. A longer last slide is shown as a content slide, where a
 // long list reads better than a grid of small cards.
 const CLOSING_LINES = 4;
+// Slide kết chỉ giữ bố cục "cảm ơn" khi ít dòng; danh sách dài thì đọc dễ hơn dạng nội dung thường.
 const fitsClosingComposition = (page) => (
   parseBullets(page).filter((bullet) => String(bullet || '').trim()).length <= CLOSING_LINES
 );
 
+// Đổi bố cục backend (layout, vai trò, nội dung) thành kiểu slide của trình soạn: title, thankyou, table, chart,
+// imageText, twoColumn, quote hoặc content.
 export function backendLayoutToFrontend(page) {
   const layout = String(page?.layout || '').toLowerCase();
   const role = String(page?.pedagogicalRole || '').toLowerCase();
   const title = String(page?.title || '').toLocaleLowerCase('vi');
 
-  // Boundary slides keep their dedicated composition even when they contain
-  // an optional visual or stale persisted editor metadata.
+  // Slide bìa và kết giữ bố cục riêng dù có kèm hình tùy chọn hoặc dữ liệu trình soạn cũ.
   if (layout === 'title' || layout === 'intro') return 'title';
   if (['thankyou', 'thank_you'].includes(layout) && fitsClosingComposition(page)) return 'thankyou';
   if (Number(page?.pageIndex) === 0 && !['table', 'chart'].includes(layout)) return 'title';
@@ -60,12 +62,13 @@ export function backendLayoutToFrontend(page) {
   if (['text_image', 'image_text', 'imagetext'].includes(layout)) return 'imageText';
   if (['twocolumn', 'two_column', 'split_columns'].includes(layout)) return 'twoColumn';
   if (['quote', 'big_quote'].includes(layout)) return 'quote';
-  // Never render an empty visual frame when the structured payload is absent.
+  // Không bao giờ vẽ khung hình trống khi không có dữ liệu bảng/biểu đồ.
   if (layout === 'text_table') return page?.table ? 'table' : 'content';
   if (layout === 'text_chart') return page?.chart ? 'chart' : 'content';
   return page?.pageIndex === 0 && !layout ? 'title' : 'content';
 }
 
+// Chiều ngược lại: kiểu slide của trình soạn thành tên bố cục backend lưu.
 export function frontendLayoutToBackend(slide) {
   if (slide?.table || slide?.type === 'table') return 'text_table';
   if (slide?.chart || slide?.type === 'chart') return 'text_chart';
@@ -80,10 +83,13 @@ export function frontendLayoutToBackend(slide) {
   }[slide?.type] || 'text_only';
 }
 
+// Tách chuỗi thành các dòng không rỗng.
 function splitText(value) {
   return String(value || '').split(/\r?\n+/).map((item) => item.trim()).filter(Boolean);
 }
 
+// Lấy các dòng chữ thuần từ HTML của ô soạn (mỗi li, p, div, tiêu đề hoặc br là một dòng). Dùng DOMParser khi có,
+// còn không (môi trường test) thì bỏ thẻ bằng biểu thức chính quy.
 export function slideTextLines(html) {
   const separated = String(html || '').replace(/<\/(?:li|p|div|h[1-6])>/gi, '\n').replace(/<br\s*\/?>/gi, '\n');
   let text;
@@ -96,6 +102,7 @@ export function slideTextLines(html) {
   return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }
 
+// Chuẩn hóa chữ để so sánh hai ô: bỏ thẻ, gộp khoảng trắng, chữ thường.
 function normalizeElementText(value) {
   return slideTextLines(value).join(' ')
     .replace(/\s+/g, ' ')
@@ -103,6 +110,7 @@ function normalizeElementText(value) {
     .toLocaleLowerCase('vi');
 }
 
+// Các phần tử canvas đã lưu của trang (rỗng nếu trang chưa có canvas, khi đó sẽ sinh từ mẫu).
 function currentElements(page, bullets) {
   const elements = Array.isArray(page?.elements) ? page.elements : [];
   if (!elements.length) return [];
@@ -160,9 +168,9 @@ function currentElements(page, bullets) {
   return elements;
 }
 
-// A two-column slide carries its column headings in its bullets ("Heading — point"). The AI
-// service's text clean-up turns the long dash into a plain hyphen, so both are read; a hyphen only
-// counts when it yields exactly two headings shared by every bullet (a lone "A - b" is just text).
+// Slide hai cột mang tiêu đề cột trong gạch đầu dòng ("Tiêu đề — ý"). Bước làm sạch chữ của ai-service đổi dấu gạch
+// dài thành gạch nối thường nên đọc cả hai; gạch nối chỉ được tính khi cho ra đúng hai tiêu đề dùng chung cho mọi ý
+// (một câu "A - b" lẻ chỉ là chữ).
 function groupByHeading(bullets, separator) {
   const groups = [];
   for (const bullet of bullets) {
@@ -182,12 +190,13 @@ function groupByHeading(bullets, separator) {
   return groups;
 }
 
+// Chia gạch đầu dòng thành hai cột {heading, points}; không có tiêu đề thì chia đôi và để trống tiêu đề.
 export function parseTwoColumns(bullets) {
   for (const separator of [' — ', ' – ', ' - ']) {
     const groups = groupByHeading(bullets, separator);
     if (groups && groups.length === 2) return groups;
   }
-  // No headings to read: two plain columns, without inventing names for them.
+  // Không đọc được tiêu đề: hai cột thường, không bịa tên cho chúng.
   const half = Math.ceil(bullets.length / 2);
   return [
     { heading: '', points: bullets.slice(0, half) },
@@ -195,9 +204,9 @@ export function parseTwoColumns(bullets) {
   ];
 }
 
-// On the canvas a two-column slide's headings are their own lines (li.slide-section-label). Stored,
-// each point carries its heading again ("Heading — point") so the slide still reads as two columns
-// for the AI service and the next load. Null when the body has no headings to restore.
+// Trên canvas, tiêu đề cột của slide hai cột là các dòng riêng (li.slide-section-label). Khi lưu, mỗi ý lại mang
+// tiêu đề của nó ("Tiêu đề — ý") để slide vẫn đọc ra hai cột với ai-service và lần mở sau. Trả null nếu phần thân
+// không có tiêu đề để khôi phục.
 export function columnBulletsFromHtml(html) {
   const items = [...String(html || '').matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi)];
   if (!items.some(([, attributes]) => /slide-section-label/.test(attributes))) return null;
@@ -212,6 +221,7 @@ export function columnBulletsFromHtml(html) {
   return bullets;
 }
 
+// Đổi nội dung slide (theo kiểu của nó) thành mảng gạch đầu dòng để lưu vào cột bullets.
 function serializeBullets(slide) {
   if (slide.type === 'imageText') return splitText(slide.text);
   if (slide.type === 'twoColumn') {
@@ -229,6 +239,7 @@ function serializeBullets(slide) {
   return Array.isArray(slide.bullets) ? slide.bullets : [];
 }
 
+// Đổi một trang backend thành slide của trình soạn: kiểu, chữ, bảng, biểu đồ, ảnh và các phần tử canvas.
 export function formatSlidePage(page, { presentationMode = 'presentation', theme } = {}) {
   const bullets = parseBullets(page);
   const type = backendLayoutToFrontend(page);
@@ -283,12 +294,14 @@ export function formatSlidePage(page, { presentationMode = 'presentation', theme
   return formatted;
 }
 
+// Phụ đề bìa phải là phụ đề, không phải câu định nghĩa: nếu phụ đề hiện có trông như định nghĩa (rỗng, quá 150 ký tự,
+// hoặc mở đầu bằng nhãn kiểu "Định nghĩa: …") thì thay bằng phụ đề dựng từ chủ đề của tiêu đề. Trả về {subtitle, replaced}.
 function polishedCoverSubtitle(slide) {
   const current = String(slide?.subtitle || '').trim();
   const plain = current.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const folded = plain.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  // A subtitle that opens with a label ("Định nghĩa: …", "AI: a system that…") is a definition put
-  // on the cover. A colon later on ("A · B: C") or a phrase like "Khái niệm, phân loại và ví dụ" is not.
+  // Phụ đề mở đầu bằng nhãn ("Định nghĩa: …", "AI: a system that…") là một định nghĩa bị đặt lên bìa. Dấu hai chấm
+  // ở giữa câu ("A · B: C") hay cụm như "Khái niệm, phân loại và ví dụ" thì không phải.
   const definitionLike = !plain
     || plain.length > 150
     || /^[^:·|–-]{2,40}:/.test(plain)
@@ -309,6 +322,8 @@ function polishedCoverSubtitle(slide) {
   };
 }
 
+// Đổi cả bài thành slide của trình soạn. Chế độ (bài giảng hay thuyết trình) lấy theo thứ tự: tham số truyền vào,
+// dữ liệu của các trang, rồi suy từ việc trang có vai trò sư phạm hoặc trang nguồn hay không.
 export function formatSlideDeck(pages, presentationMode = '', theme) {
   const source = Array.isArray(pages) ? pages : [];
   const explicitMode = String(presentationMode || '').trim().toLowerCase();
@@ -325,9 +340,8 @@ export function formatSlideDeck(pages, presentationMode = '', theme) {
   const slides = source.map((page) => formatSlidePage(page, { presentationMode: effectiveMode, theme }));
   if (!slides.length) return slides;
 
-  // Cover and closing slides are ordinary canvases. Whatever the user placed,
-  // resized or restyled must survive a reload, so saved elements are kept as-is;
-  // only a slide with no canvas yet is generated (and its subtitle polished).
+  // Slide bìa và kết cũng là canvas thường. Mọi thứ người dùng đã đặt, đổi cỡ hay đổi kiểu phải còn sau khi tải lại,
+  // nên phần tử đã lưu được giữ nguyên; chỉ slide chưa có canvas mới được sinh (và làm đẹp phụ đề).
   const first = slides[0];
   const hasCanvas = (slide) => Array.isArray(slide?.elements) && slide.elements.length > 0;
   if (hasCanvas(first)) {
@@ -367,6 +381,7 @@ export function formatSlideDeck(pages, presentationMode = '', theme) {
   return slides;
 }
 
+// Đổi slide của trình soạn thành dữ liệu gửi backend lưu (tiêu đề, gạch đầu dòng, bố cục, phần tử canvas...).
 export function toSlidePageUpdate(slide) {
   slide = { ...slide, elements: normalizeBoundaryElements(normalizeTableElements(slide.elements), slide.type) };
   const elementTitle = slide.elements?.find((element) => element.role === 'title' && element.type === 'text');

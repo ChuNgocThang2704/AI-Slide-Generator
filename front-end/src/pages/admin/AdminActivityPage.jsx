@@ -16,6 +16,7 @@ import DateFilterBar from './DateFilterBar.jsx';
 import GrowthBadge from './GrowthBadge.jsx';
 import './Admin.css';
 
+// Khung chú thích khi rê chuột vào một điểm của biểu đồ số bài theo ngày.
 const SlideTrendTooltip = ({ active, payload }) => {
   const { tr } = useI18n();
   if (!active || !payload?.length) return null;
@@ -28,6 +29,8 @@ const SlideTrendTooltip = ({ active, payload }) => {
   );
 };
 
+// Trang quản trị "Hoạt động người dùng": người dùng mới, số bài tạo, trung bình bài mỗi người, cảnh báo
+// (người không hoạt động, gói sắp hết hạn, email chưa xác thực), biểu đồ theo ngày và top người dùng.
 export default function AdminActivityPage() {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
@@ -36,7 +39,7 @@ export default function AdminActivityPage() {
   const [loading, setLoading] = useState(true);
   const [usersDashboardData, setUsersDashboardData] = useState(null);
 
-  // Axis and grid ink for the chart, which cannot read CSS variables.
+  // Màu trục và lưới của biểu đồ (thư viện biểu đồ không đọc được biến CSS nên lấy màu theo chủ đề).
   const chartInk = theme === 'light'
     ? { grid: 'rgba(47,58,78,0.1)', x: '#69758c', y: '#8a94a8' }
     : { grid: 'rgba(255,255,255,0.06)', x: 'rgba(255,255,255,0.55)', y: 'rgba(255,255,255,0.45)' };
@@ -64,7 +67,7 @@ export default function AdminActivityPage() {
     }
   }, [addToast, tr]);
 
-  // Reload whenever the reporting window changes (typed dates, presets, first visit).
+  // Tải lại mỗi khi khoảng ngày đổi (gõ ngày, chọn nhanh, lần vào đầu tiên).
   useEffect(() => {
     const timer = window.setTimeout(() => void load(range.startDate, range.endDate), 0);
     return () => window.clearTimeout(timer);

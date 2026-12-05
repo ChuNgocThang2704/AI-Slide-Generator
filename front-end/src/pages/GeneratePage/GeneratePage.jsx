@@ -25,6 +25,7 @@ import SelectMenu from '../../components/common/SelectMenu';
 import { DECK_PURPOSES, purposeOf, requestFor } from '../../utils/deckPurpose';
 import { PLAN_FEATURE, usePlanFeature } from '../../utils/planFeatures';
 
+// Bốn câu gợi ý nhanh: bấm vào thì điền sẵn lời nhắn mẫu vào ô nhập.
 const PROMPT_SUGGESTIONS = [
   {
     label: 'Giới thiệu sản phẩm',
@@ -44,6 +45,11 @@ const PROMPT_SUGGESTIONS = [
   },
 ];
 
+/**
+ * Trang "Tạo bài": nhập lời nhắn, đính kèm tài liệu (PDF/DOCX tải lên hoặc chọn từ thư viện), chọn mẫu giao diện
+ * và loại bài. Luồng hai bước: bấm tạo thì AI lập dàn ý trước (handlePlanOutline), người dùng duyệt ở
+ * OutlineReview, duyệt xong mới viết bài (handleCreate) và theo dõi tiến độ bằng cách hỏi trạng thái định kỳ.
+ */
 export default function GeneratePage() {
   const { addProject, updateProject } = useProjectStore();
   const { addToast } = useUIStore();
@@ -67,7 +73,7 @@ export default function GeneratePage() {
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryDocuments, setLibraryDocuments] = useState([]);
   const [librarySearch, setLibrarySearch] = useState('');
-  // The user's own PowerPoint templates: uploaded here without a deck, picked before generating.
+  // Mẫu PowerPoint riêng của người dùng: tải lên ở đây không cần kèm bài, chọn trước khi tạo.
   const [myTemplates, setMyTemplates] = useState([]);
   const [templateId, setTemplateId] = useState(() => initialSelection.preSelectedTemplateId || null);
   const [templateUploading, setTemplateUploading] = useState(false);
@@ -78,12 +84,12 @@ export default function GeneratePage() {
     slideCount: 8,
   });
   const [purpose, setPurpose] = useState('auto');
-  // The outline being reviewed, on its own page (OutlineReview): { taskId, deckTitle, slides: [{ key, source_index,
-  // title, purpose, role }] }. The page shows in the URL (?buoc=dan-y), so the browser's Back returns to the form.
+  // Dàn ý đang duyệt, ở trang riêng (OutlineReview): { taskId, deckTitle, slides: [{ key, source_index, title,
+  // purpose, role }] }. Trang này có trên URL (?buoc=dan-y) nên nút Back của trình duyệt quay về biểu mẫu.
   const [outlineDraft, setOutlineDraft] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const reviewingOutline = searchParams.get('buoc') === 'dan-y';
-  // What the progress dialog is waiting for: the outline ('outline') or the whole deck ('deck').
+  // Hộp tiến độ đang chờ gì: dàn ý ('outline') hay cả bài ('deck').
   const [progressKind, setProgressKind] = useState('deck');
   React.useEffect(() => {
     let cancelled = false;
@@ -111,6 +117,7 @@ export default function GeneratePage() {
     return () => { cancelled = true; };
   }, []);
 
+  // Tải mẫu PowerPoint riêng (.pptx/.potx, tối đa 50 MB) lên thư viện của người dùng và chọn luôn mẫu đó.
   const handleTemplateUpload = async (event) => {
     const picked = event.target.files?.[0];
     event.target.value = '';
@@ -137,6 +144,7 @@ export default function GeneratePage() {
     }
   };
 
+  // Xóa một mẫu riêng; đang chọn mẫu đó thì bỏ chọn.
   const handleTemplateDelete = async (template) => {
     try {
       await templateService.deleteCustom(template.id);
@@ -147,13 +155,13 @@ export default function GeneratePage() {
     }
   };
 
-  // Why the last attempt failed, shown right under the prompt (not a toast that disappears).
+  // Lý do lần thử gần nhất thất bại, hiện ngay dưới ô lời nhắn (không dùng toast vì toast tự biến mất).
   const [genError, setGenError] = useState(null);
   const promptQuality = evaluatePromptQuality(form.prompt, { hasFile: Boolean(uploadedFileData) });
 
   // Progress states
   const [showProgress, setShowProgress] = useState(false);
-  // The outline, then the draft, of the deck being generated: shown blurred until the final deck is ready.
+  // Dàn ý rồi bản nháp của bài đang tạo: hiện mờ cho tới khi bài hoàn chỉnh.
   const [preview, setPreview] = useState(null);
   const [previewRevealed, setPreviewRevealed] = useState(false);
   const [drawingImages, setDrawingImages] = useState(false);
@@ -179,6 +187,7 @@ export default function GeneratePage() {
     if (preSelectedFile || preSelectedTemplateId) window.history.replaceState({}, document.title);
   }, [addToast, location.state]);
 
+  // Chọn tài liệu nguồn từ máy: chỉ nhận PDF/DOCX tối đa 50 MB, tải lên máy chủ ngay để lấy đường dẫn dùng khi tạo bài.
   const handleFileChange = async (e) => {
     const selectedFile = e.target.files[0];
     if (!selectedFile) return;
@@ -221,11 +230,13 @@ export default function GeneratePage() {
     }
   };
 
+  // Bỏ tài liệu đã đính kèm (không xóa khỏi thư viện).
   const handleRemoveFile = () => {
     setFile(null);
     setUploadedFileData(null);
   };
 
+  // Mở hộp chọn tài liệu từ thư viện đã tải lên trước đó.
   const handleOpenLibrary = async () => {
     setLibraryOpen(true);
     setLibraryLoading(true);
@@ -242,6 +253,7 @@ export default function GeneratePage() {
     }
   };
 
+  // Dùng một tài liệu trong thư viện làm nguồn, không cần tải lên lại.
   const handleSelectLibraryDocument = (doc) => {
     const selected = {
       sourceDocId: doc.id,
@@ -256,6 +268,7 @@ export default function GeneratePage() {
     addToast(`Đã chọn tài liệu: ${selected.fileName}`, 'success');
   };
 
+  // Dung lượng dễ đọc: MB (hai số lẻ) từ 1 MB trở lên, còn lại KB.
   const formatFileSize = (bytes) => {
     const value = Number(bytes || 0);
     if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(2)} MB`;
@@ -268,7 +281,7 @@ export default function GeneratePage() {
 
   const selectedTemplate = myTemplates.find((template) => template.id === templateId)
     || BUILT_IN_TEMPLATES.find((template) => template.id === templateId);
-  // With no template picked, the deck gets a theme derived from its subject; the preview shows that one.
+  // Chưa chọn mẫu thì bài dùng giao diện sinh từ chủ đề; bản xem trước hiện đúng giao diện đó.
   const deferredPrompt = React.useDeferredValue(form.prompt);
   const autoThemeCode = React.useMemo(() => makeThemeCode(deferredPrompt.trim() || 'PSlide'), [deferredPrompt]);
   const previewTheme = selectedTemplate ? selectedTemplate.id : autoThemeCode;
@@ -277,7 +290,7 @@ export default function GeneratePage() {
     ? (promptTitle.length > 72 ? `${promptTitle.slice(0, 70).replace(/\s+\S*$/, '')}…` : promptTitle)
     : tr('Tiêu đề bài thuyết trình');
   const sampleTitle = tr('Tiêu đề bài trình chiếu');
-  // A template picked on the library page may sit below the fold of the scrolling grid.
+  // Mẫu chọn từ trang thư viện có thể nằm dưới phần đang thấy của lưới cuộn nên cần cuộn tới.
   const templateGridRef = React.useRef(null);
   React.useEffect(() => {
     const grid = templateGridRef.current;
@@ -312,7 +325,7 @@ export default function GeneratePage() {
     }
     setShowProgress(false);
     setLoading(false);
-    // While only the outline is being planned there is no project yet: nothing to cancel on the server.
+    // Khi mới lập dàn ý thì chưa có project: không có gì để hủy phía máy chủ.
     if (progressKind === 'deck' && currentProjectId) {
       try {
         await projectService.cancel(currentProjectId);
@@ -333,8 +346,8 @@ export default function GeneratePage() {
     navigate('/dashboard');
   };
 
-  // Step one: the AI plans the outline only, then the review dialog opens. Every deck goes through this review;
-  // the deck is created only once the user approves the outline.
+  // Bước một: AI chỉ lập dàn ý, rồi mở trang duyệt dàn ý. Bài nào cũng qua bước duyệt này;
+  // bài chỉ được tạo khi người dùng đồng ý dàn ý.
   const handlePlanOutline = async () => {
     if (!promptQuality.valid) {
       addToast(promptQuality.message, 'error');
@@ -388,8 +401,8 @@ export default function GeneratePage() {
   };
 
 
-  // Leaving the outline page by its own button drops the outline. The browser's Back only hides the page (the URL
-  // loses ?buoc=dan-y), so Forward shows the same outline again; a new plan replaces it.
+  // Rời trang dàn ý bằng nút của trang thì bỏ dàn ý. Nút Back của trình duyệt chỉ ẩn trang (URL mất ?buoc=dan-y)
+  // nên Forward hiện lại đúng dàn ý đó; lập dàn ý mới thì thay nó.
   const leaveOutline = () => {
     setOutlineDraft(null);
     if (reviewingOutline) setSearchParams({}, { replace: true });
@@ -408,7 +421,7 @@ export default function GeneratePage() {
     handleCreate(reviewed);
   };
 
-  // Create project
+  // Bước hai: tạo bài (kèm dàn ý đã duyệt nếu có), rồi hỏi trạng thái tác vụ AI định kỳ để cập nhật thanh tiến độ.
   const handleCreate = async (reviewedOutline = null) => {
     if (!promptQuality.valid) {
       addToast(promptQuality.message, 'error');

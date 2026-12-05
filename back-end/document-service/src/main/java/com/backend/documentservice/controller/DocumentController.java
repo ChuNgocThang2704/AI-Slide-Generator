@@ -44,12 +44,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * API của document-service, nhận qua API Gateway với tiền tố /api/document.
+ *
+ * Nhóm chính: lập dàn ý và tạo bài (/outline, /projects), quản lý bài trình chiếu, chỉnh sửa trang slide
+ * (/projects/{id}/pages), nhờ AI sửa bài (/projects/{id}/revise), tài liệu nguồn (/source-documents).
+ * Các đường /internal/... chỉ cho dịch vụ khác gọi; Gateway chặn chúng từ bên ngoài.
+ * Mã người dùng luôn lấy từ JWT (currentUserId), không lấy từ tham số, nên không thao tác được bài của người khác.
+ */
 @RestController
 @RequestMapping
 @RequiredArgsConstructor
 @Slf4j
 public class DocumentController {
 
+    /** Khóa theo người dùng để các lần tạo bài của cùng một người chạy lần lượt (xem createProject). */
     private static final ReentrantLock[] CREATE_LOCKS = java.util.stream.Stream
             .generate(ReentrantLock::new).limit(64).toArray(ReentrantLock[]::new);
 
@@ -60,10 +69,12 @@ public class DocumentController {
     private final SlideRevisionService slideRevisionService;
     private final SourceDocumentService sourceDocumentService;
 
+    /** Mã người dùng đang đăng nhập, đọc từ JWT mà Spring Security đã kiểm. */
     private UUID currentUserId() {
         return UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName());
     }
 
+    /** Vai trò gói của người dùng (USER_FREE, USER_PRO, USER_ULTRA hoặc ADMIN), bỏ tiền tố ROLE_. */
     private String currentUserRole() {
         return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
@@ -72,12 +83,16 @@ public class DocumentController {
                 .orElse(Constants.USER_ROLES.USER_FREE);
     }
 
+    /**
+     * Sinh slide theo dàn ý đã duyệt (Bảng 4.2, Hình 4.6a). Lưu project rồi trả id ngay; phần sinh bài
+     * chạy nền trong generateSlidesAsync, giao diện hỏi tiến độ qua GET /projects/{id}/progress.
+     */
     @PostMapping("/projects")
     public ApiResponse<ProjectResponse> createProject(@RequestBody @Valid ProjectCreateRequest request) {
         request.setOwnerId(currentUserId());
         ProjectResponse response;
-        // One lecturer's creates go one at a time: the quota check reads what earlier ones saved, so it
-        // must run after they have committed. The service's transaction ends before this lock is released.
+        // Các lần tạo bài của cùng một người chạy lần lượt: bước kiểm hạn mức phải thấy bài của lần trước
+        // đã được lưu xong. Transaction của service kết thúc trước khi nhả khóa.
         ReentrantLock creating = CREATE_LOCKS[Math.floorMod(request.getOwnerId().hashCode(), CREATE_LOCKS.length)];
         creating.lock();
         try {
@@ -94,7 +109,10 @@ public class DocumentController {
                 .build();
     }
 
-    /** Step one of a reviewed deck: plan the outline only. Returns {taskId} to poll with GET /outline/{taskId}. */
+    /**
+     * Lập dàn ý (Bảng 4.1, Hình 4.4): chỉ nhờ AI lập dàn ý, chưa lưu bài và chưa trừ lượt.
+     * Trả về {taskId} để giao diện hỏi lại bằng GET /outline/{taskId}.
+     */
     @PostMapping("/outline")
     public ApiResponse<Map<String, String>> planOutline(@RequestBody ProjectCreateRequest request)
             throws com.fasterxml.jackson.core.JsonProcessingException {
@@ -105,6 +123,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Trạng thái và kết quả của task lập dàn ý; chỉ chủ task xem được. */
     @GetMapping("/outline/{taskId}")
     public ApiResponse<JsonNode> getOutline(@PathVariable String taskId) {
         return ApiResponse.<JsonNode>builder()
@@ -112,7 +131,7 @@ public class DocumentController {
                 .build();
     }
 
-    /** The AI changes the outline under review at the user's request; returns {outline, deckTitle}. */
+    /** Nhờ AI sửa dàn ý đang duyệt theo lời nhắn của người dùng; trả về {outline, deckTitle}. */
     @PostMapping("/outline/{taskId}/revise")
     public ApiResponse<JsonNode> reviseOutline(@PathVariable String taskId, @RequestBody OutlineReviseRequest request) {
         return ApiResponse.<JsonNode>builder()
@@ -120,6 +139,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Tạo bài từ file PPTX đã đọc sẵn ở giao diện (nút nhập PPTX hiện đang tắt). */
     @PostMapping("/projects/import")
     public ApiResponse<ProjectResponse> createImportedProject(@RequestBody ProjectImportRequest request) {
         return ApiResponse.<ProjectResponse>builder()
@@ -127,6 +147,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Danh sách bài của người dùng (Bảng 4.5): tìm theo tên, lọc trạng thái, sắp xếp và chia trang ở máy chủ. */
     @GetMapping("/projects")
     public ApiResponse<PageResponse<ProjectResponse>> getAllProjects(
             @RequestParam(required = false) String search,
@@ -141,6 +162,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Thông tin một bài; chỉ chủ bài xem được. */
     @GetMapping("/projects/{id}")
     public ApiResponse<ProjectResponse> getProjectById(@PathVariable UUID id) {
         return ApiResponse.<ProjectResponse>builder()
@@ -148,6 +170,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Tiến độ sinh bài (phần trăm, chặng đang chạy, dàn ý và bản nháp) để giao diện hiện trong lúc chờ. */
     @GetMapping("/projects/{id}/progress")
     public ApiResponse<ProjectProgressResponse> getProjectProgress(@PathVariable UUID id) {
         return ApiResponse.<ProjectProgressResponse>builder()
@@ -155,6 +178,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Nhờ AI gợi ý giao diện (màu, phong cách) theo chủ đề khi người dùng chưa chọn mẫu. */
     @PostMapping("/theme-brief")
     public ApiResponse<JsonNode> themeBrief(@RequestBody Map<String, String> body) {
         return ApiResponse.<JsonNode>builder()
@@ -162,6 +186,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Nhờ AI sửa bài đã có theo lời nhắn: giữ chỗ một lượt rồi chạy nền; lỗi thì hoàn lượt. */
     @PostMapping("/projects/{id}/revise")
     public ApiResponse<ProjectResponse> reviseProjectSlides(
             @PathVariable UUID id,
@@ -174,6 +199,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Hủy tác vụ AI đang tạo bài. */
     @PostMapping("/projects/{id}/cancel")
     public ApiResponse<String> cancelProjectTask(@PathVariable UUID id) {
         projectService.cancelProjectTask(id, currentUserId());
@@ -182,6 +208,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Cập nhật thông tin bài (Bảng 4.6): đổi tên, đổi mẫu, lưu trạng thái; trường nào gửi lên mới được đổi. */
     @PostMapping("/projects/{id}")
     public ApiResponse<ProjectResponse> updateProject(@PathVariable UUID id, @RequestBody ProjectUpdateRequest request) {
         return ApiResponse.<ProjectResponse>builder()
@@ -189,6 +216,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Toàn bộ trang slide của một bài, theo thứ tự. */
     @GetMapping("/projects/{id}/pages")
     public ApiResponse<List<SlidePageResponse>> getSlidePages(@PathVariable UUID id) {
         return ApiResponse.<List<SlidePageResponse>>builder()
@@ -196,6 +224,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Lưu thay đổi của một trang slide. */
     @PostMapping("/projects/{projectId}/pages/{pageId}")
     public ApiResponse<SlidePageResponse> updateSlidePage(
             @PathVariable UUID projectId,
@@ -206,6 +235,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Lưu cả danh sách trang một lần (Bảng 4.3): máy chủ thêm, sửa, xóa cho khớp với danh sách gửi lên. */
     @PostMapping("/projects/{id}/pages/sync")
     public ApiResponse<List<SlidePageResponse>> syncSlidePages(
             @PathVariable UUID id,
@@ -215,6 +245,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Nhật ký các lần chạy AI của một bài. */
     @GetMapping("/projects/{id}/task-logs")
     public ApiResponse<List<AITaskLogResponse>> getProjectTaskLogs(@PathVariable UUID id) {
         return ApiResponse.<List<AITaskLogResponse>>builder()
@@ -222,6 +253,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Xóa một hoặc nhiều bài (Bảng 4.7): kiểm chủ sở hữu của tất cả trước, hủy tác vụ AI đang chạy, rồi xóa mềm. */
     @DeleteMapping("/projects")
     public ApiResponse<String> deleteProjects(@RequestBody List<UUID> ids) {
         projectService.deleteProjects(ids, currentUserId());
@@ -230,6 +262,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Tải tài liệu nguồn PDF hoặc DOCX lên S3 và lưu thông tin file. */
     @PostMapping(value = "/source-documents/upload", consumes = "multipart/form-data")
     public ApiResponse<Map<String, Object>> uploadFile(@RequestParam("file") MultipartFile file) {
         return ApiResponse.<Map<String, Object>>builder()
@@ -237,6 +270,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Danh sách tài liệu nguồn của người dùng, có tìm kiếm và chia trang. */
     @GetMapping("/source-documents")
     public ApiResponse<PageResponse<SourceDocumentResponse>> getAllDocuments(
             @RequestParam(required = false) String search,
@@ -251,6 +285,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Thông tin một tài liệu nguồn. */
     @GetMapping("/source-documents/{id}")
     public ApiResponse<SourceDocumentResponse> getDocumentById(@PathVariable UUID id) {
         return ApiResponse.<SourceDocumentResponse>builder()
@@ -258,6 +293,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Đường dẫn xem tài liệu có chữ ký, sống 120 phút (bucket S3 không công khai). */
     @GetMapping("/source-documents/{id}/view")
     public ApiResponse<String> getPresignedViewUrl(@PathVariable UUID id) {
         return ApiResponse.<String>builder()
@@ -265,6 +301,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Tải ảnh của bài qua document-service; chỉ cho địa chỉ ảnh thuộc đúng bài của người gọi. */
     @GetMapping("/projects/{id}/image-proxy")
     public ResponseEntity<byte[]> proxyProjectImage(@PathVariable UUID id, @RequestParam String url) {
         ProjectImageProxyService.ProxiedImage image = projectImageProxyService.proxyProjectImage(id, currentUserId(), url);
@@ -274,6 +311,7 @@ public class DocumentController {
                 .body(image.bytes());
     }
 
+    /** Như /source-documents/{id}/view nhưng tìm tài liệu theo địa chỉ lưu trữ. */
     @GetMapping("/source-documents/view-url")
     public ApiResponse<String> getPresignedViewUrlByStorageUrl(@RequestParam String url) {
         return ApiResponse.<String>builder()
@@ -281,6 +319,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Xóa nhiều tài liệu nguồn: kiểm chủ sở hữu, xóa trên S3 rồi xóa bản ghi. */
     @DeleteMapping("/source-documents")
     public ApiResponse<String> deleteDocuments(@RequestBody List<UUID> ids) {
         sourceDocumentService.deleteDocuments(ids, currentUserId());
@@ -289,6 +328,10 @@ public class DocumentController {
                 .build();
     }
 
+    /**
+     * Nội bộ, cho statistic-service: số liệu bài trình chiếu của trang "Thống kê hoạt động" (Bảng A.2).
+     * startDate và endDate theo ISO-8601, ví dụ 2026-11-01T00:00:00Z.
+     */
     @GetMapping("/internal/projects/dashboard-stats")
     public ApiResponse<Map<String, Object>> getProjectDashboardStats(
             @RequestParam("startDate") String startDateStr,
@@ -303,6 +346,7 @@ public class DocumentController {
                 .build();
     }
 
+    /** Nội bộ, cho statistic-service: số liệu của một người cho trang thống kê cá nhân (Bảng A.5). */
     @GetMapping("/internal/projects/user-stats")
     public ApiResponse<Map<String, Object>> getUserProjectStats(
             @RequestParam("userId") UUID userId,

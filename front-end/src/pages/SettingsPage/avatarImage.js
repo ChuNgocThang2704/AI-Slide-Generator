@@ -1,7 +1,7 @@
 const SIZE = 256;
 
-// Crops the picture to a centred square and draws it at 256×256 as JPEG: a few dozen KB instead of
-// a multi-megabyte photo, and the redraw drops the camera's metadata (location, device) on the way.
+// Cắt ảnh thành hình vuông ở giữa rồi vẽ lại 256×256 dạng JPEG: chỉ vài chục KB thay vì ảnh nhiều MB, và việc
+// vẽ lại làm mất thông tin của máy ảnh (vị trí, thiết bị) nằm trong file gốc.
 export async function toAvatarBlob(file) {
   const bitmap = await createImageBitmap(file);
   const side = Math.min(bitmap.width, bitmap.height);

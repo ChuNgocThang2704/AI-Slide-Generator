@@ -36,10 +36,19 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
+/**
+ * Cầu nối từ document-service sang ai-service (FastAPI) qua HTTP. Mọi yêu cầu gửi dạng form multipart; ai-service
+ * trả mã task ngay, còn việc viết bài chạy ở ai-worker, nên các hàm ở đây gửi yêu cầu rồi hỏi trạng thái
+ * GET /api/status/{taskId} mỗi 2 giây, tối đa 20 phút.
+ *
+ * Tài liệu nguồn nằm trên S3 riêng tư: tải về file tạm, gửi kèm yêu cầu, rồi xóa file tạm.
+ * Địa chỉ ai-service lấy từ app.ai.url (biến môi trường AI_URL; trong Docker là http://ai-service:8000).
+ */
 @Service
 @Slf4j
 public class AiService {
 
+    /** Khoảng cách giữa hai lần hỏi trạng thái, và thời gian chờ tối đa một task (cũng là read timeout của HTTP). */
     private static final Duration AI_POLL_INTERVAL = Duration.ofSeconds(2);
     private static final Duration AI_MAX_WAIT = Duration.ofMinutes(20);
 
@@ -66,11 +75,16 @@ public class AiService {
         this.restTemplate.getMessageConverters().add(0, new StringHttpMessageConverter(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Sinh bài theo dàn ý đã duyệt (Hình 4.6c): gửi lời nhắn, tài liệu, gói, loại bài và dàn ý sang
+     * /api/generate-slide-spec, báo mã task cho người gọi qua taskIdConsumer (để lưu vào project), rồi chờ tới khi
+     * task xong và trả về kết quả có "deck".
+     */
     public JsonNode generateSlides(String prompt, String documentUrl, String fileName, String userRole,
                                    String presentationMode, String outlineTaskId, String outlineJson,
                                    Consumer<String> taskIdConsumer) throws JsonProcessingException {
         Map<String, String> extraFields = new LinkedHashMap<>();
-        // A deck written from the outline the user reviewed (see ai-service deck/outline_review.py).
+        // Viết bài theo dàn ý người dùng đã duyệt (xem ai-service deck/outline_review.py).
         if (outlineTaskId != null && !outlineTaskId.isBlank()) {
             extraFields.put("outline_task_id", outlineTaskId);
             if (outlineJson != null && !outlineJson.isBlank()) {
@@ -100,8 +114,8 @@ public class AiService {
     }
 
     /**
-     * Asks the AI to plan the outline only, for the user to review before any slide is written.
-     * Returns the AI task id; its status result carries the outline once it is ready.
+     * Nhờ ai-service chỉ lập dàn ý (outline_only=true) để người dùng duyệt trước khi viết slide.
+     * Trả về mã task; khi task xong, kết quả trạng thái chứa dàn ý.
      */
     public String planOutline(String prompt, String documentUrl, String fileName, String userRole,
                               String presentationMode) throws JsonProcessingException {
@@ -116,9 +130,9 @@ public class AiService {
     }
 
     /**
-     * Asks the AI to change the outline under review. {@code outlineJson} is the outline as shown, with the user's own
-     * edits. Returns {outline, deck_title}; the AI also replaces its stored outline, so writing the deck uses it.
-     * On failure the user keeps the outline they had, so the message says so.
+     * Nhờ ai-service sửa dàn ý đang duyệt. {@code outlineJson} là dàn ý đang hiện, gồm cả chỗ người dùng tự sửa.
+     * Trả về {outline, deck_title}; ai-service cũng thay dàn ý đã lưu nên bước viết bài dùng bản mới.
+     * Lỗi thì người dùng giữ dàn ý cũ; mỗi mã lỗi HTTP được đổi thành một câu báo dễ hiểu.
      */
     public JsonNode reviseOutline(String outlineTaskId, String outlineJson, String instruction, String userRole) {
         HttpHeaders headers = new HttpHeaders();
@@ -155,8 +169,8 @@ public class AiService {
     }
 
     /**
-     * The plan's slide limit from the AI's 409 reply ({"code": "OUTLINE_TOO_LONG", "detail": "...", "data":
-     * {"max_slides": n}}), or "số" if it is missing. The older reply put it in {"detail": {"max_slides": n}}.
+     * Số slide tối đa của gói, đọc từ lỗi 409 của ai-service ({"code": "OUTLINE_TOO_LONG", "data": {"max_slides": n}}),
+     * hoặc chữ "số" nếu không đọc được. Bản trả lời cũ để nó trong {"detail": {"max_slides": n}}.
      */
     private String maxSlidesOf(String body) {
         try {
@@ -168,7 +182,7 @@ public class AiService {
         }
     }
 
-    /** Sends one generation request (prompt, source file, plan, mode, extra fields) and returns the AI's reply. */
+    /** Gửi một yêu cầu tạo bài (lời nhắn, file nguồn, gói, loại bài, các trường thêm) và trả về câu trả lời của ai-service. */
     private JsonNode submitGeneration(String prompt, String documentUrl, String fileName, String userRole,
                                       String presentationMode, Map<String, String> extraFields)
             throws JsonProcessingException {
@@ -245,7 +259,7 @@ public class AiService {
         }
     }
 
-    /** Design brief (colour, mood, type, ornament) for a prompt-driven template; {"ok":false} on any failure. */
+    /** Gợi ý giao diện (màu, không khí, kiểu chữ, họa tiết) cho mẫu theo chủ đề; lỗi gì cũng trả {"ok": false}. */
     public JsonNode themeBrief(String subject) {
         try {
             HttpHeaders headers = new HttpHeaders();
@@ -261,6 +275,7 @@ public class AiService {
         }
     }
 
+    /** Nhờ AI sửa bài đã có theo lời nhắn (/api/revise-slide-spec) rồi chờ kết quả, giống generateSlides. */
     public JsonNode reviseSlides(
             String sourceTaskId,
             String revisionPrompt,
@@ -299,8 +314,8 @@ public class AiService {
             if (imageLimit != null) {
                 body.add("image_limit", imageLimit);
             }
-            // The deck as it stands in the editor, so the AI revises the user's
-            // version instead of the stored first-generation result.
+            // Gửi bài đúng như đang có trong trình soạn, để AI sửa bản người dùng đã chỉnh
+            // chứ không sửa bản AI sinh lần đầu.
             if (currentSpecJson != null && !currentSpecJson.isBlank()) {
                 body.add("current_spec", currentSpecJson);
             }
@@ -341,8 +356,8 @@ public class AiService {
     }
 
     /**
-     * Register a deck the AI did not generate (an opened PPTX, or one whose task has expired)
-     * as a completed spec task, and return that task's id so it can be revised.
+     * Đăng ký với ai-service một bài không do AI vừa sinh (bài nhập từ PPTX, hoặc task cũ đã hết hạn) thành một task
+     * đã xong, và trả mã task đó để nhờ AI sửa được.
      */
     public String adoptSlideSpec(String currentSpecJson, String deckTitle) {
         String adoptUrl = buildAiUrl("/api/adopt-slide-spec");
@@ -361,17 +376,18 @@ public class AiService {
             JsonNode response = AiReply.data(objectMapper.readTree(responseStr));
             String taskId = response.path("task_id").asText("");
             if (taskId.isBlank()) {
-                throw new AppException(ErrorCode.AI_API_ERROR, "AI khong tra ve task_id khi nhan deck hien tai.");
+                throw new AppException(ErrorCode.AI_API_ERROR, "AI không trả về mã tác vụ khi nhận bài hiện tại.");
             }
             return taskId;
         } catch (HttpStatusCodeException e) {
             throw new AppException(ErrorCode.AI_API_ERROR,
-                    "Khong the dung deck hien tai lam nguon sua (" + e.getStatusCode() + "): " + e.getResponseBodyAsString());
+                    "Không dùng được bài hiện tại làm nguồn để sửa (" + e.getStatusCode() + "): " + e.getResponseBodyAsString());
         } catch (JsonProcessingException e) {
-            throw new AppException(ErrorCode.AI_API_ERROR, "Phan hoi khong hop le khi nhan deck hien tai: " + e.getMessage());
+            throw new AppException(ErrorCode.AI_API_ERROR, "Phản hồi không hợp lệ khi nhận bài hiện tại: " + e.getMessage());
         }
     }
 
+    /** Hỏi trạng thái task mỗi 2 giây tới khi xong (trả kết quả), lỗi hoặc bị hủy (báo lỗi), hoặc quá 20 phút. */
     private JsonNode waitForCompletedSpec(String taskId) throws JsonProcessingException, AppException {
         String statusUrl = buildAiUrl("/api/status/" + taskId);
         long deadline = System.currentTimeMillis() + AI_MAX_WAIT.toMillis();
@@ -424,8 +440,9 @@ public class AiService {
         throw new AppException(ErrorCode.AI_API_ERROR, "Thời gian chờ tác vụ AI vượt quá giới hạn.");
     }
 
+    /** Ghép địa chỉ ai-service với đường dẫn API; bỏ dấu / thừa và /api thừa ở cuối địa chỉ cấu hình. */
     private String buildAiUrl(String path) {
-        String base = aiUrl == null || aiUrl.isBlank() ? "http://20.196.129.89:8000" : aiUrl.trim();
+        String base = aiUrl == null || aiUrl.isBlank() ? "http://localhost:8000" : aiUrl.trim();
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
         }
@@ -435,6 +452,7 @@ public class AiService {
         return base + path;
     }
 
+    /** Đổi vai trò gói (USER_FREE, USER_PRO, USER_ULTRA) sang tên gói ai-service hiểu: free, pro, ultra. */
     private String resolveAiPlan(String userRole) {
         if (userRole == null || userRole.isBlank()) {
             return "free";
@@ -449,6 +467,7 @@ public class AiService {
         return "free";
     }
 
+    /** Tải tài liệu nguồn từ S3 về file tạm (giữ đuôi file để ai-service nhận đúng loại); lỗi thì trả null. */
     private File downloadFileToTemp(String fileUrl, String originalFileName) {
         try {
             String key = extractS3KeyFromUrl(fileUrl);
@@ -485,6 +504,7 @@ public class AiService {
         }
     }
 
+    /** Lấy khóa S3 (đường dẫn trong bucket) từ URL đã lưu, bỏ phần truy vấn và tên bucket nếu có. */
     private String extractS3KeyFromUrl(String url) {
         try {
             String cleanUrl = url.contains("?") ? url.split("\\?")[0] : url;
@@ -509,6 +529,7 @@ public class AiService {
         }
     }
 
+    /** Trạng thái hiện tại của một task bên ai-service: {status, progress, result}. */
     public JsonNode checkAiTaskStatus(String taskId) {
         String statusUrl = buildAiUrl("/api/status/" + taskId);
         log.info("[document-service] Checking AI task status: {}", statusUrl);
@@ -521,6 +542,7 @@ public class AiService {
         }
     }
 
+    /** Báo ai-service hủy một task đang chạy. */
     public JsonNode cancelAiTask(String taskId) {
         String cancelUrl = buildAiUrl("/api/cancel/" + taskId);
         log.info("[document-service] Cancelling AI task: {}", cancelUrl);
