@@ -7,15 +7,17 @@ import DatePicker from '../../components/common/DatePicker';
 
 const EXPORT_FILE_NAMES = { users: 'bao-cao-hoat-dong', revenue: 'bao-cao-doanh-thu' };
 
-// range: the object returned by useDateRange(). Changing it (typing a date or picking a preset)
-// is enough for the page to reload; onRefresh only forces a reload of the same window.
-// exportReport ('users' or 'revenue') adds a button that downloads that report for the window as Excel.
+// Thanh chọn khoảng ngày của các trang thống kê quản trị.
+// range: đối tượng useDateRange() trả về. Đổi nó (gõ ngày hoặc chọn nhanh) là trang tự tải lại;
+// onRefresh chỉ để tải lại đúng khoảng đang chọn.
+// exportReport ('users' hoặc 'revenue') thêm nút tải báo cáo của khoảng đó dưới dạng Excel.
 export default function DateFilterBar({ range, onRefresh, exportReport }) {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
   const { startDate, endDate, setStartDate, setEndDate, applyPreset } = range;
   const [exporting, setExporting] = useState(false);
 
+  // Gọi backend dựng file .xlsx rồi cho trình duyệt tải xuống qua một link tạm.
   const handleExport = async () => {
     setExporting(true);
     try {

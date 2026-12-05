@@ -1,5 +1,6 @@
 import apiClient from './apiClient';
 
+// Bóc lớp bọc {code, message, data} của backend: lỗi thì ném Error có thông báo, thành công thì trả phần data.
 const normalizeApiResponse = (response) => {
   if (!response) {
     throw new Error('Không nhận được phản hồi từ máy chủ');

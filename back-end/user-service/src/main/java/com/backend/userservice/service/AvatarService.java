@@ -23,14 +23,15 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Avatar pictures: kept in S3 under avatars/{userId}/{random}.{ext} and served back through
- * GET /users/public/avatars/{userId}/{file}, so the stored avatarUrl never expires like a presigned link.
+ * Ảnh đại diện: lưu trên S3 ở avatars/{userId}/{tên ngẫu nhiên}.{đuôi} và trả về qua
+ * GET /users/public/avatars/{userId}/{file}, nên avatarUrl đã lưu không hết hạn như link S3 có chữ ký.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AvatarService {
 
+    /** Ảnh tối đa 2 MB; chỉ nhận JPG, PNG, WebP. */
     static final long MAX_BYTES = 2L * 1024 * 1024;
     static final String PUBLIC_PATH = "/api/users/public/avatars/";
     private static final Pattern FILE_NAME = Pattern.compile("[0-9a-f-]{36}\\.(jpg|png|webp)");
@@ -43,6 +44,10 @@ public class AvatarService {
     private String bucket;
 
     @Transactional
+    /**
+     * Nhận ảnh mới: kiểm kích thước và loại ảnh, đưa lên S3, lưu đường dẫn vào hồ sơ rồi xóa ảnh cũ
+     * (nếu ảnh cũ cũng do service này lưu). Trả về thông tin người dùng đã cập nhật.
+     */
     public UserResponse upload(UUID userId, MultipartFile file) {
         byte[] bytes = readChecked(file);
         String extension = imageExtension(bytes);
@@ -78,7 +83,7 @@ public class AvatarService {
         return userService.toUserResponse(user);
     }
 
-    /** The picture's bytes, or null when the name is not one this service writes or the object is gone. */
+    /** Nội dung ảnh, hoặc null nếu tên file không đúng dạng service này đặt hay ảnh không còn trên S3. */
     public byte[] read(UUID userId, String fileName) {
         if (!FILE_NAME.matcher(fileName).matches()) return null;
         try {
@@ -89,6 +94,7 @@ public class AvatarService {
         }
     }
 
+    /** Kiểu MIME theo đuôi file. */
     public static String contentType(String fileName) {
         String extension = fileName.substring(fileName.lastIndexOf('.') + 1);
         return switch (extension) {
@@ -98,6 +104,7 @@ public class AvatarService {
         };
     }
 
+    /** Đọc file tải lên; rỗng hoặc quá 2 MB thì báo INVALID_AVATAR. */
     private byte[] readChecked(MultipartFile file) {
         if (file == null || file.isEmpty() || file.getSize() > MAX_BYTES) {
             throw new AppException(ErrorCode.INVALID_AVATAR);
@@ -109,7 +116,7 @@ public class AvatarService {
         }
     }
 
-    /** Decides the type from the file's own signature, not from its name or the declared content type. */
+    /** Nhận loại ảnh từ chữ ký đầu file (magic bytes), không tin tên file hay content type trình duyệt gửi. */
     static String imageExtension(byte[] b) {
         if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) return "jpg";
         if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return "png";
@@ -118,9 +125,10 @@ public class AvatarService {
         return null;
     }
 
+    /** Xóa ảnh cũ trên S3; lỗi thì chỉ ghi log, vì ảnh mới đã lưu xong. */
     private void deletePrevious(UUID userId, String previousUrl) {
         String prefix = PUBLIC_PATH + userId + "/";
-        if (previousUrl == null || !previousUrl.startsWith(prefix)) return; // a Google picture or a pasted link
+        if (previousUrl == null || !previousUrl.startsWith(prefix)) return; // ảnh từ Google hoặc link dán vào: không phải file của mình
         try {
             s3Client.deleteObject(DeleteObjectRequest.builder()
                     .bucket(bucket).key(key(userId, previousUrl.substring(prefix.length()))).build());

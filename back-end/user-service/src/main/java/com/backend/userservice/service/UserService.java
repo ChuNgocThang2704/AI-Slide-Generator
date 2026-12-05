@@ -88,6 +88,7 @@ public class UserService {
                 .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
     }
 
+    /** Thông tin của người đang đăng nhập (id lấy từ JWT đã được API Gateway kiểm). */
     public UserResponse getMyInfo() {
         String uuid = SecurityContextHolder.getContext().getAuthentication().getName();
         log.info("[user-service] lấy thông tin cá nhân của user: {}", uuid);
@@ -184,6 +185,10 @@ public class UserService {
         return response;
     }
 
+    /**
+     * Cập nhật hồ sơ: chỉ đổi những trường có gửi lên. Đổi mật khẩu cho chính mình thì phải nhập đúng mật khẩu
+     * hiện tại (trừ tài khoản Google chưa từng đặt mật khẩu). Chỉ quản trị viên được đổi vai trò.
+     */
     public UserResponse updateUser(UUID userId, UpdateUserRequest request) {
         log.info("[user-service] cập nhật thông tin user: {}", userId);
         UserEntity user = userRepository.findById(userId)
@@ -217,8 +222,8 @@ public class UserService {
         if (request.getPhoneNumber() != null) {
             profile.setPhoneNumber(request.getPhoneNumber());
         }
-        // Only an admin may change a user's roles; otherwise a user could grant themselves
-        // ADMIN/ULTRA by posting to their own id (the update endpoint is open to the owner too).
+        // Chỉ quản trị viên được đổi vai trò; nếu không, người dùng có thể tự cấp ADMIN/ULTRA
+        // bằng cách gửi yêu cầu cập nhật cho chính id của mình (endpoint này mở cho cả chủ tài khoản).
         if (request.getRoles() != null && !request.getRoles().isEmpty()) {
             if (!isAdmin()) {
                 throw new AppException(ErrorCode.UNAUTHORIZED);
@@ -315,6 +320,8 @@ public class UserService {
                 .collect(Collectors.toSet());
     }
 
+    // --- Số liệu cho màn thống kê (statistic-service gọi qua Feign) ---
+
     public long countTotalUsers() {
         return userRepository.count();
     }
@@ -327,6 +334,7 @@ public class UserService {
         return userRepository.countUsersBetween(startDate, endDate);
     }
 
+    /** Email theo id, để màn thống kê hiện email của top người dùng. */
     public Map<String, String> getUserEmailsMap(List<UUID> userIds) {
         Map<String, String> map = new HashMap<>();
         userRepository.findAllById(userIds).forEach(user -> map.put(user.getId().toString(), user.getEmail()));

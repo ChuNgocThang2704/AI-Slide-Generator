@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { GENERATION_STEPS, generationStep } from '../../utils/generationStages';
 import './GenerationProgress.css';
 
+// Hàng năm bước tạo bài: bước đã xong có dấu tích, bước đang chạy được làm nổi.
 export function GenerationSteps({ pct, drawingImages = false }) {
   const { tr } = useI18n();
   const current = generationStep(pct, drawingImages);
@@ -21,10 +22,9 @@ export function GenerationSteps({ pct, drawingImages = false }) {
   );
 }
 
-// The outline, then the draft, blurred until the finished deck is ready. With nothing to show yet, empty cards
-// shimmer in place of the slides so the space does not sit blank. While the slide count is still unknown
-// (`countUnknown`, the AI is planning the outline), a few shimmering lines stand in instead: cards would read as
-// a number of slides the AI has not chosen yet.
+// Bản xem trước: dàn ý, rồi bản nháp, làm mờ cho tới khi bài hoàn chỉnh. Chưa có gì để hiện thì các thẻ trống nhấp
+// nháy thay chỗ slide để khung không bị trống. Khi chưa biết số slide (`countUnknown`, AI đang lập dàn ý) thì hiện
+// vài dòng nhấp nháy thay vì thẻ, vì thẻ sẽ gợi ý một số slide mà AI chưa chọn.
 export function GenerationPreview({ preview, revealed = false, placeholders = 0, countUnknown = false }) {
   const { tr } = useI18n();
   const slides = preview?.slides || [];

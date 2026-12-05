@@ -11,8 +11,10 @@ import { useI18n } from '../../i18n/I18nContext';
 import SelectMenu from '../common/SelectMenu';
 import { chartValueFormat, formatChartValue, normalizeChartUnits } from '../../utils/chartValues';
 
+// Bảng màu chia cho các chuỗi dữ liệu của biểu đồ, theo thứ tự.
 const COLORS = ['#14b8a6', '#6366f1', '#f59e0b', '#ec4899', '#22c55e', '#38bdf8', '#f97316', '#a855f7'];
 
+// Thanh nút thao tác (sửa dữ liệu, thêm hàng/cột...) nổi trên bảng hoặc biểu đồ; kéo được để khỏi che nội dung.
 function DraggableActions({ children, className = '' }) {
   const { tr } = useI18n();
   const toolbarRef = useRef(null);
@@ -83,6 +85,7 @@ function DraggableActions({ children, className = '' }) {
   );
 }
 
+// Đưa dữ liệu bảng về dạng an toàn: trường nào thiếu hoặc sai kiểu thì thành mảng rỗng.
 function cleanRows(table) {
   const headers = Array.isArray(table?.headers) ? table.headers.map(String) : [];
   const rows = Array.isArray(table?.rows) ? table.rows : [];
@@ -93,6 +96,7 @@ function cleanRows(table) {
   return { headers, rows: rows.map((row) => Array.isArray(row) ? row : []), headerHtml, cellHtml, headerStyles, cellStyles };
 }
 
+// Thoát các ký tự &, <, > để chèn chữ thường vào HTML của ô bảng.
 function escapeHtml(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -100,12 +104,15 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;');
 }
 
+// Chữ thuần từ HTML của một ô (bỏ thẻ, gộp khoảng trắng).
 function plainTextFromHtml(html) {
   const container = document.createElement('div');
   container.innerHTML = String(html || '');
   return (container.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
+// Khi áp một kiểu mới lên cả ô (font, cỡ, màu, căn lề...), xóa các kiểu cùng loại đang nằm sẵn trong HTML của ô
+// để kiểu mới không bị kiểu cũ đè lên.
 function removeConflictingInlineStyles(html, patch) {
   if (!html) return html;
   const propertyMap = {
@@ -129,6 +136,7 @@ function removeConflictingInlineStyles(html, patch) {
   return container.innerHTML;
 }
 
+// Một ô bảng sửa được: bấm vào là sửa chữ, hỗ trợ chọn vùng nhiều ô và áp kiểu hàng loạt (batchMode).
 function TableCellEditor({ value, html, editable, elementKey, onSave, style = {}, onStyleChange, onPointerDown, onPointerEnter, rangeSelected, batchMode, baseFontSize }) {
   const { tr } = useI18n();
   const justifyContent = {
@@ -164,6 +172,8 @@ function TableCellEditor({ value, html, editable, elementKey, onSave, style = {}
   );
 }
 
+// Bảng trong slide: hiển thị tiêu đề cột và các hàng, sửa trực tiếp trên slide, thêm/xóa hàng và cột,
+// chọn nhiều ô để định dạng. Mọi thay đổi gửi lên qua onChange để trình soạn lưu.
 export function TableVisual({ table, theme, onChange, onInteract }) {
   const { tr } = useI18n();
   const { headers, rows, headerHtml, cellHtml, headerStyles, cellStyles } = cleanRows(table);
@@ -572,12 +582,11 @@ export function TableVisual({ table, theme, onChange, onInteract }) {
   );
 }
 
+// Đưa dữ liệu biểu đồ về dạng {labels, series}; nhận cả hai kiểu lưu (series/values và datasets/data của ai-service).
 function chartData(chart, tr) {
   const labels = chart?.labels || chart?.categories || [];
-  // The AI backend emits Chart.js-style `datasets: [{ label, data }]`, not
-  // the `series: [{ name, values }]` shape this component edits in — without
-  // this, every freshly generated chart falls through to the single-series
-  // fallback with an empty values array and renders as "no data".
+  // ai-service trả biểu đồ kiểu Chart.js `datasets: [{ label, data }]`, không phải `series: [{ name, values }]` mà
+  // thành phần này sửa; thiếu bước đổi này thì mọi biểu đồ vừa sinh rơi vào nhánh một chuỗi rỗng và hiện "không có dữ liệu".
   const rawSeries = Array.isArray(chart?.series) && chart.series.length
     ? chart.series
     : Array.isArray(chart?.datasets) && chart.datasets.length
@@ -591,10 +600,11 @@ function chartData(chart, tr) {
   return { labels: labels.map(String), series };
 }
 
+// Biểu đồ trong slide (cột, đường, tròn...) vẽ bằng recharts, có bảng sửa dữ liệu; thay đổi gửi lên qua onChange.
 export function ChartVisual({ chart: storedChart, theme, onChange }) {
   const { tr } = useI18n();
   const [editingData, setEditingData] = useState(false);
-  // Percentages stored as fractions (0.45) are shown, edited and saved as 45 with a "%" unit.
+  // Tỉ lệ lưu dạng phân số (0.45) được hiện, sửa và lưu thành 45 kèm đơn vị "%".
   const chart = normalizeChartUnits(storedChart);
   const valueFormat = chartValueFormat(chart);
   const { labels, series } = chartData(chart, tr);

@@ -14,7 +14,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Đọc, sửa từng trang và đồng bộ toàn bộ các trang slide của một bài trình chiếu. */
+/**
+ * Đọc, sửa từng trang và đồng bộ toàn bộ các trang slide của một bài trình chiếu.
+ *
+ * Các trường có cấu trúc (bullets, chart, table, richText, elements, sourcePages) lưu trong DB dưới dạng
+ * chuỗi JSON; service này đổi qua lại giữa chuỗi và cây JSON khi đọc và ghi. Mọi hàm đều gọi
+ * getProjectDetail trước để chắc người dùng có quyền với bài.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -24,66 +30,20 @@ public class SlidePageService {
     private final SlidePageRepository slidePageRepository;
     private final ObjectMapper objectMapper;
 
+    /** Danh sách trang của bài, theo thứ tự trang. */
     public List<SlidePageResponse> getSlidePages(UUID projectId, UUID userId) {
         log.info("[document-service] lấy danh sách slide page của project id: {} cho user: {}", projectId, userId);
         projectService.getProjectDetail(projectId, userId);
-        
-        return slidePageRepository.findByProjectIdOrderByPageIndexAsc(projectId).stream()
-                .map(page -> {
-                    Object bulletsObj = null;
-                    Object chartObj = null;
-                    Object tableObj = null;
-                    Object richTextObj = null;
-                    Object elementsObj = null;
-                    Object sourcePagesObj = null;
-                    
-                    try {
-                        if (page.getBullets() != null && !page.getBullets().isEmpty()) {
-                            bulletsObj = objectMapper.readTree(page.getBullets());
-                        }
-                        if (page.getChart() != null && !page.getChart().isEmpty()) {
-                            chartObj = objectMapper.readTree(page.getChart());
-                        }
-                        if (page.getTable() != null && !page.getTable().isEmpty()) {
-                            tableObj = objectMapper.readTree(page.getTable());
-                        }
-                        if (page.getRichText() != null && !page.getRichText().isEmpty()) {
-                            richTextObj = objectMapper.readTree(page.getRichText());
-                        }
-                        if (page.getElements() != null && !page.getElements().isEmpty()) {
-                            elementsObj = objectMapper.readTree(page.getElements());
-                        }
-                        if (page.getSourcePages() != null && !page.getSourcePages().isEmpty()) {
-                            sourcePagesObj = objectMapper.readTree(page.getSourcePages());
-                        }
-                    } catch (Exception e) {
-                        log.error("Lỗi khi parse các thuộc tính cho slide ID: {}", page.getId(), e);
-                    }
 
-                    return SlidePageResponse.builder()
-                            .id(page.getId())
-                            .projectId(page.getProjectId())
-                            .pageIndex(page.getPageIndex())
-                            .title(page.getTitle())
-                            .bullets(bulletsObj)
-                            .notes(page.getNotes())
-                            .chart(chartObj)
-                            .table(tableObj)
-                            .richText(richTextObj)
-                            .elements(elementsObj)
-                            .imageUrl(page.getImageUrl())
-                            .layout(page.getLayout())
-                            .primaryVisual(page.getPrimaryVisual())
-                            .likelyMultiPptxSlides(page.getLikelyMultiPptxSlides())
-                            .pedagogicalRole(page.getPedagogicalRole())
-                            .sourcePages(sourcePagesObj)
-                            .createdAt(page.getCreatedAt())
-                            .updatedAt(page.getUpdatedAt())
-                            .build();
-                })
+        return slidePageRepository.findByProjectIdOrderByPageIndexAsc(projectId).stream()
+                .map(this::toResponse)
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Sửa một trang: chỉ ghi các trường có gửi lên (null nghĩa là giữ nguyên). Trang phải thuộc đúng bài,
+     * nếu không báo ACCESS_DENIED để không sửa nhầm trang của bài khác.
+     */
     @Transactional
     public SlidePageResponse updateSlidePage(UUID projectId, UUID pageId, UUID userId, SlidePageUpdateRequest request) {
         log.info("[document-service] cập nhật slide page id: {} của project id: {} cho user: {}", pageId, projectId, userId);
@@ -128,59 +88,13 @@ public class SlidePageService {
             throw new AppException(ErrorCode.UNCATEGORIZED_EXCEPTION, "Không thể lưu dữ liệu chỉnh sửa slide");
         }
 
-        page = slidePageRepository.save(page);
-        
-        Object bulletsObj = null;
-        Object chartObj = null;
-        Object tableObj = null;
-        Object richTextObj = null;
-        Object elementsObj = null;
-        Object sourcePagesObj = null;
-        try {
-            if (page.getBullets() != null && !page.getBullets().isEmpty()) {
-                bulletsObj = objectMapper.readTree(page.getBullets());
-            }
-            if (page.getChart() != null && !page.getChart().isEmpty()) {
-                chartObj = objectMapper.readTree(page.getChart());
-            }
-            if (page.getTable() != null && !page.getTable().isEmpty()) {
-                tableObj = objectMapper.readTree(page.getTable());
-            }
-            if (page.getRichText() != null && !page.getRichText().isEmpty()) {
-                richTextObj = objectMapper.readTree(page.getRichText());
-            }
-            if (page.getElements() != null && !page.getElements().isEmpty()) {
-                elementsObj = objectMapper.readTree(page.getElements());
-            }
-            if (page.getSourcePages() != null && !page.getSourcePages().isEmpty()) {
-                sourcePagesObj = objectMapper.readTree(page.getSourcePages());
-            }
-        } catch (Exception e) {
-            log.error("Lỗi khi parse các thuộc tính JSON cho response", e);
-        }
-
-        return SlidePageResponse.builder()
-                .id(page.getId())
-                .projectId(page.getProjectId())
-                .pageIndex(page.getPageIndex())
-                .title(page.getTitle())
-                .bullets(bulletsObj)
-                .notes(page.getNotes())
-                .chart(chartObj)
-                .table(tableObj)
-                .richText(richTextObj)
-                .elements(elementsObj)
-                .imageUrl(page.getImageUrl())
-                .layout(page.getLayout())
-                .primaryVisual(page.getPrimaryVisual())
-                .likelyMultiPptxSlides(page.getLikelyMultiPptxSlides())
-                .pedagogicalRole(page.getPedagogicalRole())
-                .sourcePages(sourcePagesObj)
-                .createdAt(page.getCreatedAt())
-                .updatedAt(page.getUpdatedAt())
-                .build();
+        return toResponse(slidePageRepository.save(page));
     }
 
+    /**
+     * Đồng bộ cả bài với danh sách trang trình soạn đang có (lúc bấm lưu): trang không còn trong danh sách thì
+     * xóa, trang có id cũ thì cập nhật, trang không có id thì thêm mới; thứ tự trong danh sách là thứ tự trang.
+     */
     @Transactional
     public List<SlidePageResponse> syncSlidePages(UUID projectId, UUID userId, List<SlidePageUpdateRequest> requests) {
         log.info("[document-service] đồng bộ slide pages cho project id: {} cho user: {}", projectId, userId);
@@ -190,6 +104,7 @@ public class SlidePageService {
         Map<UUID, SlidePage> currentPagesMap = currentPages.stream()
                 .collect(Collectors.toMap(SlidePage::getId, page -> page));
 
+        // 1. Xóa các trang người dùng đã bỏ khỏi bài
         List<UUID> requestIds = requests.stream()
                 .filter(req -> req.getId() != null)
                 .map(SlidePageUpdateRequest::getId)
@@ -202,11 +117,12 @@ public class SlidePageService {
             slidePageRepository.deleteAll(pagesToDelete);
         }
 
+        // 2. Cập nhật trang cũ hoặc tạo trang mới, đánh lại số thứ tự theo vị trí trong danh sách
         List<SlidePage> pagesToSave = new ArrayList<>();
         for (int i = 0; i < requests.size(); i++) {
             SlidePageUpdateRequest req = requests.get(i);
             SlidePage page;
-            
+
             String bulletsJson = null;
             String chartJson = null;
             String tableJson = null;
@@ -214,7 +130,7 @@ public class SlidePageService {
             String elementsJson = null;
             String sourcePagesJson = null;
             String imageUrl = null;
-            
+
             try {
                 if (req.getBullets() != null) {
                     bulletsJson = objectMapper.writeValueAsString(req.getBullets());
@@ -282,58 +198,43 @@ public class SlidePageService {
             pagesToSave.add(page);
         }
 
-        List<SlidePage> updatedPages = slidePageRepository.saveAll(pagesToSave);
+        return slidePageRepository.saveAll(pagesToSave).stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
 
-        return updatedPages.stream().map(page -> {
-            Object bulletsObj = null;
-            Object chartObj = null;
-            Object tableObj = null;
-            Object richTextObj = null;
-            Object elementsObj = null;
-            Object sourcePagesObj = null;
-            try {
-                if (page.getBullets() != null && !page.getBullets().isEmpty()) {
-                    bulletsObj = objectMapper.readTree(page.getBullets());
-                }
-                if (page.getChart() != null && !page.getChart().isEmpty()) {
-                    chartObj = objectMapper.readTree(page.getChart());
-                }
-                if (page.getTable() != null && !page.getTable().isEmpty()) {
-                    tableObj = objectMapper.readTree(page.getTable());
-                }
-                if (page.getRichText() != null && !page.getRichText().isEmpty()) {
-                    richTextObj = objectMapper.readTree(page.getRichText());
-                }
-                if (page.getElements() != null && !page.getElements().isEmpty()) {
-                    elementsObj = objectMapper.readTree(page.getElements());
-                }
-                if (page.getSourcePages() != null && !page.getSourcePages().isEmpty()) {
-                    sourcePagesObj = objectMapper.readTree(page.getSourcePages());
-                }
-            } catch (Exception e) {
-                log.error("Lỗi khi parse JSON content cho response đồng bộ", e);
-            }
+    /** Đổi một trang trong DB thành response: các cột JSON dạng chuỗi được đọc lại thành cây JSON. */
+    private SlidePageResponse toResponse(SlidePage page) {
+        return SlidePageResponse.builder()
+                .id(page.getId())
+                .projectId(page.getProjectId())
+                .pageIndex(page.getPageIndex())
+                .title(page.getTitle())
+                .bullets(parseJson(page, page.getBullets()))
+                .notes(page.getNotes())
+                .chart(parseJson(page, page.getChart()))
+                .table(parseJson(page, page.getTable()))
+                .richText(parseJson(page, page.getRichText()))
+                .elements(parseJson(page, page.getElements()))
+                .imageUrl(page.getImageUrl())
+                .layout(page.getLayout())
+                .primaryVisual(page.getPrimaryVisual())
+                .likelyMultiPptxSlides(page.getLikelyMultiPptxSlides())
+                .pedagogicalRole(page.getPedagogicalRole())
+                .sourcePages(parseJson(page, page.getSourcePages()))
+                .createdAt(page.getCreatedAt())
+                .updatedAt(page.getUpdatedAt())
+                .build();
+    }
 
-            return SlidePageResponse.builder()
-                    .id(page.getId())
-                    .projectId(page.getProjectId())
-                    .pageIndex(page.getPageIndex())
-                    .title(page.getTitle())
-                    .bullets(bulletsObj)
-                    .notes(page.getNotes())
-                    .chart(chartObj)
-                    .table(tableObj)
-                    .richText(richTextObj)
-                    .elements(elementsObj)
-                    .imageUrl(page.getImageUrl())
-                    .layout(page.getLayout())
-                    .primaryVisual(page.getPrimaryVisual())
-                    .likelyMultiPptxSlides(page.getLikelyMultiPptxSlides())
-                    .pedagogicalRole(page.getPedagogicalRole())
-                    .sourcePages(sourcePagesObj)
-                    .createdAt(page.getCreatedAt())
-                    .updatedAt(page.getUpdatedAt())
-                    .build();
-        }).collect(Collectors.toList());
+    /** Đọc một cột JSON; cột trống hoặc JSON hỏng thì trả null (chỉ ghi log) để một trang lỗi không làm hỏng cả bài. */
+    private Object parseJson(SlidePage page, String json) {
+        if (json == null || json.isEmpty()) return null;
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            log.error("Lỗi khi parse thuộc tính JSON cho slide ID: {}", page.getId(), e);
+            return null;
+        }
     }
 }

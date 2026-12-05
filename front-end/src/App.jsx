@@ -151,8 +151,6 @@ function GoogleCallback() {
   const hasRun = React.useRef(false);
 
   React.useEffect(() => {
-    console.log('GoogleCallback mounted. Search:', location.search);
-    
     if (!code) {
       console.warn('GoogleCallback: No code parameter found in URL');
       addToast(tr('Mã xác thực Google không hợp lệ'), 'error');
@@ -161,7 +159,6 @@ function GoogleCallback() {
     }
 
     if (hasRun.current) {
-      console.log('GoogleCallback: Login already in progress or completed, skipping re-run.');
       return;
     }
     
@@ -169,14 +166,11 @@ function GoogleCallback() {
 
     const processLogin = async () => {
       try {
-        console.log('GoogleCallback: Sending code to backend for token exchange...', code);
         const result = await authService.loginWithGoogle(code);
-        console.log('GoogleCallback: Backend exchange successful, result:', result);
         
         login(result.user, result.token, result.refreshToken);
         addToast(tr('Đăng nhập bằng Google thành công!'), 'success');
         
-        console.log('GoogleCallback: Navigating to /dashboard');
         navigate('/dashboard', { replace: true });
       } catch (err) {
         console.error('GoogleCallback: Login process failed. Error detail:', err);

@@ -8,6 +8,7 @@ import { statisticService } from '../../services/statisticService';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../theme/themeContext';
 
+// Các khoảng xem nhanh (số ngày gần nhất).
 const RANGES = [7, 30, 90];
 
 // Kiểu bài là danh tính (màu phân loại cố định theo thứ tự), "chưa phân loại" luôn là xám trung tính.
@@ -23,13 +24,17 @@ const STATUSES = [
   { key: 'failed', label: 'Lỗi', color: '#d03b3b', Icon: XCircle },
 ];
 
+// Ngày theo giờ máy người dùng, dạng yyyy-MM-dd (toISOString thuần sẽ lệch ngày theo múi giờ UTC).
 const isoDay = (date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
 };
+// yyyy-MM-dd → dd/MM để ghi trên trục biểu đồ.
 const dayLabel = (iso) => iso.slice(5).split('-').reverse().join('/');
+// Phần trăm làm tròn của value trong total; total bằng 0 thì trả 0.
 const percent = (value, total) => (total > 0 ? Math.round((value / total) * 100) : 0);
 
+// Một thẻ số liệu: biểu tượng, nhãn, giá trị lớn và phần chú thích bên dưới (children).
 function Kpi({ tone, icon: Icon, label, value, children }) {
   return (
     <div className={`mystats-kpi tone-${tone}`}>
@@ -43,6 +48,7 @@ function Kpi({ tone, icon: Icon, label, value, children }) {
   );
 }
 
+// Biểu đồ vòng chia các bài theo loại (bài giảng, thuyết trình, chưa phân loại).
 function ModeDonut({ counts, theme }) {
   const { tr } = useI18n();
   const rows = MODES.map((m) => ({ ...m, value: counts?.[m.key] || 0, fill: theme === 'light' ? m.light : m.dark }))
@@ -86,6 +92,7 @@ function ModeDonut({ counts, theme }) {
   );
 }
 
+// Thẻ đếm bài theo trạng thái xử lý: hoàn thành, đang xử lý, lỗi.
 function StatusCard({ counts }) {
   const { tr } = useI18n();
   const rows = STATUSES.map((s) => ({ ...s, value: counts?.[s.key] || 0 }));
@@ -120,6 +127,8 @@ function StatusCard({ counts }) {
   );
 }
 
+// Thống kê cá nhân trong Cài đặt: số bài tạo (so với kỳ trước), tổng slide, tỉ lệ AI thành công, thời gian
+// trung bình, biểu đồ theo ngày, loại bài và trạng thái. Chọn 7, 30 hoặc 90 ngày gần nhất.
 export default function MyStatistics() {
   const { tr } = useI18n();
   const { theme } = useTheme();
@@ -141,6 +150,7 @@ export default function MyStatistics() {
     return () => { cancelled = true; };
   }, [days, reload, tr]);
 
+  // Tải số liệu cho khoảng nextDays ngày gần nhất.
   const load = (nextDays) => {
     setLoading(true);
     setDays(nextDays);
