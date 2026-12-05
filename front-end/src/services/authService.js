@@ -1,5 +1,6 @@
 import apiClient from './apiClient';
 
+// Bóc lớp bọc {code, message, data} của backend: lỗi thì ném Error có thông báo, thành công thì trả phần data.
 const normalizeApiResponse = (response) => {
   if (!response) {
     throw new Error('Không nhận được phản hồi từ máy chủ');
@@ -16,14 +17,17 @@ const normalizeApiResponse = (response) => {
   return response;
 };
 
+// Ảnh đại diện mặc định (chữ cái đầu của tên) cho người chưa có ảnh.
 const buildAvatarUrl = (name) => {
   const safeName = name || 'User';
   return `https://ui-avatars.com/api/?name=${encodeURIComponent(safeName)}&background=6c63ff&color=fff`;
 };
 
+// Đổi người dùng backend (UserResponse) thành đối tượng giao diện dùng: tên, ảnh, gói (free/pro/ultra theo vai trò) và các cờ.
 const mapUser = (userResponse) => {
   if (!userResponse) return null;
 
+  // Gói của người dùng suy ra từ vai trò: USER_ULTRA > USER_PRO > còn lại là free.
   const roleNames = (userResponse.roles || [])
     .map((role) => role?.name || role?.code || role)
     .filter(Boolean);

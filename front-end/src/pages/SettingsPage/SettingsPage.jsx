@@ -9,6 +9,8 @@ import MyStatistics from './MyStatistics';
 import './SettingsPage.css';
 import DatePicker from '../../components/common/DatePicker';
 
+// Trang Cài đặt có hai tab: Hồ sơ (đổi tên, số điện thoại, ngày sinh, ảnh đại diện, mật khẩu) và Thống kê của tôi.
+// Tab nằm trên URL (?tab=stats) để mở thẳng được.
 export default function SettingsPage() {
   const { user, updateUser } = useAuthStore();
   const { addToast } = useUIStore();
@@ -28,6 +30,8 @@ export default function SettingsPage() {
     confirmPassword: '',
   });
 
+  // Đổi ảnh đại diện: kiểm loại ảnh (JPG/PNG/WebP, tối đa 10 MB), cắt vuông và thu nhỏ 256×256 ở trình duyệt
+  // (toAvatarBlob) nên vừa giới hạn 2 MB của máy chủ, rồi tải lên.
   const handleAvatar = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -47,8 +51,11 @@ export default function SettingsPage() {
     }
   };
 
+  // Tạo hàm xử lý onChange cho ô nhập của trường `key` trong biểu mẫu.
   const change = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
 
+  // Lưu hồ sơ: kiểm tên không rỗng, mật khẩu mới từ 8 ký tự và khớp ô xác nhận, đổi mật khẩu thì phải nhập mật khẩu
+  // hiện tại (trừ tài khoản Google chưa từng đặt mật khẩu).
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!form.fullName.trim()) return addToast(tr('Tên hiển thị không được để trống'), 'error');

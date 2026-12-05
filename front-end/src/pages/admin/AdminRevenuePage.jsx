@@ -10,6 +10,8 @@ import DateFilterBar from './DateFilterBar.jsx';
 import GrowthBadge from './GrowthBadge.jsx';
 import './Admin.css';
 
+// Trang quản trị "Doanh thu & giao dịch": thẻ tổng quan (VNĐ, USD, gói đang hoạt động, kèm tăng trưởng so với
+// kỳ trước), phân bổ theo gói và theo trạng thái giao dịch. Số liệu từ statistic-service, lọc theo khoảng ngày.
 export default function AdminRevenuePage() {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
@@ -32,7 +34,7 @@ export default function AdminRevenuePage() {
     }
   }, [addToast, tr]);
 
-  // Reload whenever the reporting window changes (typed dates, presets, first visit).
+  // Tải lại mỗi khi khoảng ngày đổi (gõ ngày, chọn nhanh, lần vào đầu tiên).
   useEffect(() => {
     const timer = window.setTimeout(() => void load(range.startDate, range.endDate), 0);
     return () => window.clearTimeout(timer);

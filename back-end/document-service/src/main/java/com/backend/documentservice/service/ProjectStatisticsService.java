@@ -12,7 +12,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
-/** Số liệu thống kê về bài trình chiếu cho dashboard quản trị và trang cá nhân. */
+/**
+ * Đếm bài trình chiếu cho hai trang thống kê: trang "Thống kê hoạt động" của quản trị viên và trang
+ * thống kê cá nhân trong Cài đặt. Service này chỉ đọc; statistic-service không có cơ sở dữ liệu riêng
+ * nên hỏi document-service qua API nội bộ (/internal/projects/...).
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -22,44 +26,19 @@ public class ProjectStatisticsService {
     private final AITaskLogRepository aiTaskLogRepository;
     private final SlidePageRepository slidePageRepository;
 
-    public long countTotalProjects() {
-        return projectRepository.count();
-    }
-
-    public long countProjectsBefore(Instant date) {
-        return projectRepository.countProjectsBefore(date);
-    }
-
-    public long countProjectsBetween(Instant startDate, Instant endDate) {
-        return projectRepository.countProjectsBetween(startDate, endDate);
-    }
-
-    public List<Object[]> getTopActiveUsers(int limit) {
-        return projectRepository.findTopActiveUsersBetween(
-                Instant.EPOCH,
-                Instant.now().plusSeconds(1),
-                PageRequest.of(0, limit));
-    }
-
-    public List<Object[]> getProjectsCountByMonth(int year, Instant startDate, Instant endDate) {
-        return projectRepository.countProjectsByMonth(year, startDate, endDate);
-    }
-
-    public long countDistinctOwners() {
-        return projectRepository.countDistinctOwners();
-    }
-
-    public long countUserProjectsBefore(UUID ownerId, Instant date) {
-        return projectRepository.countByOwnerIdAndCreatedAtBefore(ownerId, date);
-    }
-
-    public long countUserProjectsBetween(UUID ownerId, Instant startDate, Instant endDate) {
-        return projectRepository.countByOwnerIdAndCreatedAtBetween(ownerId, startDate, endDate);
-    }
-
+    /**
+     * Số liệu bài trình chiếu cho trang "Thống kê hoạt động" của quản trị viên (Bảng A.2, Hình B.3–B.4).
+     * statistic-service gọi qua GET /internal/projects/dashboard-stats rồi ghép với số liệu của user-service
+     * và subscription-service.
+     *
+     * Kỳ trước là khoảng liền trước, dài bằng khoảng đang xem, để giao diện tính phần trăm tăng giảm.
+     * Trả về: số bài trong kỳ và kỳ trước, tổng số bài, số người có tạo bài, số bài theo tháng và theo ngày,
+     * và với mỗi người trong nhóm tạo nhiều bài nhất: số bài kỳ này và kỳ trước.
+     */
     public Map<String, Object> getProjectDashboardStats(Instant startDate, Instant endDate, int year, int topUsersLimit) {
         log.info("[document-service] Đang tính toán thống kê dashboard dự án slide tổng hợp...");
 
+        // Kỳ trước: cùng độ dài, kết thúc đúng lúc kỳ đang xem bắt đầu.
         Duration rangeDuration = Duration.between(startDate, endDate);
         Instant previousStart = startDate.minus(rangeDuration);
 
@@ -80,6 +59,7 @@ public class ProjectStatisticsService {
 
         List<Object[]> monthlyCounts = projectRepository.countProjectsByMonth(year, startDate, endDate);
 
+        // Nhóm người tạo nhiều bài nhất trong kỳ; với từng người đếm thêm số bài kỳ trước để so sánh.
         List<Object[]> rawTop = projectRepository.findTopActiveUsersBetween(
                 startDate, endDate, PageRequest.of(0, topUsersLimit));
         List<UUID> topUserIds = new ArrayList<>();
@@ -124,7 +104,14 @@ public class ProjectStatisticsService {
         return result;
     }
 
-    /** One user's own numbers for their statistics page: decks, slides and how their AI runs went. */
+    /**
+     * Số liệu của một người cho trang thống kê cá nhân (Bảng A.5, Hình B.9–B.10). ownerId lấy từ JWT ở
+     * statistic-service, nên người dùng chỉ xem được số của chính mình.
+     *
+     * Số bài trong kỳ đếm cả bài đã xóa (vẫn là bài người đó đã tạo); tổng số bài chỉ đếm bài còn lại.
+     * Trả về: số bài kỳ này và kỳ trước, tổng số bài và slide, số bài theo trạng thái và theo loại bài,
+     * kết quả các lần AI tạo bài (thành công, thất bại, thời gian trung bình) và số bài theo ngày.
+     */
     public Map<String, Object> getUserProjectStats(UUID ownerId, Instant startDate, Instant endDate) {
         Instant previousStart = startDate.minus(Duration.between(startDate, endDate));
 
@@ -133,6 +120,7 @@ public class ProjectStatisticsService {
         rangeCount.put("current_value", projectRepository.countCreatedByOwnerBetweenIncludingDeleted(ownerId.toString(), startDate, endDate));
         rangeCount.put("total_value", projectRepository.countByOwnerId(ownerId));
 
+        // Gom trạng thái thành ba nhóm cho biểu đồ: xong, lỗi, đang tạo.
         Map<String, Long> byStatus = new HashMap<>();
         for (Object[] row : projectRepository.countByStatusForOwner(ownerId)) {
             int status = row[0] == null ? Constants.PROJECT_STATUS.CREATE : ((Number) row[0]).intValue();
@@ -141,13 +129,15 @@ public class ProjectStatisticsService {
             byStatus.merge(key, ((Number) row[1]).longValue(), Long::sum);
         }
 
+        // Loại bài (bài giảng, thuyết trình); bài cũ chưa có loại thì ghi "unknown".
         Map<String, Long> byMode = new HashMap<>();
         for (Object[] row : projectRepository.countByModeForOwner(ownerId)) {
             String mode = row[0] == null || row[0].toString().isBlank() ? "unknown" : row[0].toString();
             byMode.merge(mode, ((Number) row[1]).longValue(), Long::sum);
         }
 
-        // Runs still marked processing are left out of the rate: they have not finished either way.
+        // Lần chạy còn đang xử lý không tính vào tỉ lệ vì chưa biết thành công hay thất bại.
+        // Thời gian trung bình chỉ tính trên lần thành công có đủ giờ bắt đầu và kết thúc.
         long succeeded = 0, failed = 0, timedRuns = 0, totalSeconds = 0;
         for (Object[] row : aiTaskLogRepository.findRunsForOwner(ownerId, Constants.TASK_TYPE.EXTRACT_TEXT, startDate, endDate)) {
             int status = row[0] == null ? Constants.TASK_STATUS.PENDING : ((Number) row[0]).intValue();

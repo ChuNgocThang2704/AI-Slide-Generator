@@ -9,7 +9,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { useContextMenu } from '../../components/common/useContextMenu';
 import { moveOutlineSlideTo, nextOutlineKey, toOutlineSlides } from '../../utils/outlineOrder';
 
-// What each slide of a planned outline is for, as shown to the user while reviewing it.
+// Vai trò của từng slide trong dàn ý, hiện cho người dùng khi duyệt.
 const OUTLINE_ROLE_LABELS = {
   learning_objectives: 'Mục tiêu',
   worked_example: 'Ví dụ có lời giải',
@@ -19,7 +19,7 @@ const OUTLINE_ROLE_LABELS = {
   summary: 'Tổng kết',
 };
 
-// Changes that are slow to make by hand; a chip only fills the request box, the user can still edit it.
+// Các yêu cầu sửa khó làm tay; bấm nhãn chỉ điền vào ô yêu cầu, người dùng vẫn sửa được.
 const REVISION_SUGGESTIONS = [
   'Thêm 1 slide bài tập sau phần ví dụ',
   'Thêm 1 slide ví dụ minh họa',
@@ -27,23 +27,24 @@ const REVISION_SUGGESTIONS = [
   'Gộp các slide trùng ý',
 ];
 
+// Số slide tối đa của một dàn ý trên giao diện.
 const MAX_SLIDES = 40;
 
 /**
- * The outline review step, on its own page: the slide list on the left (edit, add, remove, drag to reorder) and,
- * on the right, a box to ask the AI for changes that are slow to make by hand. The cover and the closing slide stay
- * first and last. `draft` is { taskId, deckTitle, slides: [{ key, source_index, title, purpose, role }] }.
+ * Bước duyệt dàn ý, ở trang riêng: bên trái là danh sách slide (sửa, thêm, xóa, kéo đổi thứ tự), bên phải là ô nhờ AI
+ * sửa những thay đổi khó làm tay. Slide bìa và slide kết luôn đứng đầu và cuối.
+ * `draft` là { taskId, deckTitle, slides: [{ key, source_index, title, purpose, role }] }.
  */
 export default function OutlineReview({ draft, setDraft, prompt, fileName, onBack, onApprove }) {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
-  // A row is draggable only while its grip is held, so the text fields inside it still select text normally.
-  // `gap` is where the dragged slide would land (a line above that row).
+  // Một dòng chỉ kéo được khi đang giữ tay cầm, để các ô chữ bên trong vẫn bôi chọn chữ bình thường.
+  // `gap` là vị trí slide đang kéo sẽ rơi vào (hiện thành một vạch phía trên dòng đó).
   const [drag, setDrag] = useState({ armed: null, from: null, gap: null });
   const [request, setRequest] = useState('');
   const [revising, setRevising] = useState(false);
   const [lastRequest, setLastRequest] = useState('');
-  // How many more times the AI may revise this outline (the server counts and enforces it); null until known.
+  // AI còn được sửa dàn ý này mấy lần (máy chủ đếm và giới hạn); null khi chưa biết.
   const [revisionsLeft, setRevisionsLeft] = useState(null);
   const outOfRevisions = revisionsLeft === 0;
   const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với slide trong dàn ý') });
@@ -52,10 +53,13 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
   const last = slides.length - 1;
   const ready = slides.length >= 2 && slides.every((slide) => slide.title.trim());
 
+  // Các thao tác sửa danh sách: bìa (đầu) và kết (cuối) không được đổi chỗ hay xóa.
+  // update: sửa một trường của slide thứ index.
   const update = (index, field, value) => setDraft((current) => ({
     ...current,
     slides: current.slides.map((slide, i) => (i === index ? { ...slide, [field]: value } : slide)),
   }));
+  // move: đổi chỗ slide với slide bên cạnh (step = -1 lên, +1 xuống).
   const move = (index, step) => setDraft((current) => {
     const target = index + step;
     const end = current.slides.length - 1;
@@ -64,10 +68,12 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
     [next[index], next[target]] = [next[target], next[index]];
     return { ...current, slides: next };
   });
+  // remove: xóa slide (không xóa được bìa và kết).
   const remove = (index) => setDraft((current) => ({
     ...current,
     slides: current.slides.filter((_, i) => i !== index || i === 0 || i === current.slides.length - 1),
   }));
+  // insertAt: chèn slide vào vị trí position (luôn nằm giữa bìa và kết), tối đa MAX_SLIDES slide.
   const insertAt = (position, slide = { source_index: null, title: '', purpose: '', role: '' }) => setDraft((current) => {
     if (current.slides.length >= MAX_SLIDES) return current;
     const next = [...current.slides];
@@ -75,13 +81,15 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
     next.splice(at, 0, { ...slide, key: nextOutlineKey() });
     return { ...current, slides: next };
   });
+  // add: thêm slide trống ngay trước slide kết.
   const add = () => insertAt(slides.length - 1);
+  // duplicate: nhân bản slide ngay bên dưới nó.
   const duplicate = (index) => {
     const { title, purpose, role } = slides[index];
     insertAt(index + 1, { source_index: null, title, purpose, role });
   };
 
-  // Right-click on a row (not inside its text fields, where the browser's own menu is the useful one).
+  // Bấm chuột phải vào một dòng (trừ trong ô chữ, nơi menu của trình duyệt mới hữu ích).
   const openRowMenu = (event, index) => {
     if (event.target.closest('input, textarea')) return;
     const fixed = index === 0 || index === last;
@@ -97,12 +105,14 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
       { id: 'delete', label: tr('Xóa slide'), icon: Trash2, danger: true, disabled: revising || fixed, onSelect: () => remove(index) },
     ]);
   };
+  // drop: thả slide đang kéo vào vị trí `gap`.
   const drop = () => {
     if (drag.from != null && drag.gap != null) {
       setDraft((current) => ({ ...current, slides: moveOutlineSlideTo(current.slides, drag.from, drag.gap) }));
     }
     setDrag({ armed: null, from: null, gap: null });
   };
+  // dragOver: tính vị trí rơi theo nửa trên hoặc nửa dưới của dòng đang rê chuột qua.
   const dragOver = (event, index) => {
     if (drag.from == null) return;
     event.preventDefault();
@@ -113,6 +123,7 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
     if (gap !== drag.gap) setDrag((current) => ({ ...current, gap }));
   };
 
+  // Duyệt dàn ý: mọi slide phải có tiêu đề mới cho đi tiếp sang bước viết bài.
   const approve = () => {
     if (!ready) {
       addToast(tr('Slide nào cũng cần có tiêu đề'), 'error');
@@ -121,14 +132,14 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
     onApprove();
   };
 
-  // The AI changes the outline as it is on screen, the user's own edits included, and returns the whole new outline.
+  // AI sửa dàn ý đúng như đang hiện trên màn hình, gồm cả chỗ người dùng tự sửa, và trả về cả dàn ý mới.
   const revise = async () => {
     const instruction = request.trim();
     if (instruction.length < 3) {
       addToast(tr('Hãy nhập yêu cầu sửa dàn ý.'), 'error');
       return;
     }
-    // A slide without a title would be lost on the way to the AI, so it is named first.
+    // Slide không có tiêu đề sẽ bị mất trên đường gửi sang AI nên bắt đặt tên trước.
     if (!ready) {
       addToast(tr('Slide nào cũng cần có tiêu đề'), 'error');
       return;

@@ -1,7 +1,8 @@
-// The stages follow services/task_progress.py in the AI service: outline and writing share 15-60% (the outline
-// preview lifts the bar to 30), review runs from 60%, pictures report an image count, and the layout starts at 90%.
+// Các bước theo services/task_progress.py của ai-service: lập dàn ý và viết nội dung chung khoảng 15-60% (xem trước
+// dàn ý đẩy thanh lên 30), rà soát từ 60%, hình minh họa báo theo số ảnh, dựng bố cục từ 90%.
 export const GENERATION_STEPS = ['Dàn ý', 'Viết nội dung', 'Rà soát', 'Hình minh họa', 'Bố cục'];
 
+// Chỉ số bước đang chạy (0-4 trong GENERATION_STEPS) theo phần trăm tiến độ; đang vẽ ảnh thì luôn là bước "Hình minh họa".
 export function generationStep(pct, drawingImages = false) {
   if (pct >= 90) return 4;
   if (drawingImages) return 3;
@@ -10,7 +11,7 @@ export function generationStep(pct, drawingImages = false) {
   return 0;
 }
 
-// The sentence under the bar. Returns a Vietnamese key; callers pass it through tr().
+// Câu hiện dưới thanh tiến độ. Trả về khóa tiếng Việt; nơi gọi đưa qua tr() để dịch.
 export function generationMessage(pct, aiStatus, drawingImages = false) {
   if (aiStatus === 'failed' || aiStatus === 'error') return 'Có lỗi xảy ra trong quá trình xử lý.';
   if (aiStatus === 'cancelled') return 'Tác vụ đã bị hủy.';
