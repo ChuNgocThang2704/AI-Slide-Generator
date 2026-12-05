@@ -34,7 +34,7 @@ test('duration follows the word count at the speaking pace of the reference scri
 });
 
 test('the file name drops characters Windows refuses', () => {
-  assert.equal(safeFileName('Video 4: Mối đe dọa / Lỗ hổng?'), 'Kịch bản dựng_Video 4 Mối đe dọa Lỗ hổng.xlsx');
+  assert.equal(safeFileName('Video 4: Mối đe dọa / Lỗ hổng?'), 'Kịch bản thuyết trình_Video 4 Mối đe dọa Lỗ hổng.xlsx');
 });
 
 test('several files are ordered the way their numbers read, and each names its sheet', () => {

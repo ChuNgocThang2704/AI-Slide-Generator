@@ -9,7 +9,7 @@ import java.util.Map;
 public class VerificationEmailStrategy implements EmailStrategy {
     @Override
     public String getSubject(Map<String, Object> payload) {
-        return "[LecGen] Mã xác thực tài khoản";
+        return "[PSlide] Mã xác thực tài khoản";
     }
 
     @Override

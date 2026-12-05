@@ -1,4 +1,4 @@
-"""Request và response của tính năng kịch bản giảng (/api/lecture-script/*)."""
+"""Request và response của tính năng kịch bản thuyết trình (/api/lecture-script/*)."""
 from typing import Any, Dict, List, Optional
 
 from fastapi import Form
@@ -6,21 +6,22 @@ from pydantic import BaseModel, Field
 
 
 class ScriptRow(BaseModel):
-    """Một dòng kịch bản: cảnh, slide tương ứng, lời thoại, ghi chú quay và bản dịch (`alt`)."""
+    """Một dòng kịch bản: cảnh, slide tương ứng, lời thoại, ghi chú và bản dịch (`alt`)."""
     scene: str = ""
     slide: Optional[int] = None
     script: str = ""
     note: str = ""
-    alt: str = ""         # the same lines in the other language (the subtitles), paragraph for paragraph
+    alt: str = ""         # the same lines in the other language (the translation), paragraph for paragraph
     en: str = ""          # where `alt` was kept before it could be Vietnamese too; still read from saved sets
 
 
 class TranslateRequest(BaseModel):
-    """Yêu cầu dịch lời thoại của từng dòng sang ngôn ngữ còn lại để làm phụ đề."""
+    """Yêu cầu dịch lời thoại của từng dòng sang ngôn ngữ còn lại."""
     scripts: List[str] = Field(default_factory=list)   # scripts to translate, one per row
     target: str = "en"                                 # the language to translate into: "en" or "vi"
-    title: str = ""                                    # the lecture, as context
-    note: str = ""                                     # what the user asked for when the script was written (how the lecturer speaks)
+    title: str = ""                                    # the talk, as context
+    note: str = ""                                     # what the user asked for when the script was written (how the speaker talks)
+    mode: str = "lecture"                              # the kind of deck; scripts saved before it existed are lectures
 
 
 class ReviseRequest(BaseModel):
@@ -29,6 +30,7 @@ class ReviseRequest(BaseModel):
     rows: List[ScriptRow] = Field(default_factory=list)
     prompt: str = ""
     filename: str = ""
+    mode: str = "lecture"     # the kind of deck; scripts saved before it existed are lectures
 
 
 class ExportSheet(BaseModel):

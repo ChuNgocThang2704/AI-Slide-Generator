@@ -392,7 +392,7 @@ async def _role_contract_gaps(
             if parsed.get(key) is False
         ]
         if parsed.get("raw_code_or_markup") is True:
-            missing.append("replace code or markup squeezed into a bullet with a short plain-language step")
+            missing.append("lay out code or markup squeezed into a sentence as readable code, one multiline bullet that keeps its indentation")
         if not missing:
             return None
         return {

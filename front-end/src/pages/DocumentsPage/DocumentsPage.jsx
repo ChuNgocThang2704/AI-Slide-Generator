@@ -6,11 +6,12 @@ import { useDocumentStore, useUIStore } from '../../store';
 import { documentService } from '../../services/documentService';
 import { useI18n } from '../../i18n/I18nContext';
 import {
-  AlertCircle, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, FileText,
+  AlertCircle, ArrowUpDown, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, FileText, Info,
   HardDrive, Loader2, Plus, RefreshCw, Search, Sparkles, Trash2, UploadCloud, X,
 } from 'lucide-react';
 import './DocumentsPage.css';
 import SelectMenu from '../../components/common/SelectMenu';
+import { useContextMenu } from '../../components/common/useContextMenu';
 
 const PAGE_SIZE = 10;
 
@@ -28,9 +29,12 @@ export default function DocumentsPage() {
   const navigate = useNavigate();
   const { tr, locale } = useI18n();
   const requestIdRef = useRef(0);
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với tài liệu') });
   const detailDialogRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
+  // null until the first answer: neither the library nor the empty screen is drawn before it is known which one it is.
+  const [libraryEmpty, setLibraryEmpty] = useState(null);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('createdAt:desc');
@@ -54,13 +58,16 @@ export default function DocumentsPage() {
       const items = Array.isArray(data) ? data : (data?.items || data?.content || []);
       setDocuments(items);
       setTotalPages(Array.isArray(data) ? (items.length ? 1 : 0) : Number(data?.totalPages) || 0);
-      setTotalElements(Array.isArray(data) ? items.length : Number(data?.totalElements) || 0);
+      const total = Array.isArray(data) ? items.length : Number(data?.totalElements) || 0;
+      setTotalElements(total);
+      setLibraryEmpty(!query && total === 0);
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
       console.error(error);
       setDocuments([]);
       setTotalPages(0);
       setTotalElements(0);
+      setLibraryEmpty(!query);
       addToast(error.message || tr('Không thể tải danh sách tài liệu'), 'error');
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
@@ -165,7 +172,8 @@ export default function DocumentsPage() {
   };
 
   const handleUpload = (event) => {
-    const files = event.target.files;
+    // Copy the files first: clearing the input (so the same file can be picked again) also empties its FileList.
+    const files = Array.from(event.target.files || []);
     event.target.value = '';
     if (files?.length) void processFiles(files);
   };
@@ -266,6 +274,24 @@ export default function DocumentsPage() {
     });
   };
 
+  // Right-click on a row: the row's own buttons, plus selection and deleting the whole selection.
+  const openDocumentMenu = (event, document) => {
+    const selected = selectedIds.has(document.id);
+    const bulk = selected && selectedIds.size > 1;
+    const busy = deletingIds.size > 0;
+    openMenu(event, [
+      { id: 'details', label: tr('Xem chi tiết'), icon: Info, onSelect: () => setDetailDocument(document) },
+      { id: 'view', label: tr('Mở tệp'), icon: Eye, onSelect: () => void handleView(document.id) },
+      { id: 'create', label: tr('Tạo slide từ tệp này'), icon: Sparkles, onSelect: () => handleCreateSlide(document) },
+      { type: 'separator' },
+      { id: 'select', label: selected ? tr('Bỏ chọn') : tr('Chọn'), icon: Check, onSelect: () => toggleDocument(document.id) },
+      { type: 'separator' },
+      bulk
+        ? { id: 'delete-selected', label: tr('Xóa {{count}} tài liệu đã chọn', { count: selectedIds.size }), icon: Trash2, danger: true, disabled: busy, onSelect: () => void handleBulkDelete() }
+        : { id: 'delete', label: tr('Xóa'), icon: Trash2, danger: true, disabled: busy, onSelect: () => void handleDelete(document.id, { stopPropagation: () => {} }) },
+    ]);
+  };
+
   const toggleDocument = (id) => {
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -314,7 +340,6 @@ export default function DocumentsPage() {
     return ({ 0: 'PDF', 1: 'DOCX', 2: 'TEXT' })[documentItem.fileType] || extension || '—';
   };
 
-  const libraryEmpty = !loading && !query && totalElements === 0;
   const noSearchResults = !loading && Boolean(query) && totalElements === 0;
   const deleting = deletingIds.size > 0;
 
@@ -326,7 +351,7 @@ export default function DocumentsPage() {
           <h1 className="docs-title">{tr('Thư viện')} <span className="gradient-text">{tr('Tài liệu')}</span></h1>
           <div className="upload-btn-wrap">
             <input type="file" id="library-upload" accept=".pdf,.docx" multiple onChange={handleUpload} disabled={uploading} hidden />
-            {!libraryEmpty && (
+            {libraryEmpty === false && (
               <label htmlFor="library-upload" className={`btn btn-primary ${uploading ? 'disabled' : ''}`}>
                 {uploading ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
                 {tr('Tải tài liệu lên')}
@@ -335,7 +360,7 @@ export default function DocumentsPage() {
           </div>
         </div>
 
-        {!libraryEmpty && (
+        {libraryEmpty === false && (
           <>
             <div className="docs-stats">
               <div className="docs-stat-card">
@@ -408,7 +433,9 @@ export default function DocumentsPage() {
           </>
         )}
 
-        {loading ? (
+        {libraryEmpty === null ? (
+          <div className="page-loading" role="status" aria-label={tr('Đang tải tài liệu...')}><div className="spinner-large" /></div>
+        ) : loading && !libraryEmpty ? (
           <div className="docs-empty"><div className="spinner-large" /><h3>{tr('Đang tải tài liệu...')}</h3></div>
         ) : libraryEmpty ? (
           <div className="docs-empty">
@@ -438,7 +465,7 @@ export default function DocumentsPage() {
                   const selected = selectedIds.has(document.id);
                   const deletingDocument = deletingIds.has(document.id);
                   return (
-                    <div key={document.id} className={`docs-row${selected ? ' selected' : ''}`} onClick={() => setDetailDocument(document)}>
+                    <div key={document.id} className={`docs-row${selected ? ' selected' : ''}`} onClick={() => setDetailDocument(document)} onContextMenu={(event) => openDocumentMenu(event, document)}>
                       <div className="col-select" onClick={(event) => event.stopPropagation()}>
                         <input type="checkbox" checked={selected} onChange={() => toggleDocument(document.id)} aria-label={tr('Chọn {{name}}', { name: document.fileName })} />
                       </div>
@@ -502,6 +529,7 @@ export default function DocumentsPage() {
         </div>,
         document.body
       )}
+      {contextMenu}
     </div>
   );
 }

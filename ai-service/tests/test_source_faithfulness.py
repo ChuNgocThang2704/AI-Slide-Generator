@@ -116,3 +116,27 @@ def test_an_audit_that_stays_unreadable_keeps_the_deck_instead_of_failing_it():
     ])
     result = asyncio.run(enforce_source_faithfulness(extractor, deck(), "Quarter 1 revenue was 2.1 billion."))
     assert result["slides"][1]["bullets"] == ["Revenue: 2.1 billion"]
+
+
+class RecordingExtractor(FakeExtractor):
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.prompts = []
+
+    async def _llm_completion_plain_text(self, messages, *_args, **_kwargs):
+        self.prompts.append(messages[0]["content"])
+        return await super()._llm_completion_plain_text()
+
+
+def test_repairs_keep_the_slide_language_when_the_source_is_in_another_one():
+    # An English document for a Vietnamese lesson: a repair must restate the facts, not paste the English sentences.
+    extractor = RecordingExtractor([
+        {"unsupported": [{"index": 1, "reason": "marketing not in source"}]},
+        {"slides": []},
+        {"index": 1, "title": "Quý 1", "bullets": ["Doanh thu quý 1 là 2,1 tỷ"], "notes": ""},
+        {"unsupported": []},
+    ])
+    asyncio.run(enforce_source_faithfulness(extractor, deck(), "Quarter 1 revenue was 2.1 billion."))
+    repairs = [prompt for prompt in extractor.prompts if prompt.startswith("Repair")]
+    assert len(repairs) == 2
+    assert all("in the language the slide is written in" in prompt for prompt in repairs)

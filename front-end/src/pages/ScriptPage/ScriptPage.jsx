@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowUpDown, Check, Clapperboard, Clock3, Cloud, CloudOff, Download, FileUp, Files, FolderOpen, Languages, Loader2, Plus, RefreshCw,
+  AlertTriangle, ArrowLeft, ArrowUpDown, Check, Mic, Clock3, Cloud, CloudOff, Download, FileUp, Files, FolderOpen, Languages, Loader2, Plus, RefreshCw,
   Presentation, RotateCw,
   Search, Sparkles, Trash2, Wand2, X,
 } from 'lucide-react';
@@ -22,10 +22,10 @@ const PARALLEL_FILES = 2;       // files written at the same time; the rest wait
 const SAVE_DELAY_MS = 1200;
 const SYNC_DELAY_MS = 2500;      // how long after the last keystroke the translation of an edited row is brought up to date
 const PROMPT_HINTS = [
-  'Giảng viên nữ, xưng "cô"',
-  'Môn …, Chương …',
+  'Báo cáo trước hội đồng',
+  'Giới thiệu sản phẩm cho khách hàng',
+  'Giảng bài cho sinh viên',
   'Mỗi slide ngắn hơn (khoảng 60 từ)',
-  'Thêm ví dụ thực tế',
 ];
 
 // What a row is, whatever the user renames it to: the opening, the closing, one slide, or a scene they added.
@@ -40,6 +40,12 @@ const withKinds = (rows) => (rows || []).map((row) => ({ ...normalizeRow(row), k
 // The script is in the language of the deck; the subtitles are in the other one.
 const subtitleLanguage = (item) => (item?.language === 'en' ? 'vi' : 'en');
 const languageName = (code) => (code === 'vi' ? 'tiếng Việt' : 'tiếng Anh');
+// The kind of deck the AI recognised, which decides the speaker's voice. Scripts saved before it existed are lectures.
+const modeOf = (item) => (item?.mode === 'presentation' ? 'presentation' : 'lecture');
+const MODE_OPTIONS = [
+  { value: 'presentation', label: 'Bài thuyết trình' },
+  { value: 'lecture', label: 'Bài giảng' },
+];
 const keyOf = (row) => (row.kind === 'slide' ? `slide-${row.slide}` : row.kind);
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -52,8 +58,8 @@ const screenOf = (pathname) => {
   if (rest === 'new') return { view: 'new', setId: null };
   return { view: 'set', setId: decodeURIComponent(rest) };
 };
-const savedItems = (items) => items.map(({ id, fileName, sheet, title, language, rows, slides, missing }) => ({
-  id, fileName, sheet, title, language: language === 'en' ? 'en' : 'vi', rows, slides, missing: missing || [],
+const savedItems = (items) => items.map(({ id, fileName, sheet, title, language, mode, rows, slides, missing }) => ({
+  id, fileName, sheet, title, language: language === 'en' ? 'en' : 'vi', mode: modeOf({ mode }), rows, slides, missing: missing || [],
 }));
 function ScriptCell({ value, onChange, label, className = 'sp-script', placeholder = '' }) {
   const ref = useRef(null);
@@ -75,7 +81,7 @@ export default function ScriptPage() {
   const [picked, setPicked] = useState([]);                 // files chosen, not yet started
   const [prompt, setPrompt] = useState('');
   const [dragging, setDragging] = useState(false);
-  const [firstVideo, setFirstVideo] = useState(false);       // the first file opens the course: welcome, lecturer, course
+  const [firstVideo, setFirstVideo] = useState(false);       // the first file opens the set: its opening introduces the speaker and the whole topic
   const [items, setItems] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [revisePrompt, setRevisePrompt] = useState('');
@@ -99,7 +105,7 @@ export default function ScriptPage() {
   const filesRef = useRef(new Map());   // id -> File, kept in memory so a failed file can be retried
   const keptDecksRef = useRef(new Set()); // ids of scripts whose .pptx is stored with the saved set
   const savingDecksRef = useRef(new Set());
-  const firstRef = useRef(new Set());   // ids of the file that opens the course
+  const firstRef = useRef(new Set());   // ids of the file that opens the set
   const pptxPickerRef = useRef(null);   // asks for the deck when this script's file is no longer in memory
   const queueRef = useRef([]);          // ids waiting for a free slot
   const runningRef = useRef(0);
@@ -177,7 +183,7 @@ export default function ScriptPage() {
       if (sessionRef.current !== session) return;
       const opened = (set.items || []).filter((item) => item?.rows?.length).map((item) => ({
         ...item, status: 'done', progress: 100, error: '', canRetry: false, revising: false, translating: false, syncing: false,
-        language: item.language === 'en' ? 'en' : 'vi', rows: withKinds(item.rows),
+        language: item.language === 'en' ? 'en' : 'vi', mode: modeOf(item), rows: withKinds(item.rows),
       }));
       setIdRef.current = set.id;
       keptDecksRef.current = new Set(Array.isArray(set.decks) ? set.decks : []);
@@ -243,16 +249,18 @@ export default function ScriptPage() {
           const written = withKinds(result.script.rows);
           const sheet = sheetNameFromFile(file.name);
           const language = result.script.language === 'en' ? 'en' : 'vi';
+          const mode = modeOf(result.script);
           const title = result.script.title || sheet;
           patchItem(id, {
             status: 'done', progress: 100, slides: result.slides || [],
             title,
             language,
+            mode,
             rows: written,
             missing: result.script.missing || [],
           });
-          // The subtitles in the other language follow right behind the script.
-          translateRows(id, { fresh: { rows: written, sheet, language, title } });
+          // The translation into the other language follows right behind the script.
+          translateRows(id, { fresh: { rows: written, sheet, language, mode, title } });
         } catch (error) {
           if (sessionRef.current === session && error.message !== 'cancelled') {
             patchItem(id, { status: 'error', error: error.message || 'Không tạo được kịch bản' });
@@ -267,11 +275,11 @@ export default function ScriptPage() {
     }
   }
 
-  const enqueue = (files, opensCourse = false) => {
+  const enqueue = (files, opensSet = false) => {
     const fresh = files.map((file, index) => {
       const id = newId();
       filesRef.current.set(id, file);
-      if (opensCourse && index === 0) firstRef.current.add(id);
+      if (opensSet && index === 0) firstRef.current.add(id);
       return { id, fileName: file.name, sheet: sheetNameFromFile(file.name), status: 'queued', progress: 0, error: '', title: '', rows: [], slides: [], canRetry: true };
     });
     if (!fresh.length) return;
@@ -396,9 +404,9 @@ export default function ScriptPage() {
     return sortScriptSets(matches, setSort, locale);
   }, [locale, search, setSort, sets]);
 
-  const reviseActive = async () => {
+  // Rewrites the script in view; `mode` is given when the user corrects the kind of deck the AI recognised.
+  const rewriteActive = async (request, mode = modeOf(active)) => {
     const target = active;
-    const request = revisePrompt.trim();
     if (!target || target.status !== 'done' || target.revising || !request) return;
     const session = sessionRef.current;
     patchItem(target.id, { revising: true, progress: 3 });
@@ -410,7 +418,7 @@ export default function ScriptPage() {
       note: row.note || '',
     }));
     try {
-      const { task_id: taskId } = await lectureScriptService.revise({ slides: target.slides, rows: sent, prompt: request, filename: target.fileName });
+      const { task_id: taskId } = await lectureScriptService.revise({ slides: target.slides, rows: sent, prompt: request, filename: target.fileName, mode });
       const result = await lectureScriptService.waitFor(
         taskId,
         (value) => { if (sessionRef.current === session) patchItem(target.id, { progress: value }); },
@@ -421,18 +429,36 @@ export default function ScriptPage() {
       const rewritten = new Map(withKinds(result.script.rows).map((row) => [keyOf(row), row.script]));
       patchItem(target.id, (item) => ({
         revising: false,
+        mode,
         rows: item.rows.map((row) => (row.kind !== 'extra' && rewritten.get(keyOf(row)) ? { ...row, script: rewritten.get(keyOf(row)) } : row)),
       }));
-      setRevisePrompt('');
       addToast(`Đã viết lại “${target.sheet}” theo yêu cầu`, 'success');
+      return true;
     } catch (error) {
-      if (sessionRef.current !== session) return;
+      if (sessionRef.current !== session) return false;
       patchItem(target.id, { revising: false });
       if (error.message !== 'cancelled') addToast(error.message || 'Không viết lại được', 'error');
     }
+    return false;
   };
 
-  // Subtitles: the script rows are translated into the other language, a row at a time so the two stay side by side.
+  const reviseActive = async () => {
+    if (await rewriteActive(revisePrompt.trim())) setRevisePrompt('');
+  };
+
+  // The AI took the deck for the wrong kind: the whole script is written again in the other voice.
+  const changeMode = async (mode) => {
+    if (!active || mode === modeOf(active)) return;
+    const kind = mode === 'lecture' ? 'bài giảng' : 'bài thuyết trình';
+    if (!(await confirmDialog({
+      title: tr('Đổi loại bài'),
+      message: tr('Lời thoại của “{{name}}” sẽ được viết lại theo giọng của loại bài mới, kể cả những chỗ bạn đã sửa tay.', { name: active.sheet }),
+      confirmLabel: tr('Viết lại'),
+    }))) return;
+    await rewriteActive(`Đây là ${kind}: viết lại toàn bộ lời thoại theo đúng vai người nói, cách xưng hô và văn phong của ${kind}, giữ nguyên nội dung.`, mode);
+  };
+
+  // Translation: the script rows are translated into the other language, a row at a time so the two stay side by side.
   //  - by default only rows with no translation or an outdated one are sent;
   //  - `plan` names the rows to send whatever their state (one row, or all of them with `force`);
   //  - `lock` dims the table for a full pass; without it the user keeps typing and a translation only lands
@@ -449,7 +475,7 @@ export default function ScriptPage() {
     patchItem(id, lock ? { translating: true, progress: 3 } : { syncing: true });
     try {
       const { task_id: taskId } = await lectureScriptService.translate({
-        scripts: sent.map((row) => row.script), target: subtitleLanguage(item), title: item.title || '', note: promptRef.current,
+        scripts: sent.map((row) => row.script), target: subtitleLanguage(item), title: item.title || '', note: promptRef.current, mode: modeOf(item),
       });
       const result = await lectureScriptService.waitFor(
         taskId,
@@ -635,11 +661,11 @@ export default function ScriptPage() {
       <div className="container sp-container">
         <header className="sp-header">
           <div>
-            <h1 className="sp-title"><Clapperboard size={26} /> {tr('Kịch bản')} <span className="gradient-text">{tr('bài giảng')}</span></h1>
+            <h1 className="sp-title"><Mic size={26} /> {tr('Kịch bản')} <span className="gradient-text">{tr('thuyết trình')}</span></h1>
           </div>
           {view === 'list' ? (
             // With no saved sets the empty state below carries this action.
-            (setsLoading || sets.length > 0) && (
+            sets.length > 0 && (
               <button type="button" className="btn btn-primary sp-new" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
                 <Plus size={17} /> {tr('Tạo kịch bản mới')}
               </button>
@@ -693,7 +719,7 @@ export default function ScriptPage() {
               maxLength={1500}
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder={tr('Môn học, chương, cách xưng hô…')}
+              placeholder={tr('Người nghe, hoàn cảnh, cách xưng hô…')}
             />
             <div className="sp-hints">
               {PROMPT_HINTS.map((hint) => (
@@ -705,21 +731,21 @@ export default function ScriptPage() {
             <label className="sp-switch">
               <input type="checkbox" checked={firstVideo} onChange={(event) => setFirstVideo(event.target.checked)} />
               <span>
-                <strong>{tr('File đầu là video mở đầu học phần')}</strong>
-                <small>{tr('Chỉ video này giới thiệu giảng viên và học phần.')}</small>
+                <strong>{tr('File đầu là phần mở đầu của cả bộ')}</strong>
+                <small>{tr('Lời mở đầu của file này giới thiệu người trình bày và chủ đề chung.')}</small>
               </span>
             </label>
 
             <button type="button" className="btn btn-primary btn-lg sp-go" disabled={!picked.length} onClick={startAll}>
               <Sparkles size={18} /> {picked.length > 1 ? tr('Tạo kịch bản cho {{count}} file', { count: picked.length }) : tr('Tạo kịch bản')}
             </button>
-            <p className="sp-note">{tr('Mặc định xưng “thầy”, gọi “các em”. File .pptx được lưu kèm bộ kịch bản để xuất lại kèm lời thoại.')}</p>
+            <p className="sp-note">{tr('AI đọc slide và mô tả để chọn giọng phù hợp. File .pptx được lưu kèm bộ kịch bản để xuất lại kèm lời thoại.')}</p>
           </section>
         )}
 
         {view === 'list' && (
           <section className="sp-library" aria-labelledby="sp-library-title">
-            {!setsLoading && sets.length > 0 && (
+            {sets.length > 0 && (
               <div className="sp-library-summary" aria-label={tr('Tổng quan thư viện kịch bản')}>
                 <div><span className="sp-summary-icon"><FolderOpen size={18} /></span><strong>{setSummary.setCount}</strong><small>{tr('Tổng số bộ')}</small></div>
                 <div><span className="sp-summary-icon"><Files size={18} /></span><strong>{setSummary.itemCount}</strong><small>{tr('Tổng kịch bản')}</small></div>
@@ -747,14 +773,12 @@ export default function ScriptPage() {
                 </div>
               )}
             </div>
-            {setsLoading && (
-              <div className="sp-grid" aria-label={tr('Đang tải…')}>
-                {[0, 1, 2].map((key) => <div className="sp-set-skeleton" key={key} />)}
-              </div>
+            {setsLoading && sets.length === 0 && (
+              <div className="page-loading" role="status" aria-label={tr('Đang tải…')}><Loader2 size={28} className="spin" /></div>
             )}
             {!setsLoading && sets.length === 0 && (
               <div className="sp-empty">
-                <span className="sp-empty-icon"><Clapperboard size={26} /></span>
+                <span className="sp-empty-icon"><Mic size={26} /></span>
                 <h3>{tr('Chưa có bộ kịch bản nào')}</h3>
                 <p>{tr('Tải file slide lên, AI viết lời thoại cho từng slide. Kịch bản tạo xong sẽ tự lưu ở đây.')}</p>
                 <button type="button" className="btn btn-primary" onClick={() => navigate(`${SCRIPT_HOME}/new`)}>
@@ -763,13 +787,13 @@ export default function ScriptPage() {
                 <small>{tr('PPTX hoặc PDF, tối đa 50 MB mỗi file')}</small>
               </div>
             )}
-            {!setsLoading && sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">{tr('Không có bộ nào khớp “{{query}}”.', { query: search })}</p>}
-            {!setsLoading && shownSets.length > 0 && (
+            {sets.length > 0 && shownSets.length === 0 && <p className="sp-sets-empty">{tr('Không có bộ nào khớp “{{query}}”.', { query: search })}</p>}
+            {shownSets.length > 0 && (
               <ul className="sp-grid">
                 {shownSets.map((set) => (
                   <li key={set.id} className="sp-set-card">
                     <button type="button" className="sp-set-open" onClick={() => navigate(`${SCRIPT_HOME}/${encodeURIComponent(set.id)}`)} title={tr('Mở bộ này')}>
-                      <span className="sp-set-icon"><Clapperboard size={18} /></span>
+                      <span className="sp-set-icon"><Mic size={18} /></span>
                       <strong>{set.name}</strong>
                       <span className="sp-set-stats">
                         <span><b>{set.itemCount}</b> {tr('kịch bản')}</span>
@@ -796,7 +820,7 @@ export default function ScriptPage() {
                 id="sp-setname"
                 value={setName}
                 maxLength={200}
-                placeholder={done.length ? suggestedSetName(done) : 'Ví dụ: Chương 2'}
+                placeholder={done.length ? suggestedSetName(done) : 'Ví dụ: Báo cáo quý 3'}
                 onChange={(event) => setSetName(event.target.value)}
               />
               <span className={`sp-save${saveFailed ? ' failed' : ''}`}>
@@ -863,8 +887,14 @@ export default function ScriptPage() {
               <>
                 <section className="sp-card sp-meta">
                   <div className="sp-field sp-field-title">
-                    <label htmlFor="sp-title">{tr('Tên video / bài giảng')}</label>
+                    <label htmlFor="sp-title">{tr('Tên bài')}</label>
                     <input id="sp-title" value={active.title} maxLength={200} onChange={(event) => patchItem(active.id, { title: event.target.value })} />
+                  </div>
+                  <div className="sp-field">
+                    <span className="sp-field-label">{tr('Loại bài')}</span>
+                    <SelectMenu ariaLabel={tr('Loại bài')} value={modeOf(active)} disabled={activeBusy}
+                      options={MODE_OPTIONS.map((option) => ({ value: option.value, label: tr(option.label) }))}
+                      onChange={changeMode} />
                   </div>
                   <div className="sp-field sp-field-sheet">
                     <label htmlFor="sp-sheet">{tr('Tên sheet')}</label>
@@ -879,7 +909,7 @@ export default function ScriptPage() {
                       max={999}
                       value={firstNumber ?? ''}
                       disabled={firstNumber === null}
-                      title={tr('Dùng khi video là một phần của bộ slide dài (ví dụ video này bắt đầu từ Slide 27)')}
+                      title={tr('Dùng khi file là một phần của bộ slide dài (ví dụ bắt đầu từ Slide 27)')}
                       onChange={(event) => {
                         const next = Number.parseInt(event.target.value, 10);
                         if (Number.isInteger(next) && next >= 1) setRows((current) => renumberRows(current, next));
@@ -887,7 +917,7 @@ export default function ScriptPage() {
                     />
                   </div>
                   <div className="sp-stats">
-                    <span><b>{rows.length}</b> {tr('phân cảnh')}</span>
+                    <span><b>{rows.length}</b> {tr('phần')}</span>
                     <span><b>{words.toLocaleString(locale)}</b> {tr('từ')}</span>
                     <span>≈ <b>{minutes}</b> {tr('phút')}</span>
                     <button type="button" title={tr('Bỏ file này khỏi danh sách')} onClick={() => removeItem(active.id)}><Trash2 size={14} /></button>
@@ -922,7 +952,7 @@ export default function ScriptPage() {
                     <section className="sp-card sp-en">
                       <Languages size={18} />
                       <div className="sp-en-text">
-                        <strong>{tr('Phụ đề')} {other}</strong>
+                        <strong>{tr('Bản dịch')} {other}</strong>
                         <small>
                           {active.syncing && tr('Đang cập nhật bản dịch theo lời thoại vừa sửa…')}
                           {!active.syncing && status.translated === 0 && tr('Chưa dịch.')}
@@ -949,16 +979,16 @@ export default function ScriptPage() {
 
                 <section className={`sp-card sp-table${active.revising || active.translating ? ' dim' : ''}`}>
                   <div className="sp-row sp-head">
-                    <div>{tr('PHÂN CẢNH')}</div>
+                    <div>{tr('PHẦN')}</div>
                     <div>{active.language === 'en' ? tr('LỜI THOẠI (ENGLISH)') : tr('LỜI THOẠI')}</div>
                     <div>{active.language === 'en' ? tr('LỜI THOẠI (TIẾNG VIỆT)') : tr('LỜI THOẠI (ENGLISH)')}</div>
-                    <div>{tr('LƯU Ý DỰNG')}</div>
+                    <div>{tr('GHI CHÚ')}</div>
                     <div />
                   </div>
                   {rows.map((row, index) => (
                     <div className="sp-row" key={`${active.id}-${keyOf(row)}-${index}`}>
                       <div>
-                        <input className="sp-scene" value={row.scene} maxLength={60} aria-label={tr('Phân cảnh')} onChange={(event) => updateRow(index, { scene: event.target.value })} />
+                        <input className="sp-scene" value={row.scene} maxLength={60} aria-label={tr('Phần')} onChange={(event) => updateRow(index, { scene: event.target.value })} />
                         <small className={countWords(row.script) ? '' : 'warn'}>{countWords(row.script) ? `${countWords(row.script)} ${tr('từ')}` : tr('Chưa có lời thoại')}</small>
                         {row.kind === 'slide' && active.slides?.find((slide) => slide.number === row.slide)?.figure && (
                           <small className="fig" title={active.slides.find((slide) => slide.number === row.slide).figure}>{tr('Đã xem hình trong slide')}</small>
@@ -987,11 +1017,11 @@ export default function ScriptPage() {
                         )}
                       </div>
                       <div>
-                        <input className="sp-notecell" value={row.note || ''} maxLength={200} aria-label={tr('Lưu ý dựng')} placeholder="—" onChange={(event) => updateRow(index, { note: event.target.value })} />
+                        <input className="sp-notecell" value={row.note || ''} maxLength={200} aria-label={tr('Ghi chú')} placeholder="—" onChange={(event) => updateRow(index, { note: event.target.value })} />
                       </div>
                       <div className="sp-rowtools">
-                        <button type="button" title={tr('Thêm phân cảnh bên dưới')} onClick={() => addRowAfter(index)}><Plus size={14} /></button>
-                        <button type="button" title={tr('Xoá phân cảnh này')} disabled={rows.length <= 1} onClick={() => removeRow(index)}><Trash2 size={14} /></button>
+                        <button type="button" title={tr('Thêm phần bên dưới')} onClick={() => addRowAfter(index)}><Plus size={14} /></button>
+                        <button type="button" title={tr('Xoá phần này')} disabled={rows.length <= 1} onClick={() => removeRow(index)}><Trash2 size={14} /></button>
                       </div>
                     </div>
                   ))}
@@ -1003,7 +1033,7 @@ export default function ScriptPage() {
               <footer className="sp-footer">
                 <span>
                   {working && <><Loader2 size={14} className="spin" /> Đã xong {done.length}/{items.length} file. </>}
-                  {!working && emptyRows > 0 && <><AlertTriangle size={14} /> Còn {emptyRows} phân cảnh chưa có lời thoại. </>}
+                  {!working && emptyRows > 0 && <><AlertTriangle size={14} /> Còn {emptyRows} phần chưa có lời thoại. </>}
                   {!working && emptyRows === 0 && (done.length > 1
                     ? `${done.length} sheet trong một file Excel.`
                     : (done.some((item) => translationStatus(item.rows).translated > 0)

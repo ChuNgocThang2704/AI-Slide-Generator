@@ -117,8 +117,11 @@ _WRITE_CODE = (
     "Compute every result from the givens; never type a result in as a literal. Use only these standard modules: "
     "math, cmath, fractions, decimal, statistics, itertools, functools, operator; no input() and no files. If the "
     "problem asks for the output of a Python program, the program is that code as written. Print each result the "
-    "problem asks for on its own line with a short label. Reply with one ```python block only."
+    "problem asks for on its own line with a short label. Reply with one ```python block only. When the problem does "
+    "not itself contain every value, formula or line of code its answer depends on, do not fill the gap: reply with the "
+    "single word INCOMPLETE."
 )
+_INCOMPLETE = "INCOMPLETE"
 
 _APPLY_COMPUTED = (
     "Each problem below comes with its result worked out by running a program, which is reliable. Compare it with "
@@ -261,7 +264,10 @@ def _batches(items: List[Dict[str, Any]]) -> Iterable[List[Dict[str, Any]]]:
 
 
 async def _computed_by_code(extractor: Any, problem: Dict[str, Any], gate: asyncio.Semaphore) -> Optional[str]:
-    """Nhờ mô hình viết chương trình tính một bài toán rồi chạy nó; trả về những gì chương trình in ra, hoặc None."""
+    """Nhờ mô hình viết chương trình tính một bài toán rồi chạy nó; trả về những gì chương trình in ra, hoặc None.
+
+    Đề bài thiếu dữ kiện thì trả về _INCOMPLETE: chương trình khi đó chỉ là phỏng đoán, kết quả chạy không đáng tin.
+    """
     async with gate:
         text = await extractor._llm_completion_plain_text(
             [{"role": "system", "content": _WRITE_CODE}, {"role": "user", "content": problem["problem"]}],
@@ -270,6 +276,8 @@ async def _computed_by_code(extractor: Any, problem: Dict[str, Any], gate: async
         )
     blocks = _PYTHON_BLOCK.findall(str(text or ""))
     code = blocks[-1] if blocks else ""
+    if _INCOMPLETE in (code or str(text or "")).upper():
+        return _INCOMPLETE
     return await asyncio.to_thread(run_python, code) if code else None
 
 
@@ -301,7 +309,7 @@ async def _recomputed_edits(extractor: Any, views: List[Dict[str, Any]]) -> List
     outputs = await asyncio.gather(*(_computed_by_code(extractor, problem, gate) for problem in problems),
                                    return_exceptions=True)
     computed = [dict(problem, computed_result=output) for problem, output in zip(problems, outputs)
-                if isinstance(output, str) and output]
+                if isinstance(output, str) and output and output != _INCOMPLETE]
     unsolved = [problem for problem, output in zip(problems, outputs) if not (isinstance(output, str) and output)]
     print(f"[deck_review] recompute: {len(problems)} problems, {len(computed)} computed by code")
     edits: List[Dict[str, Any]] = []

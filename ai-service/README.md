@@ -1,6 +1,6 @@
-# LecGen AI Service
+# PSlide AI Service
 
-Dịch vụ AI sinh slide của LecGen: nhận prompt hoặc tài liệu (PDF, DOCX, TXT) và trả về đặc tả
+Dịch vụ AI sinh slide của PSlide: nhận prompt hoặc tài liệu (PDF, DOCX, TXT) và trả về đặc tả
 slide dạng JSON (tiêu đề, gạch đầu dòng, ghi chú thuyết trình, layout, bảng, biểu đồ, ảnh). Đây là
 API nội bộ cho Document Service (Java); front-end không gọi trực tiếp.
 

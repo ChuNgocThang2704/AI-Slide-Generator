@@ -62,6 +62,26 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final StringRedisTemplate redisTemplate;
 
+    /** Redis key the API Gateway reads: tokens issued at or before the stored second no longer work. */
+    public static final String SESSION_REVOKED_PREFIX = "USER_REVOKED_";
+
+    // A revoked mark only has to outlive the longest token, so it expires with the refresh token.
+    @Value("${jwt.refreshable-duration:36000}")
+    private long sessionMarkTtlSeconds;
+
+    /**
+     * Ends every session of a user at once: tokens already issued (access and refresh) are rejected
+     * from now on. Used when the account is deleted or deactivated, since a token alone stays valid
+     * until it expires.
+     */
+    public void revokeSessions(UUID userId) {
+        redisTemplate.opsForValue().set(
+                SESSION_REVOKED_PREFIX + userId,
+                String.valueOf(Instant.now().getEpochSecond()),
+                sessionMarkTtlSeconds,
+                TimeUnit.SECONDS);
+    }
+
     private boolean isAdmin() {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         return authentication != null && authentication.getAuthorities().stream()
@@ -123,6 +143,8 @@ public class UserService {
             user.setPassword(passwordEncoder.encode(request.getPassword()));
             user.setPasswordSet(true);
         }
+        boolean deactivated = request.getStatus() != null
+                && request.getStatus() == Status.USER_STATUS.DEACTIVATED;
         if (request.getStatus() != null) {
             user.setStatus(request.getStatus());
         }
@@ -149,11 +171,17 @@ public class UserService {
             profile.setAvatarUrl(trimToNull(request.getAvatarUrl()));
         }
 
+        UserResponse response;
         try {
-            return toUserResponse(userRepository.save(user));
+            response = toUserResponse(userRepository.save(user));
         } catch (DataIntegrityViolationException exception) {
             throw new AppException(ErrorCode.USER_EXISTED);
         }
+        if (deactivated) {
+            // A locked account must stop working now, not when its tokens expire.
+            revokeSessions(userId);
+        }
+        return response;
     }
 
     public UserResponse updateUser(UUID userId, UpdateUserRequest request) {
@@ -211,6 +239,7 @@ public class UserService {
         UserEntity userEntity = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
         userRepository.delete(userEntity);
+        revokeSessions(userId);
         log.info("[user-service] xóa user thành công: {}", userId);
     }
 

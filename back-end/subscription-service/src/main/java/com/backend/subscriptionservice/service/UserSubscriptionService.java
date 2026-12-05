@@ -770,6 +770,7 @@ public class UserSubscriptionService {
                 case Constants.PAYMENT_STATUS.SUCCESS -> "Thành công (SUCCESS)";
                 case Constants.PAYMENT_STATUS.CANCELLED -> "Bị hủy (CANCELLED)";
                 case Constants.PAYMENT_STATUS.FAILED -> "Thất bại (FAILED)";
+                case Constants.PAYMENT_STATUS.EXPIRED -> "Hết hạn thanh toán (EXPIRED)";
                 default -> "Không xác định (UNKNOWN)";
             };
             

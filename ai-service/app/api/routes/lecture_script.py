@@ -1,5 +1,5 @@
-"""Endpoint kịch bản giảng cho một bộ slide giảng viên tải lên: viết kịch bản, viết lại theo lời nhắn, dịch lời
-thoại làm phụ đề, xuất ra Excel hoặc ghi vào phần ghi chú của chính file PPTX.
+"""Endpoint kịch bản thuyết trình cho một bộ slide người dùng tải lên: viết kịch bản, viết lại theo lời nhắn, dịch lời
+thoại, xuất ra Excel hoặc ghi vào phần ghi chú của chính file PPTX.
 
 Đây là tính năng riêng: đọc một bộ slide có sẵn, không đi qua quy trình tạo bài. Việc viết và dịch chạy ở nền
 (services/lecture_script/jobs.py); tiến độ hỏi ở /api/status/{task_id}.
@@ -42,7 +42,7 @@ async def generate(
     background_tasks: BackgroundTasks, queue: QueueDep, new_extractor: ExtractorFactoryDep,
     form: Annotated[ScriptGenerateRequest, Depends(ScriptGenerateRequest.as_form)], file: UploadFile = File(...),
 ):
-    """Đọc bộ slide giảng viên tải lên rồi bắt đầu viết kịch bản; hỏi tiến độ ở /api/status/{task_id}."""
+    """Đọc bộ slide người dùng tải lên rồi bắt đầu viết kịch bản; hỏi tiến độ ở /api/status/{task_id}."""
     data = await file.read()
     if not data:
         raise AppError(ErrorCode.EMPTY_FILE)
@@ -69,7 +69,7 @@ async def generate(
 async def translate(
     request: TranslateRequest, background_tasks: BackgroundTasks, queue: QueueDep, new_extractor: ExtractorFactoryDep,
 ):
-    """Dịch lời thoại sang ngôn ngữ còn lại (làm phụ đề), từng đoạn khớp từng đoạn của bản gốc."""
+    """Dịch lời thoại sang ngôn ngữ còn lại, từng đoạn khớp từng đoạn của bản gốc."""
     scripts = [str(text or "")[:20000] for text in request.scripts[:200]]
     if not any(text.strip() for text in scripts):
         raise AppError(ErrorCode.MISSING_FIELD, "Chưa có lời thoại để dịch.")
@@ -77,7 +77,7 @@ async def translate(
     await queue.update_task_status(task_id, "processing", progress=3)
     background_tasks.add_task(
         run_translate, queue, new_extractor, task_id, scripts, request.target,
-        request.title[:200], request.note[:1500],
+        request.title[:200], request.note[:1500], request.mode,
     )
     return ok({"task_id": task_id})
 
@@ -103,7 +103,7 @@ async def revise(
     await queue.update_task_status(task_id, "processing", progress=3)
     background_tasks.add_task(
         run_write_script, queue, new_extractor, task_id, slides, request.prompt, request.filename,
-        [row.model_dump() for row in request.rows],
+        [row.model_dump() for row in request.rows], mode=request.mode,
     )
     return ok({"task_id": task_id, "slide_count": len(slides)})
 
@@ -125,7 +125,7 @@ def _sheet_payload(sheet: ExportSheet) -> Optional[Dict[str, Any]]:
 
 @router.post("/export")
 async def export(request: ExportRequest):
-    """Xuất các kịch bản đã duyệt thành file .xlsx theo bố cục bảng kịch bản sản xuất."""
+    """Xuất các kịch bản đã duyệt thành file .xlsx theo bố cục bảng kịch bản."""
     sheets = [payload for payload in (_sheet_payload(sheet) for sheet in (request.sheets or [request])[:40]) if payload]
     if not sheets:
         raise AppError(ErrorCode.MISSING_FIELD, "Kịch bản trống.")
@@ -134,7 +134,7 @@ async def export(request: ExportRequest):
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
-            "Content-Disposition": "attachment; filename=\"kich-ban-dung.xlsx\"",
+            "Content-Disposition": "attachment; filename=\"kich-ban-thuyet-trinh.xlsx\"",
             "X-Script-Words": str(sum(word_count(row["script"]) for sheet in sheets for row in sheet["rows"])),
         },
     )

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { confirmDialog } from '../../services/dialogService';
 import { useAuthStore, useUIStore } from '../../store';
-import { Check, Sparkles, Zap, Crown, Loader2 } from 'lucide-react';
+import { Check, Sparkles, Zap, Crown, Loader2, X, QrCode, CreditCard, Lock } from 'lucide-react';
 import { subscriptionService } from '../../services/subscriptionService';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../theme/themeContext';
@@ -103,6 +103,13 @@ export default function PricingPage() {
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [paymentProvider, setPaymentProvider] = useState('PAYOS'); // 'PAYOS' or 'STRIPE'
   const [billingCycle, setBillingCycle] = useState(0); // 0 = monthly, 1 = yearly
+
+  useEffect(() => {
+    if (!showPaymentModal) return undefined;
+    const closeOnEscape = (event) => { if (event.key === 'Escape') setShowPaymentModal(false); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [showPaymentModal]);
 
   const loadQuotas = async () => {
     if (!isAuthenticated) return;
@@ -283,7 +290,7 @@ export default function PricingPage() {
 
         {/* Current subscription & quotas management section */}
         {isAuthenticated && (loadingSub ? (
-          <div style={{ display: 'flex', justifyContent: 'center', margin: '20px 0 40px' }}>
+          <div className="sub-management-loading">
             <Loader2 className="spin" size={24} style={{ color: '#6c63ff' }} />
           </div>
         ) : subDetail ? (
@@ -465,90 +472,112 @@ export default function PricingPage() {
         </div>
 
         {/* Payment Modal */}
-        {showPaymentModal && selectedPlanId && (
-          <div className="payment-modal-overlay">
-            <div className="payment-modal-card">
-              <div className="pmc-header">
-                <h3>{tr('Nâng cấp gói')} {selectedPlanId.toUpperCase()}</h3>
-                <button className="pmc-close-btn" onClick={() => setShowPaymentModal(false)}>×</button>
-              </div>
-              
-              <div className="pmc-body">
-                {/* Billing Cycle Selection */}
-                <div className="pmc-section">
-                  <span className="pmc-section-title">{tr('Chu kỳ thanh toán')}</span>
-                  <div className="pmc-options">
-                    <button 
-                      className={`pmc-option-btn ${billingCycle === 0 ? 'active' : ''}`}
-                      onClick={() => setBillingCycle(0)}
-                    >
-                      {tr('Hằng tháng')}
-                    </button>
-                    <button 
-                      className={`pmc-option-btn ${billingCycle === 1 ? 'active' : ''}`}
-                      onClick={() => setBillingCycle(1)}
-                    >
-                      {tr('Hằng năm (Tiết kiệm)')}
-                    </button>
+        {showPaymentModal && selectedPlanId && (() => {
+          const plan = PLANS.find((item) => item.id === selectedPlanId);
+          const monthly = getPackagePrice(selectedPlanId, 0, paymentProvider);
+          const yearly = getPackagePrice(selectedPlanId, 1, paymentProvider);
+          const savePercent = monthly > 0 && yearly > 0 ? Math.round((1 - yearly / (monthly * 12)) * 100) : 0;
+          const total = billingCycle === 0 ? monthly : yearly;
+          const cycleLabel = tr(billingCycle === 0 ? 'Hằng tháng' : 'Hằng năm');
+          const providerLabel = paymentProvider === 'PAYOS' ? 'VietQR / PayOS' : 'Stripe';
+          const providers = [
+            { id: 'PAYOS', icon: <QrCode size={20} />, title: 'VietQR / PayOS (VNĐ)', desc: 'Chuyển khoản nhanh qua app Ngân hàng Việt Nam' },
+            { id: 'STRIPE', icon: <CreditCard size={20} />, title: 'Thẻ Quốc tế / Stripe (USD)', desc: 'Thanh toán Visa, Mastercard, JCB quốc tế' },
+          ];
+          return (
+            <div className="payment-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowPaymentModal(false); }}>
+              <div
+                className={`payment-modal-card pmc-plan-${selectedPlanId}`}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="pmc-title"
+                style={{ '--pmc-accent': plan?.color }}
+              >
+                <div className="pmc-header">
+                  <div className="pmc-plan-icon">{plan?.icon}</div>
+                  <div className="pmc-heading">
+                    <h3 id="pmc-title">{tr('Nâng cấp gói')} {selectedPlanId.toUpperCase()}</h3>
+                    <p>{tr('Chọn chu kỳ và phương thức thanh toán')}</p>
                   </div>
+                  <button type="button" className="pmc-close-btn" onClick={() => setShowPaymentModal(false)} aria-label={tr('Đóng')}>
+                    <X size={18} />
+                  </button>
                 </div>
 
-                {/* Payment Provider Selection */}
-                <div className="pmc-section">
-                  <span className="pmc-section-title">{tr('Phương thức thanh toán')}</span>
-                  <div className="pmc-provider-list">
-                    <div 
-                      className={`pmc-provider-item ${paymentProvider === 'PAYOS' ? 'active' : ''}`}
-                      onClick={() => setPaymentProvider('PAYOS')}
-                    >
-                      <div className="pmc-provider-dot" />
-                      <div className="pmc-provider-details">
-                        <strong>VietQR / PayOS (VNĐ)</strong>
-                        <span>{tr('Chuyển khoản nhanh qua app Ngân hàng Việt Nam')}</span>
-                      </div>
-                    </div>
-                    
-                    <div 
-                      className={`pmc-provider-item ${paymentProvider === 'STRIPE' ? 'active' : ''}`}
-                      onClick={() => setPaymentProvider('STRIPE')}
-                    >
-                      <div className="pmc-provider-dot" />
-                      <div className="pmc-provider-details">
-                        <strong>{tr('Thẻ Quốc tế / Stripe (USD)')}</strong>
-                        <span>{tr('Thanh toán Visa, Mastercard, JCB quốc tế')}</span>
-                      </div>
+                <div className="pmc-body">
+                  <div className="pmc-section">
+                    <span className="pmc-section-title">{tr('Chu kỳ thanh toán')}</span>
+                    <div className="pmc-cycle" role="radiogroup" aria-label={tr('Chu kỳ thanh toán')}>
+                      {[0, 1].map((cycle) => (
+                        <button
+                          key={cycle}
+                          type="button"
+                          role="radio"
+                          aria-checked={billingCycle === cycle}
+                          className={`pmc-cycle-btn ${billingCycle === cycle ? 'active' : ''}`}
+                          onClick={() => setBillingCycle(cycle)}
+                        >
+                          <span className="pmc-cycle-name">
+                            {tr(cycle === 0 ? 'Hằng tháng' : 'Hằng năm')}
+                            {cycle === 1 && savePercent > 0 && <em className="pmc-save-badge">{tr('Tiết kiệm {{percent}}%', { percent: savePercent })}</em>}
+                          </span>
+                          <span className="pmc-cycle-price">
+                            {formatPackagePrice(cycle === 0 ? monthly : yearly, paymentProvider)} / {tr(cycle === 0 ? 'tháng' : 'năm')}
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   </div>
+
+                  <div className="pmc-section">
+                    <span className="pmc-section-title">{tr('Phương thức thanh toán')}</span>
+                    <div className="pmc-provider-list" role="radiogroup" aria-label={tr('Phương thức thanh toán')}>
+                      {providers.map((provider) => (
+                        <button
+                          key={provider.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={paymentProvider === provider.id}
+                          className={`pmc-provider-item ${paymentProvider === provider.id ? 'active' : ''}`}
+                          onClick={() => setPaymentProvider(provider.id)}
+                        >
+                          <span className="pmc-provider-icon">{provider.icon}</span>
+                          <span className="pmc-provider-details">
+                            <strong>{tr(provider.title)}</strong>
+                            <span>{tr(provider.desc)}</span>
+                          </span>
+                          <span className="pmc-provider-check" aria-hidden="true"><Check size={13} strokeWidth={3} /></span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pmc-price-box">
+                    <div className="pmc-price-info">
+                      <span className="pmc-price-label">{tr('Tổng thanh toán')}</span>
+                      <span className="pmc-price-meta">{selectedPlanId.toUpperCase()} · {cycleLabel} · {providerLabel}</span>
+                    </div>
+                    <div className="pmc-price-amount">
+                      <span className="pmc-price-value">{formatPackagePrice(total, paymentProvider)}</span>
+                      <span className="pmc-price-unit">/ {tr(billingCycle === 0 ? 'tháng' : 'năm')}</span>
+                    </div>
+                  </div>
+
+                  <p className="pmc-note"><Lock size={13} /> {tr('Bạn sẽ được chuyển sang trang thanh toán an toàn. Có thể hủy gia hạn bất cứ lúc nào.')}</p>
                 </div>
 
-                {/* Price Details */}
-                <div className="pmc-price-box">
-                  <span className="pmc-price-label">{tr('Số tiền cần thanh toán:')}</span>
-                  <span className="pmc-price-value">
-                    {formatPackagePrice(getPackagePrice(selectedPlanId, billingCycle, paymentProvider), paymentProvider)} / {tr(billingCycle === 0 ? 'tháng' : 'năm')}
-                  </span>
+                <div className="pmc-footer">
+                  <button type="button" className="pmc-btn pmc-btn-ghost" onClick={() => setShowPaymentModal(false)}>
+                    {tr('Hủy bỏ')}
+                  </button>
+                  <button type="button" className="pmc-btn pmc-btn-pay" onClick={handlePaymentSubmit}>
+                    <Lock size={15} /> {tr('Thanh toán ngay')}
+                  </button>
                 </div>
-              </div>
-
-              <div className="pmc-footer">
-                <button className="btn btn-secondary" onClick={() => setShowPaymentModal(false)}>
-                  {tr('Hủy bỏ')}
-                </button>
-                <button className="btn btn-primary" onClick={handlePaymentSubmit} style={{
-                  background: selectedPlanId === 'pro' ? '#f72585' : '#fbbf24',
-                  color: selectedPlanId === 'pro' ? 'white' : 'black',
-                  fontWeight: 'bold',
-                  border: 'none',
-                  borderRadius: '10px',
-                  padding: '10px 20px',
-                  cursor: 'pointer'
-                }}>
-                  {tr('Thanh toán ngay')}
-                </button>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* FAQ */}
         <div className="pricing-faq">

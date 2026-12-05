@@ -257,6 +257,10 @@ services:
       - ./ai-service/outputs:/app/outputs
       - ./ai-service/app/service-account.json:/app/service-account.json:ro
       - ai-embedding-cache:/app/.cache/fastembed
+    # The GPU hosts are reached through tunnels opened on this machine (host.docker.internal:18000 / 18080). Docker
+    # Desktop knows that name by itself; on a Linux server it has to be declared.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       redis:
         condition: service_healthy
@@ -283,6 +287,8 @@ services:
       - ./ai-service/outputs:/app/outputs
       - ./ai-service/app/service-account.json:/app/service-account.json:ro
       - ai-embedding-cache:/app/.cache/fastembed
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       redis:
         condition: service_healthy
@@ -318,7 +324,7 @@ services:
     env_file:
       - .env
     environment:
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-LecGen}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-PSlide}
       RABBIT_HOST: rabbitmq
       RABBIT_PORT: 5672
       RABBIT_USER: ${RABBIT_USER:-ai_user}

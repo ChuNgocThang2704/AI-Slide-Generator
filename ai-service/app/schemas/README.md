@@ -19,4 +19,4 @@ trả gì.
 | `generation.py` | Request và response của tạo bài (`/api/generate-slide-spec`) và nhận bài có sẵn (`/api/adopt-slide-spec`). |
 | `revision.py` | Request và response của sửa bài theo lời nhắn (`/api/revise-slide-spec`). |
 | `theme.py` | Response của chọn phong cách mẫu slide (`/api/theme-brief`). |
-| `lecture_script.py` | Request và response của kịch bản giảng (`/api/lecture-script/*`). |
+| `lecture_script.py` | Request và response của kịch bản thuyết trình (`/api/lecture-script/*`). |

@@ -129,8 +129,8 @@ public class ProjectStatisticsService {
         Instant previousStart = startDate.minus(Duration.between(startDate, endDate));
 
         Map<String, Long> rangeCount = new HashMap<>();
-        rangeCount.put("previous_value", projectRepository.countByOwnerIdAndCreatedAtBetween(ownerId, previousStart, startDate));
-        rangeCount.put("current_value", projectRepository.countByOwnerIdAndCreatedAtBetween(ownerId, startDate, endDate));
+        rangeCount.put("previous_value", projectRepository.countCreatedByOwnerBetweenIncludingDeleted(ownerId.toString(), previousStart, startDate));
+        rangeCount.put("current_value", projectRepository.countCreatedByOwnerBetweenIncludingDeleted(ownerId.toString(), startDate, endDate));
         rangeCount.put("total_value", projectRepository.countByOwnerId(ownerId));
 
         Map<String, Long> byStatus = new HashMap<>();

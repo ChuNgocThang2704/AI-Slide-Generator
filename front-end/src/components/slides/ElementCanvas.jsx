@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignHorizontalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignHorizontalJustifyCenter, AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Crop, GripHorizontal, Group, ImagePlus, Loader2, Lock, Palette, Plus, Scan, Trash2, Type, Ungroup, Unlock, RotateCw, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { GraphicInspector } from './GraphicTools';
 import { ArtGlyph, IconGlyph, ShapeGlyph } from './ElementGlyphs';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../utils/selection';
 import SelectionTools from './SelectionTools';
 import { getClipboard, setClipboard } from '../../utils/elementClipboard';
+import { useContextMenu } from '../common/useContextMenu';
 import { createElementsFromSlide, createTextElement } from '../../utils/slideElements';
 import { normalizeBoundaryElements, normalizeTableElements } from '../../utils/templateLayouts';
 import { resolveAssetUrl } from '../../utils/assetUrl';
@@ -278,15 +279,15 @@ export default function ElementCanvas({
     setCroppingId(null);
   };
 
-  const removeSelected = () => {
-    const doomed = selectionIds.filter((sid) => selectable(latest.current.elements.find((item) => item.id === sid)));
+  const removeSelected = (ids = selectionIds) => {
+    const doomed = ids.filter((sid) => selectable(latest.current.elements.find((item) => item.id === sid)));
     if (!doomed.length) return;
     commit(latest.current.elements.filter((item) => !doomed.includes(item.id)));
     selectMany([]);
   };
 
-  const copySelected = () => {
-    const picked = latest.current.elements.filter((item) => selectionIds.includes(item.id));
+  const copySelected = (ids = selectionIds) => {
+    const picked = latest.current.elements.filter((item) => ids.includes(item.id));
     if (!picked.length) return;
     setClipboard(cloneElementList(picked));
     setHasClipboard(true);
@@ -302,29 +303,29 @@ export default function ElementCanvas({
     setHasClipboard(true);
   };
 
-  const duplicateSelected = () => {
-    if (!selectionIds.length) return;
-    const copies = cloneSelection(latest.current.elements, selectionIds);
+  const duplicateSelected = (ids = selectionIds) => {
+    if (!ids.length) return;
+    const copies = cloneSelection(latest.current.elements, ids);
     commit([...latest.current.elements, ...copies]);
     selectMany(copies.map((item) => item.id));
   };
 
-  const moveLayer = (direction) => {
-    if (!selectionIds.length) return;
-    commit(reorderLayers(latest.current.elements, selectionIds, direction));
+  const moveLayer = (direction, ids = selectionIds) => {
+    if (!ids.length) return;
+    commit(reorderLayers(latest.current.elements, ids, direction));
   };
 
-  const toggleLock = () => {
-    if (!selectionIds.length) return;
-    const picked = latest.current.elements.filter((item) => selectionIds.includes(item.id));
+  const toggleLock = (ids = selectionIds) => {
+    if (!ids.length) return;
+    const picked = latest.current.elements.filter((item) => ids.includes(item.id));
     const lock = !picked.every((item) => item.locked);
-    commit(latest.current.elements.map((item) => (selectionIds.includes(item.id) ? { ...item, locked: lock } : item)));
+    commit(latest.current.elements.map((item) => (ids.includes(item.id) ? { ...item, locked: lock } : item)));
     setEditingId(null);
     setCroppingId(null);
   };
 
-  const alignSelection = (mode) => {
-    const patches = alignPatches(latest.current.elements, selectionIds, mode);
+  const alignSelection = (mode, ids = selectionIds) => {
+    const patches = alignPatches(latest.current.elements, ids, mode);
     if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
   };
 
@@ -333,15 +334,60 @@ export default function ElementCanvas({
     if (Object.keys(patches).length) commit(applyPatches(latest.current.elements, patches));
   };
 
-  const groupSelection = () => {
-    const next = groupElements(latest.current.elements, selectionIds);
+  const groupSelection = (ids = selectionIds) => {
+    const next = groupElements(latest.current.elements, ids);
     if (next === latest.current.elements) return;
     commit(next);
-    selectMany(expandToGroups(next, selectionIds));
+    selectMany(expandToGroups(next, ids));
   };
 
-  const ungroupSelection = () => {
-    commit(ungroupElements(latest.current.elements, selectionIds));
+  const ungroupSelection = (ids = selectionIds) => {
+    commit(ungroupElements(latest.current.elements, ids));
+  };
+
+  const { openMenu, contextMenu } = useContextMenu({ ariaLabel: tr('Thao tác với phần tử') });
+
+  // Right-click on an element: it joins the selection first (with its group), as in other slide editors.
+  const openElementMenu = (event, element) => {
+    // While a text box is being edited the browser's own menu (copy, paste, spelling) is the useful one.
+    if (editingId === element.id) return;
+    const ids = selectionIds.includes(element.id)
+      ? selectionIds
+      : expandToGroups(latest.current.elements, [element.id]);
+    if (!selectionIds.includes(element.id)) selectMany(ids, element.id);
+    setFormatOpen(false);
+    setAlignOpen(false);
+    const picked = latest.current.elements.filter((item) => ids.includes(item.id));
+    const allLocked = picked.length > 0 && picked.every((item) => item.locked);
+    const canPaste = Boolean(getClipboard()?.length);
+    openMenu(event, [
+      { id: 'copy', label: tr('Sao chép'), icon: Copy, shortcut: 'Ctrl+C', onSelect: () => copySelected(ids) },
+      { id: 'paste', label: tr('Dán'), icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !canPaste, onSelect: () => pasteElement() },
+      { id: 'duplicate', label: tr('Nhân bản'), icon: CopyPlus, shortcut: 'Ctrl+D', onSelect: () => duplicateSelected(ids) },
+      onCopyToAllSlides && ids.length === 1 && {
+        id: 'all-slides', label: tr('Đặt lên mọi slide'), icon: CopyPlus, onSelect: () => onCopyToAllSlides(element),
+      },
+      { type: 'separator' },
+      { id: 'center-h', label: ids.length > 1 ? tr('Căn giữa ngang') : tr('Căn giữa slide theo chiều ngang'), icon: AlignHorizontalJustifyCenter, disabled: allLocked, onSelect: () => alignSelection('center', ids) },
+      { id: 'center-v', label: ids.length > 1 ? tr('Căn giữa dọc') : tr('Căn giữa slide theo chiều dọc'), icon: AlignVerticalJustifyCenter, disabled: allLocked, onSelect: () => alignSelection('middle', ids) },
+      ids.length > 1 && !hasGroup(latest.current.elements, ids) && { id: 'group', label: tr('Gộp nhóm'), icon: Group, shortcut: 'Ctrl+G', onSelect: () => groupSelection(ids) },
+      hasGroup(latest.current.elements, ids) && { id: 'ungroup', label: tr('Tách nhóm'), icon: Ungroup, shortcut: 'Ctrl+Shift+G', onSelect: () => ungroupSelection(ids) },
+      { type: 'separator' },
+      { id: 'front', label: tr('Đưa lên trên'), icon: ArrowUpToLine, onSelect: () => moveLayer('front', ids) },
+      { id: 'back', label: tr('Đưa xuống dưới'), icon: ArrowDownToLine, onSelect: () => moveLayer('back', ids) },
+      { type: 'separator' },
+      { id: 'lock', label: allLocked ? tr('Mở khóa phần tử') : tr('Khóa phần tử'), icon: allLocked ? Unlock : Lock, onSelect: () => toggleLock(ids) },
+      { id: 'delete', label: tr('Xóa'), icon: Trash2, shortcut: 'Delete', danger: true, disabled: allLocked, onSelect: () => removeSelected(ids) },
+    ]);
+  };
+
+  // Right-click on an empty part of the slide.
+  const openCanvasMenu = (event) => {
+    const canPaste = Boolean(getClipboard()?.length);
+    openMenu(event, [
+      { id: 'paste', label: tr('Dán'), icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !canPaste, onSelect: () => pasteElement() },
+      { id: 'add-text', label: tr('Thêm hộp chữ'), icon: Type, onSelect: () => addText() },
+    ]);
   };
 
   // Dragging one member of a multi-selection or of a group moves all of them together.
@@ -834,9 +880,9 @@ export default function ElementCanvas({
         </button>
         </>)}
         <i className="ea-sep" aria-hidden="true"/>
-        <button type="button" onClick={copySelected} disabled={!selectedId} title={tr('Sao chép (Ctrl+C)')}><Copy size={15}/></button>
-        <button type="button" onClick={pasteElement} disabled={!hasClipboard} title={tr('Dán (Ctrl+V)')}><ClipboardPaste size={15}/></button>
-        <button type="button" onClick={duplicateSelected} disabled={!selectedId} title={tr('Nhân bản (Ctrl+D)')}><Copy size={15}/><Plus size={10}/></button>
+        <button type="button" onClick={() => copySelected()} disabled={!selectedId} title={tr('Sao chép (Ctrl+C)')}><Copy size={15}/></button>
+        <button type="button" onClick={() => pasteElement()} disabled={!hasClipboard} title={tr('Dán (Ctrl+V)')}><ClipboardPaste size={15}/></button>
+        <button type="button" onClick={() => duplicateSelected()} disabled={!selectedId} title={tr('Nhân bản (Ctrl+D)')}><Copy size={15}/><Plus size={10}/></button>
         {onCopyToAllSlides && (
           <button
             type="button"
@@ -868,21 +914,21 @@ export default function ElementCanvas({
               canUngroup={hasGroup(elements, selectionIds)}
               onAlign={alignSelection}
               onDistribute={distributeSelection}
-              onGroup={groupSelection}
-              onUngroup={ungroupSelection}
+              onGroup={() => groupSelection()}
+              onUngroup={() => ungroupSelection()}
             />
           )}
         </span>
         <i className="ea-sep" aria-hidden="true"/>
-        <button type="button" onClick={toggleLock} disabled={!selectedId} title={tr(selectedElement?.locked ? 'Mở khóa phần tử' : 'Khóa phần tử')}>
+        <button type="button" onClick={() => toggleLock()} disabled={!selectedId} title={tr(selectedElement?.locked ? 'Mở khóa phần tử' : 'Khóa phần tử')}>
           {selectedElement?.locked ? <Unlock size={15}/> : <Lock size={15}/>}
         </button>
-        <button type="button" className="danger" onClick={removeSelected} disabled={!selectedId || selectedElement?.locked} title={tr('Xóa (Delete)')}><Trash2 size={15}/></button>
+        <button type="button" className="danger" onClick={() => removeSelected()} disabled={!selectedId || selectedElement?.locked} title={tr('Xóa (Delete)')}><Trash2 size={15}/></button>
       </div>
   );
 
   return (
-    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee}>
+    <div ref={canvasRootRef} className={`element-canvas ${readonly ? 'readonly' : ''} ${preserveTemplate ? 'preserve-template' : ''} ${THEMES[theme] ? '' : 'custom-theme'}`} data-theme={theme} data-slide-type={slide?.type || ''} data-title-tl={titleAtTopLeft ? 'true' : 'false'} style={{ background: preserveTemplate ? 'transparent' : themeData.bgGrad, '--slide-accent': themeData.accent, '--crop-hint': `"${tr('Kéo ảnh để căn chỉnh')}"`, ...(isGeneratedTheme(theme) ? buildGeneratedTheme(theme).cssVars : null), ...(slide?.richText?._tplBg && isDarkColor(slide.richText._tplBg) ? { '--card-bg': 'rgba(255, 255, 255, 0.08)', '--card-border': 'rgba(255, 255, 255, 0.2)' } : null) }} onPointerDown={readonly ? undefined : startMarquee} onContextMenu={readonly || !onUpdate ? undefined : openCanvasMenu}>
       {preserveTemplate ? (
         <div className="element-canvas-template">
           <EditableSlide slide={{ ...slide, elements: [] }} theme={theme} readonly />
@@ -899,6 +945,7 @@ export default function ElementCanvas({
         />
       )}
       {!readonly && (actionsHost ? createPortal(actionBar, actionsHost) : actionBar)}
+      {contextMenu}
 
       {isMulti && selectionBounds && (
         <div
@@ -929,7 +976,12 @@ export default function ElementCanvas({
             zIndex: index + 1,
             transform: `rotate(${element.rotation || 0}deg)`,
           }}
+          onContextMenu={readonly || !onUpdate ? undefined : (event) => openElementMenu(event, element)}
           onPointerDown={readonly ? undefined : (event) => {
+            if (event.button === 2) {
+              event.stopPropagation();
+              return;
+            }
             if (editingId === element.id || croppingId === element.id) {
               event.stopPropagation();
               return;

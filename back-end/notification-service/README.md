@@ -30,8 +30,8 @@ Mỗi loại thư là một bean `EmailStrategy` đặt theo tên của `type`:
 
 | `type` | Tiêu đề | Mẫu Thymeleaf | Dùng cho |
 |---|---|---|---|
-| `REGISTRATION_VERIFY` | `[LecGen] Mã xác thực tài khoản` | `verification-email.html` | Gửi mã xác thực khi đăng ký |
-| `RESET_PASSWORD` | `[PSlideAI] Yêu cầu đặt lại mật khẩu` | `reset-password-email.html` | Gửi OTP quên mật khẩu |
+| `REGISTRATION_VERIFY` | `[PSlide] Mã xác thực tài khoản` | `verification-email.html` | Gửi mã xác thực khi đăng ký |
+| `RESET_PASSWORD` | `[PSlide] Yêu cầu đặt lại mật khẩu` | `reset-password-email.html` | Gửi OTP quên mật khẩu |
 
 Nếu `type` không khớp loại nào, thông điệp bị bỏ qua và chỉ ghi cảnh báo. Muốn thêm loại thư mới, tạo một lớp `@Component("TÊN_LOẠI")` cài đặt `EmailStrategy` và một mẫu HTML trong `src/main/resources/templates/`.
 
@@ -50,7 +50,7 @@ Cấu hình ở `src/main/resources/application.yaml`. Không ghi mật khẩu v
 | `RABBIT_QUEUE` | `notification_queue` | Tên hàng đợi, phải trùng với user-service |
 | `MAIL_USERNAME` | không có | **Bắt buộc**, địa chỉ Gmail gửi thư |
 | `MAIL_PASSWORD` | không có | **Bắt buộc**, mật khẩu ứng dụng (App Password) của Gmail, không phải mật khẩu đăng nhập |
-| `MAIL_FROM_NAME` | `LecGen` | Tên hiển thị của người gửi |
+| `MAIL_FROM_NAME` | `PSlide` | Tên hiển thị của người gửi |
 
 ---
 

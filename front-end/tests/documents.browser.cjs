@@ -25,8 +25,8 @@ async function main() {
         state: { isAuthenticated: true, token: 'test-token', user: { id: 'test-user', name: 'Test User', plan: 'free' } },
         version: 0,
       }));
-      localStorage.setItem('lecgen.language', 'vi');
-      localStorage.setItem('lecgen.theme', 'light');
+      localStorage.setItem('pslide.language', 'vi');
+      localStorage.setItem('pslide.theme', 'light');
     });
     await page.route('**/api/**', async (route) => {
       const request = route.request();
@@ -101,10 +101,10 @@ async function main() {
     assert.equal(modalLayout.bodyStyle.padding, '20px 24px 24px');
     assert.equal(modalLayout.typeStyle.padding, '6px 9px');
     assert.equal(modalLayout.deleteStyle.minHeight, '38px');
-    await page.screenshot({ path: path.join(os.tmpdir(), 'lecgen-documents-modal-desktop.png') });
+    await page.screenshot({ path: path.join(os.tmpdir(), 'pslide-documents-modal-desktop.png') });
     await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
     await page.waitForTimeout(250);
-    await page.screenshot({ path: path.join(os.tmpdir(), 'lecgen-documents-modal-dark.png') });
+    await page.screenshot({ path: path.join(os.tmpdir(), 'pslide-documents-modal-dark.png') });
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
     await page.waitForTimeout(250);
     await page.keyboard.press('Escape');
@@ -121,7 +121,7 @@ async function main() {
 
     await search.fill('');
     await page.waitForFunction(() => document.querySelectorAll('.docs-row').length === 10);
-    await page.screenshot({ path: path.join(os.tmpdir(), 'lecgen-documents-desktop.png'), fullPage: true });
+    await page.screenshot({ path: path.join(os.tmpdir(), 'pslide-documents-desktop.png'), fullPage: true });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -140,9 +140,9 @@ async function main() {
     await page.locator('.docs-row').first().click();
     await page.getByRole('dialog').waitFor();
     await page.waitForTimeout(250);
-    await page.screenshot({ path: path.join(os.tmpdir(), 'lecgen-documents-modal-mobile.png') });
+    await page.screenshot({ path: path.join(os.tmpdir(), 'pslide-documents-modal-mobile.png') });
     await page.getByRole('button', { name: 'Đóng' }).click();
-    await page.screenshot({ path: path.join(os.tmpdir(), 'lecgen-documents-mobile.png'), fullPage: true });
+    await page.screenshot({ path: path.join(os.tmpdir(), 'pslide-documents-mobile.png'), fullPage: true });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.deepEqual(errors, []);
     console.log('Documents: pagination, search, selection, detail dialog and responsive layout passed');

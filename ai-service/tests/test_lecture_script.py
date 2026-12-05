@@ -1,4 +1,4 @@
-"""Kiểm tra viết kịch bản giảng: lời nói không còn ký hiệu định dạng, cảnh mở đầu, thời lượng theo tốc độ nói, xuất Excel."""
+"""Kiểm tra viết kịch bản thuyết trình: lời nói không còn ký hiệu định dạng, cảnh mở đầu, thời lượng theo tốc độ nói, xuất Excel."""
 
 import asyncio
 import io
@@ -8,7 +8,7 @@ import unittest
 from services.lecture_script.writer import (
     _drop_template_pictures, describe_figures, is_smooth_picture, read_pptx, shrink_image,
     translate_scripts,
-    NOTE_PRESENTER, SCENE_INTRO, SCENE_OUTRO, assemble_rows, estimated_minutes, has_cover, tidy_script, write_script,
+    SCENE_INTRO, SCENE_OUTRO, assemble_rows, estimated_minutes, has_cover, tidy_script, write_script,
 )
 from services.lecture_script.xlsx_export import build_workbook_of, sheet_name
 
@@ -33,8 +33,12 @@ def _slides(count=4, cover=True):
 class _Extractor:
     """Answers the slide batches and the intro/outro call; `skip` leaves those slides out."""
 
-    def __init__(self, skip=()):
+    gemini_available = True
+
+    def __init__(self, skip=(), kind="lecture", school=True):
         self.skip = set(skip)
+        self.kind = kind
+        self.school = school
         self.calls = []
 
     async def _llm_completion_plain_text(self, messages, **kwargs):
@@ -43,6 +47,14 @@ class _Extractor:
             self.frame_prompt = messages[0]["content"]
             self.frame_payload = json.loads(messages[1]["content"])
         payload = json.loads(messages[1]["content"])
+        if "source_sample" in payload:
+            self.mode_payload = payload
+            return json.dumps({"mode": self.kind, "confidence": 0.9, "reason": "test"})
+        if "audience_sample" in payload:
+            self.audience_asked = True
+            return json.dumps({"school": self.school})
+        if kwargs.get("call_purpose") == "lecture_script_slides":
+            self.slides_prompt = messages[0]["content"]
         if kwargs.get("call_purpose") == "lecture_script_frame":
             return json.dumps({"title": "Mối đe dọa và Lỗ hổng", "intro": "Chào các em.\n\n" + LONG, "outro": LONG})
         return json.dumps({"items": [
@@ -60,7 +72,7 @@ class LectureScriptTests(unittest.TestCase):
         self.assertTrue(has_cover(slides))
         rows = assemble_rows(slides, {2: "a", 3: "b", 4: "c"}, {"intro": "i", "outro": "o"})
         self.assertEqual([row["scene"] for row in rows], [SCENE_INTRO, "Slide 2", "Slide 3", "Slide 4", SCENE_OUTRO])
-        self.assertEqual([row["note"] for row in rows], ["", "", "", "", ""])  # left for the video team
+        self.assertEqual([row["note"] for row in rows], ["", "", "", "", ""])  # left for the user
 
     def test_a_first_slide_with_real_content_keeps_its_own_scene(self):
         slides = _slides(cover=False)
@@ -81,15 +93,70 @@ class LectureScriptTests(unittest.TestCase):
         self.assertTrue(script["rows"][1]["script"].startswith("Slide 2 mới."))
         self.assertNotIn("**", script["rows"][1]["script"])
 
-    def test_only_the_first_video_introduces_the_lecturer_and_the_course(self):
+    def test_only_the_opening_lecture_introduces_the_lecturer_and_the_course(self):
         later = _Extractor()
-        asyncio.run(write_script(later, _slides(4)))
+        asyncio.run(write_script(later, _slides(4), mode="lecture"))
         self.assertIn("không giới thiệu tên giảng viên", later.frame_prompt)
         self.assertNotIn("cover_slide_text", later.frame_payload)
         first = _Extractor()
-        asyncio.run(write_script(first, _slides(4), first_video=True))
+        asyncio.run(write_script(first, _slides(4), first_video=True, mode="lecture"))
         self.assertIn("giới thiệu giảng viên và học phần", first.frame_prompt)
         self.assertIn("cover_slide_text", first.frame_payload)
+
+    def test_the_kind_of_deck_is_read_from_the_request_and_the_slides(self):
+        extractor = _Extractor(kind="presentation")
+        script = asyncio.run(write_script(extractor, _slides(4), prompt="báo cáo trước ban giám đốc"))
+        self.assertEqual(script["mode"], "presentation")
+        self.assertEqual(extractor.mode_payload["user_instruction"], "báo cáo trước ban giám đốc")
+        self.assertIn("Nội dung tiếng Việt của mục 2", extractor.mode_payload["source_sample"])
+
+    def test_a_presentation_is_not_voiced_as_a_class(self):
+        extractor = _Extractor(kind="presentation")
+        asyncio.run(write_script(extractor, _slides(4)))
+        for prompt in (extractor.slides_prompt, extractor.frame_prompt):
+            self.assertIn("người trình bày", prompt)
+            self.assertNotIn("trước người học", prompt)
+        self.assertIn("cảm ơn người nghe", extractor.frame_prompt)
+        self.assertIn("cover_slide_text", extractor.frame_payload)
+
+    def test_a_lecture_keeps_the_lecturers_voice(self):
+        extractor = _Extractor(kind="lecture")
+        script = asyncio.run(write_script(extractor, _slides(4)))
+        self.assertEqual(script["mode"], "lecture")
+        self.assertIn('xưng "thầy"', extractor.slides_prompt)
+
+    def test_adults_in_training_are_not_addressed_as_pupils(self):
+        extractor = _Extractor(kind="lecture", school=False)
+        asyncio.run(write_script(extractor, _slides(4)))
+        for prompt in (extractor.slides_prompt, extractor.frame_prompt):
+            self.assertNotIn("thầy", prompt.lower())
+            self.assertNotIn("các em", prompt.lower())
+
+    def test_a_rewrite_keeps_addressing_the_pupils_of_the_earlier_script(self):
+        extractor = _Extractor(kind="lecture", school=False)
+        previous = [{"scene": "Slide 2", "slide": 2, "script": "Các em hãy xem lại phần trước."}]
+        asyncio.run(write_script(extractor, _slides(3), prompt="ngắn hơn", previous_rows=previous, mode="lecture"))
+        self.assertIn('xưng "thầy"', extractor.slides_prompt)
+        self.assertFalse(hasattr(extractor, "audience_asked"))
+
+    def test_a_kind_that_was_already_decided_is_not_asked_again(self):
+        extractor = _Extractor(kind="lecture")
+        script = asyncio.run(write_script(extractor, _slides(4), mode="presentation"))
+        self.assertEqual(script["mode"], "presentation")
+        self.assertFalse(hasattr(extractor, "mode_payload"))
+
+    def test_when_the_kind_cannot_be_told_the_neutral_presenter_speaks(self):
+        extractor = _Extractor(kind="unclear")
+        self.assertEqual(asyncio.run(write_script(extractor, _slides(4)))["mode"], "presentation")
+
+    def test_no_prompt_mentions_recording(self):
+        for kind in ("lecture", "presentation"):
+            for slides in (_slides(4), [{**slide, "title": f"Part {slide['number']}", "text": "Plain English words about the topic"} for slide in _slides(4)]):
+                extractor = _Extractor(kind=kind)
+                asyncio.run(write_script(extractor, slides))
+                for prompt in (extractor.slides_prompt, extractor.frame_prompt):
+                    for word in ("video", "ống kính", "on camera", "subtitle"):
+                        self.assertNotIn(word, prompt.lower())
 
     def test_a_slide_the_model_skips_is_reported_and_left_for_the_user(self):
         script = asyncio.run(write_script(_Extractor(skip={3}), _slides(5)))
@@ -361,7 +428,7 @@ class _Translator:
         system = messages[0]["content"]
         target = "EN" if system.startswith("You turn the spoken script") else "VI"
         payload = json.loads(messages[1]["content"])
-        self.calls.append({"target": target, "rows": [row["i"] for row in payload["rows"]], "system": system, "lecture": payload["lecture"]})
+        self.calls.append({"target": target, "rows": [row["i"] for row in payload["rows"]], "system": system, "title": payload["title"]})
         rows = []
         for row in payload["rows"]:
             paragraphs = [f"{target}:{text}" for text in row["paragraphs"]]
@@ -381,7 +448,7 @@ class SubtitleTranslationTests(unittest.TestCase):
             {"i": 0, "text": "EN:Chào các em.\n\nEN:Hôm nay học bài mới."},
             {"i": 2, "text": "EN:Một đoạn."},
         ])
-        self.assertEqual(translator.calls[0]["lecture"], "Bài 1")
+        self.assertEqual(translator.calls[0]["title"], "Bài 1")
         self.assertIn("Never translate word by word", translator.calls[0]["system"])
 
     def test_an_english_script_is_translated_into_vietnamese(self):
@@ -390,6 +457,14 @@ class SubtitleTranslationTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["text"], "VI:Hello everyone.\n\nVI:Let's begin.")
         self.assertIn("không dịch từng chữ", translator.calls[0]["system"])
         self.assertIn("xưng cô", translator.calls[0]["system"])
+
+    def test_a_presentation_is_translated_in_the_presenters_voice(self):
+        for target, expected, unwanted in (("en", "presenter", "lecturer"), ("vi", "người trình bày", "giảng viên")):
+            translator = _Translator()
+            asyncio.run(translate_scripts(translator, ["Một đoạn."], target, mode="presentation"))
+            self.assertIn(expected, translator.calls[0]["system"])
+            self.assertNotIn(unwanted, translator.calls[0]["system"])
+            self.assertNotIn("{", translator.calls[0]["system"].split("JSON")[0].split("You get")[0])
 
     def test_a_row_that_comes_back_with_a_line_missing_is_asked_again_alone(self):
         translator = _Translator(drop_once=1)
@@ -422,7 +497,7 @@ class LectureScriptWorkbookTests(unittest.TestCase):
             {"scene": "Slide 2", "script": "Một.", "note": "", "alt": "One."},
             {"scene": "Slide 3", "script": "Hai.", "note": ""},
         ]}))).active
-        self.assertEqual([both[f"{c}4"].value for c in "ABCD"], ["PHÂN CẢNH", "LỜI THOẠI", "LỜI THOẠI (ENGLISH)", "LƯU Ý DỰNG"])
+        self.assertEqual([both[f"{c}4"].value for c in "ABCD"], ["PHẦN", "LỜI THOẠI", "LỜI THOẠI (ENGLISH)", "GHI CHÚ"])
         self.assertEqual(both["B5"].value, "Một.")
         self.assertEqual(both["C5"].value, "One.")
         self.assertIsNone(both["C6"].value)
@@ -435,7 +510,7 @@ class LectureScriptWorkbookTests(unittest.TestCase):
         english = load_workbook(io.BytesIO(build_workbook({"title": "T", "language": "en", "rows": [
             {"scene": "Slide 2", "script": "One.", "note": "", "alt": "Một."},
         ]}))).active
-        self.assertEqual([english[f"{c}4"].value for c in "ABCD"], ["PHÂN CẢNH", "LỜI THOẠI (ENGLISH)", "LỜI THOẠI (TIẾNG VIỆT)", "LƯU Ý DỰNG"])
+        self.assertEqual([english[f"{c}4"].value for c in "ABCD"], ["PHẦN", "LỜI THOẠI (ENGLISH)", "LỜI THOẠI (TIẾNG VIỆT)", "GHI CHÚ"])
         self.assertEqual((english["B5"].value, english["C5"].value), ("One.", "Một."))
 
     def test_workbook_has_the_layout_of_a_production_script(self):
@@ -446,17 +521,17 @@ class LectureScriptWorkbookTests(unittest.TestCase):
         data = build_workbook({
             "title": "Video 4: Mối đe dọa / Lỗ hổng", "duration_minutes": 8,
             "rows": [
-                {"scene": SCENE_INTRO, "script": "Chào các em.\n\nHôm nay…", "note": NOTE_PRESENTER},
+                {"scene": SCENE_INTRO, "script": "Chào các em.\n\nHôm nay…", "note": "Nhìn biểu đồ"},
                 {"scene": "Slide 2", "script": "Nội dung.", "note": ""},
             ],
         })
         sheet = load_workbook(io.BytesIO(data)).active
         self.assertEqual(sheet["A1"].value, "Video 4: Mối đe dọa / Lỗ hổng")
         self.assertEqual(sheet["A2"].value, "Thời lượng dự kiến: 8 phút")
-        self.assertEqual([sheet[f"{column}4"].value for column in "ABC"], ["PHÂN CẢNH", "LỜI THOẠI", "LƯU Ý DỰNG"])
+        self.assertEqual([sheet[f"{column}4"].value for column in "ABC"], ["PHẦN", "LỜI THOẠI", "GHI CHÚ"])
         self.assertEqual(sheet["A5"].value, SCENE_INTRO)
         self.assertEqual(sheet["B5"].value, "Chào các em.\n\nHôm nay…")
-        self.assertEqual(sheet["C5"].value, NOTE_PRESENTER)
+        self.assertEqual(sheet["C5"].value, "Nhìn biểu đồ")
         self.assertIsNone(sheet["C6"].value)
         self.assertEqual(sheet["B5"].font.name, "Times New Roman")
         self.assertTrue(sheet["B5"].alignment.wrap_text)

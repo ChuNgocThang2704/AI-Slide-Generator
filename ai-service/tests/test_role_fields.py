@@ -112,3 +112,15 @@ def test_a_result_a_later_pass_removed_is_put_back_and_a_reworded_one_is_left_al
     deck["slides"][1]["bullets"][-1] = "Trung bình FCFS: (0 + 24 + 27)/3 = 17 ms"
     restore_role_fields(deck)
     assert sum("17" in b for b in deck["slides"][1]["bullets"]) == 1
+
+
+def test_an_old_result_is_not_put_back_on_an_example_rewritten_with_other_givens():
+    from services.deck.outline_first import restore_role_fields
+
+    deck = _deck()
+    deck["slides"][1]["bullets"] = ["Danh sách điểm: 7, 8, 6"]
+    deck["slides"][1]["result"] = "trung bình 7,0"
+    _show_role_fields(deck, "vi")
+    deck["slides"][1]["bullets"] = ["Danh sách điểm: 9, 5, 4", "Trung bình là 6"]
+    restore_role_fields(deck)
+    assert deck["slides"][1]["bullets"] == ["Danh sách điểm: 9, 5, 4", "Trung bình là 6"]

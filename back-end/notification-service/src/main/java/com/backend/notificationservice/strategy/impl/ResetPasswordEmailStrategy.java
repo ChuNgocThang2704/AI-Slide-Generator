@@ -9,7 +9,7 @@ import java.util.Map;
 public class ResetPasswordEmailStrategy implements EmailStrategy {
     @Override
     public String getSubject(Map<String, Object> payload) {
-        return "[PSlideAI] Yêu cầu đặt lại mật khẩu";
+        return "[PSlide] Yêu cầu đặt lại mật khẩu";
     }
 
     @Override
