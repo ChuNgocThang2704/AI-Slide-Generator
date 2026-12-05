@@ -11,7 +11,8 @@ AI service tự chuyển thẳng sang Gemini API, nên máy chỉ cần bật kh
 - Tốc độ phụ thuộc chủ yếu vào băng thông bộ nhớ của GPU: 5070 Ti (~896 GB/s) và 4090 (~1008 GB/s) sinh chữ nhanh gần gấp
   đôi 5060 Ti (~448 GB/s); hai máy đầu gần như bằng nhau.
 - Máy chạy FLUX cần thêm **RAM hệ thống từ 48 GB**: FLUX khoảng 33 GB, lớn hơn VRAM, nên trọng số nằm trong RAM và được
-  nạp dần lên GPU. Máy RTX 4090 có 24 GB RAM không chạy được FLUX dù VRAM 24 GB.
+  nạp dần lên GPU. Một máy RTX 4090 thuê trước đó chỉ có 24 GB RAM nên không chạy được FLUX dù VRAM 24 GB; số đo FLUX
+  trên 4090 trong bảng dưới lấy từ một máy 4090 khác có 62 GB RAM.
 - Không chạy vLLM và FLUX trên cùng một GPU: dùng hai máy, đặt `LLM_PRIMARY_BASE_URL` và `IMAGE_GEN_API_BASE_URL` trỏ tới từng máy.
 - RAM từ 32 GB, ổ trống từ 50 GB, mở được một cổng TCP ra ngoài.
 
@@ -63,7 +64,7 @@ Kết quả đã đo (Qwen3.5-9B FP8, vLLM 0.34.0, cùng tham số `vllm.env.exa
 | JSON không hợp lệ (không ràng buộc / có lược đồ) | 0% / 0% | 0% / 0% | 0% / 0% |
 | Chấm một ảnh (trung vị) | 5,89 s | 3,15 s | 2,40 s |
 | Tạo bài giảng 7 slide, 2 bài chạy cùng lúc (lập lịch CPU / RSA) | 751 s / 856 s | 586 s / 451 s | 436 s / 406 s |
-| Vẽ một ảnh FLUX.1-schnell, 4 bước | ~26 s (1024×576) | ~15,4 s (1024×1024, ảnh đầu 22,7 s) | không chạy được (máy chỉ có 24 GB RAM) |
+| Vẽ một ảnh FLUX.1-schnell, 4 bước | ~21,4 s (1024×1024, ảnh đầu 31,3 s) | ~15,4 s (1024×1024, ảnh đầu 22,7 s) | ~13,9 s (1024×1024, ảnh đầu 27,1 s) |
 
 ## Không có Docker (máy dạng container)
 
