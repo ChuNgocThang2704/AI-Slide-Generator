@@ -280,7 +280,7 @@ class GenerationJob:
         return image_paths
 
     async def _generate_images(self, deck: Deck, visuals: Visuals) -> Optional[Dict[int, Any]]:
-        """Gọi quy trình ảnh (lấy từ tài liệu, ảnh kho, FLUX, Imagen); tiến độ chạy từ 72 đến 90%."""
+        """Gọi quy trình ảnh (hình trong tài liệu, rồi FLUX, Imagen, cuối cùng ảnh kho); tiến độ chạy từ 72 đến 90%."""
         self.progress.stop()                                  # chặng ảnh báo theo số ảnh, không theo lời gọi AI
         await self.progress.set(72, result={"images": {"done": 0, "total": 0}})
 
