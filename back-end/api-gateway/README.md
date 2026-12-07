@@ -11,7 +11,7 @@ API Gateway là điểm vào duy nhất (Single Entry Point) của hệ thống 
   - Lưu bộ đếm Token Bucket cho giới hạn tải.
   - Tra danh sách token đã đăng xuất (blacklist) do user-service ghi.
   - Tra mốc thu hồi phiên của người dùng (`USER_REVOKED_<userId>`) do user-service ghi khi tài khoản bị xóa hoặc bị khóa.
-- **Không giải mã quyền hạn.** Gateway chỉ kiểm tra token có hợp lệ hay không. Mỗi service phía sau tự đọc JWT (qua `Authorization`) để biết người dùng và vai trò của họ. Gateway **không** thêm header `X-User-*`.
+- **Không giải mã quyền hạn.** Gateway chỉ kiểm tra token có hợp lệ hay không. Mỗi service phía sau tự đọc JWT (qua `Authorization`) để biết người dùng, vai trò và quyền hạn của họ. Gateway **không** thêm header `X-User-*`.
 
 ---
 
@@ -38,7 +38,7 @@ Bộ lọc toàn cục xử lý theo thứ tự sau:
 4. Gateway tra Redis theo khóa `TOKEN_BLACK_LIST_<userId>_<jti>`. Nếu token đã bị đăng xuất thì trả `401`.
 5. Gateway tra tiếp khóa `USER_REVOKED_<userId>` (giá trị là thời điểm, tính bằng giây). Nếu token được cấp **tại hoặc trước** thời điểm đó thì trả `401` ("Account is no longer active!"); token cấp sau đó (người dùng đăng nhập lại) vẫn qua. Token không có thời điểm cấp hoặc mốc không đọc được cũng bị từ chối (từ chối khi không chắc).
 
-Lỗi trả về luôn có dạng JSON `{"code": <mã HTTP>, "message": "..."}`. Gateway không kiểm tra vai trò (ADMIN, USER_PRO...); việc phân quyền do từng service thực hiện.
+Lỗi trả về luôn có dạng JSON `{"code": <mã HTTP>, "message": "..."}`. Gateway không kiểm tra vai trò hay quyền hạn (`ADMIN`, `USER_MANAGE`...); việc phân quyền do từng service thực hiện.
 
 ### 3.3. Giới hạn tải (Redis Token Bucket)
 - Chỉ áp dụng cho route `auth-route` (`/api/auth/**`), nhằm chống dò mật khẩu và spam đăng nhập.

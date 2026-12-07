@@ -24,13 +24,13 @@ Statistic Service tổng hợp số liệu cho trang quản trị và trang cá 
 
 ## 4. API
 
-Tất cả nằm dưới `/dashboard` và cần header `Authorization: Bearer <JWT>`.
+Tất cả nằm dưới `/dashboard` và cần header `Authorization: Bearer <JWT>`. Quyền hạn `STATISTIC_VIEW` nằm trong claim `scope` của JWT (vai trò `ADMIN` có quyền này).
 
 | Phương thức | Đường dẫn | Quyền | Mô tả |
 |---|---|---|---|
-| GET | `/dashboard/revenue` | ADMIN | Doanh thu và giao dịch |
-| GET | `/dashboard/users` | ADMIN | Hoạt động người dùng và mức dùng AI |
-| GET | `/dashboard/export?report=revenue\|users` | ADMIN | Tải báo cáo Excel của khoảng ngày đang lọc |
+| GET | `/dashboard/revenue` | `STATISTIC_VIEW` | Doanh thu và giao dịch |
+| GET | `/dashboard/users` | `STATISTIC_VIEW` | Hoạt động người dùng và mức dùng AI |
+| GET | `/dashboard/export?report=revenue\|users` | `STATISTIC_VIEW` | Tải báo cáo Excel của khoảng ngày đang lọc |
 | GET | `/dashboard/me` | Đã đăng nhập | Thống kê cá nhân (id lấy từ JWT, không nhận từ yêu cầu) |
 
 Các đường dẫn `/internal/**` không cần JWT nhưng Gateway chặn chúng.
