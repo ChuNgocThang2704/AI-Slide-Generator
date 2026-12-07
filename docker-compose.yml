@@ -100,6 +100,7 @@ services:
       RABBIT_PASS: ${RABBIT_PASS:-ai_password}
       RABBIT_VHOST: ${RABBIT_VHOST:-/}
       RABBIT_SSL_ENABLED: "false"
+      APP_SUBSCRIPTION_SERVICE_URL: ${APP_SUBSCRIPTION_SERVICE_URL_DOCKER:-http://subscription-service:8084/api/subscription}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

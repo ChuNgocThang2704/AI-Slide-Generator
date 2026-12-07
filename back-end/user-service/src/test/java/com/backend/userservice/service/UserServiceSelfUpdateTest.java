@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.dto.request.UpdateUserRequest;
 import com.backend.userservice.entity.UserEntity;
 import com.backend.userservice.exception.AppException;
@@ -40,6 +41,7 @@ class UserServiceSelfUpdateTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock RoleRepository roleRepository;
     @Mock StringRedisTemplate redisTemplate;
+    @Mock SubscriptionClient subscriptionClient;
 
     UserService service;
     final UUID userId = UUID.randomUUID();
@@ -47,7 +49,7 @@ class UserServiceSelfUpdateTest {
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
+        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate, subscriptionClient);
         user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
         lenient().when(userRepository.findById(userId)).thenReturn(Optional.of(user));
     }

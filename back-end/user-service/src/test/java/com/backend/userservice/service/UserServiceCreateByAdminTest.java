@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.dto.request.AdminCreateUserRequest;
 import com.backend.userservice.dto.response.RoleResponse;
 import com.backend.userservice.dto.response.UserResponse;
@@ -41,12 +42,13 @@ class UserServiceCreateByAdminTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock RoleRepository roleRepository;
     @Mock StringRedisTemplate redisTemplate;
+    @Mock SubscriptionClient subscriptionClient;
 
     UserService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
+        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate, subscriptionClient);
     }
 
     private AdminCreateUserRequest request(String email) {

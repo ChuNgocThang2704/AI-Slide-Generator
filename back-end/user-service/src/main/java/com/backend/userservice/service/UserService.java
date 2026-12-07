@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.constant.RoleEnum;
 import com.backend.userservice.constant.Status;
 import com.backend.userservice.dto.request.AdminCreateUserRequest;
@@ -48,6 +49,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -60,6 +62,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final RoleRepository roleRepository;
     private final StringRedisTemplate redisTemplate;
+    private final SubscriptionClient subscriptionClient;
 
     /** Redis key the API Gateway reads: tokens issued at or before the stored second no longer work. */
     public static final String SESSION_REVOKED_PREFIX = "USER_REVOKED_";
@@ -237,10 +240,17 @@ public class UserService {
         return toUserResponse(savedUser);
     }
 
+    /**
+     * Ends the user's subscriptions in subscription-service first, then soft-deletes the account. If that call
+     * fails nothing is deleted, so the admin can retry. Runs outside a transaction so no DB connection is held
+     * while waiting on the network; each repository call has its own.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void deleteUser(UUID userId) {
         log.info("[user-service] xóa user: {}", userId);
         UserEntity userEntity = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+        subscriptionClient.deactivateUser(userId);
         userRepository.delete(userEntity);
         revokeSessions(userId);
         log.info("[user-service] xóa user thành công: {}", userId);
