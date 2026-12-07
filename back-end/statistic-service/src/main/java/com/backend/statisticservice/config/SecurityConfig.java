@@ -29,7 +29,7 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception {
         httpSecurity.authorizeHttpRequests(request -> request
                 .requestMatchers("/dashboard/me").authenticated()
-                .requestMatchers("/dashboard/**").hasAuthority("ROLE_ADMIN")
+                .requestMatchers("/dashboard/**").hasAuthority("STATISTIC_VIEW")
                 .requestMatchers("/internal/**").permitAll()
                 .anyRequest().authenticated());
 
