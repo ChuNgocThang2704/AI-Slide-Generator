@@ -4,6 +4,7 @@ import com.backend.userservice.constant.RoleEnum;
 import com.backend.userservice.constant.Status;
 import com.backend.userservice.dto.request.*;
 import com.backend.userservice.dto.response.*;
+import com.backend.userservice.entity.PermissionEntity;
 import com.backend.userservice.entity.RoleEntity;
 import com.backend.userservice.entity.UserEntity;
 import com.backend.userservice.entity.UserProfileEntity;
@@ -118,7 +119,7 @@ public class AuthenticationService {
         userEntity.setPasswordSet(true);
 
         HashSet<RoleEntity> roles = new HashSet<>();
-        RoleEntity defaultRole = roleRepository.findById(String.valueOf(RoleEnum.USER_FREE))
+        RoleEntity defaultRole = roleRepository.findById(String.valueOf(RoleEnum.USER))
                 .orElseThrow(() -> new AppException(ErrorCode.ROLE_NOT_FOUND));
         roles.add(defaultRole);
         userEntity.setRoles(roles);
@@ -181,13 +182,24 @@ public class AuthenticationService {
         return signedJWT;
     }
 
-    private String buildScope(UserEntity user) {
+    /**
+     * Claim scope của JWT: vai trò có tiền tố ROLE_ (để kiểm hasRole) và quyền hạn của vai trò không có tiền tố
+     * (để kiểm hasAuthority), ví dụ "ROLE_ADMIN USER_MANAGE ROLE_MANAGE PACKAGE_MANAGE STATISTIC_VIEW".
+     */
+    static String buildScope(UserEntity user) {
         StringJoiner stringJoiner = new StringJoiner(" ");
 
         if (!CollectionUtils.isEmpty(user.getRoles())) {
             user.getRoles().forEach(role -> {
                 stringJoiner.add("ROLE_" + role.getName());
             });
+            user.getRoles().stream()
+                    .filter(role -> role.getPermissions() != null)
+                    .flatMap(role -> role.getPermissions().stream())
+                    .map(PermissionEntity::getName)
+                    .distinct()
+                    .sorted()
+                    .forEach(stringJoiner::add);
         }
 
         return stringJoiner.toString();
@@ -323,7 +335,7 @@ public class AuthenticationService {
                 .orElseGet(() -> userRepository.findByEmail(googleUserInfo.getEmail()).orElse(null));
 
         if (user == null) {
-            RoleEntity defaultRole = roleRepository.findById(String.valueOf(RoleEnum.USER_FREE))
+            RoleEntity defaultRole = roleRepository.findById(String.valueOf(RoleEnum.USER))
                     .orElseThrow(() -> new AppException(ErrorCode.ROLE_NOT_FOUND));
 
             String rawPassword = UUID.randomUUID().toString();
