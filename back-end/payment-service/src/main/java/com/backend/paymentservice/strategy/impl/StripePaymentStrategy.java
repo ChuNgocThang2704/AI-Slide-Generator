@@ -109,6 +109,7 @@ public class StripePaymentStrategy implements PaymentStrategy {
         log.info("[stripe-strategy] Nhận Webhook sự kiện từ Stripe.");
 
         Long paymentCode = null;
+        Long paidAmount = null;
         String eventType = "unknown";
 
         try {
@@ -116,14 +117,19 @@ public class StripePaymentStrategy implements PaymentStrategy {
             eventType = event.getType();
             log.info("[stripe-strategy] Xác thực chữ ký Stripe thành công. Event Type: {}", eventType);
             paymentCode = extractPaymentCodeFromEvent(event);
+            if (paymentCode != null) {
+                paidAmount = extractPaidAmountFromEvent(event);
+            }
         } catch (Exception e) {
             log.error("[stripe-strategy] Xác thực chữ ký Stripe thất bại: {}", e.getMessage());
             throw new AppException(ErrorCode.INVALID_WEBHOOK_SIGNATURE, "Chữ ký webhook Stripe không hợp lệ!");
         }
 
-        if (paymentCode != null) {
+        if (paymentCode != null && paidAmount == null) {
+            log.warn("[stripe-strategy] Sự kiện {} của orderCode {} không có số tiền, không báo kích hoạt gói.", eventType, paymentCode);
+        } else if (paymentCode != null) {
             try {
-                subscriptionClient.notifyPaymentSuccess(paymentCode, paymentCallbackSecret);
+                subscriptionClient.notifyPaymentSuccess(paymentCode, paidAmount, getProviderName(), paymentCallbackSecret);
             } catch (Exception e) {
                 log.error("[stripe-strategy] Lỗi khi gọi subscription-service kích hoạt gói cho orderCode {}: ", paymentCode, e);
             }
@@ -242,6 +248,30 @@ public class StripePaymentStrategy implements PaymentStrategy {
             } catch (Exception e) {
                 log.warn("[stripe-strategy] Lỗi extract từ Event deserializer: {}", e.getMessage());
             }
+        }
+        return null;
+    }
+
+    /** Số tiền Stripe báo đã thu, tính bằng cent: amount_total của Checkout Session hoặc amount_received của PaymentIntent. */
+    private Long extractPaidAmountFromEvent(Event event) {
+        try {
+            if (event.getDataObjectDeserializer().getObject().isPresent()) {
+                Object obj = event.getDataObjectDeserializer().getObject().get();
+                if (obj instanceof Session session) return session.getAmountTotal();
+                if (obj instanceof PaymentIntent intent) return intent.getAmountReceived();
+            }
+            String rawJson = event.getDataObjectDeserializer().getRawJson();
+            if (rawJson != null && !rawJson.isBlank()) {
+                JsonNode rootNode = objectMapper.readTree(rawJson);
+                JsonNode objectNode = rootNode.path("data").path("object");
+                if (objectNode.isMissingNode() || objectNode.isNull()) {
+                    objectNode = rootNode;
+                }
+                if (objectNode.hasNonNull("amount_total")) return objectNode.path("amount_total").asLong();
+                if (objectNode.hasNonNull("amount_received")) return objectNode.path("amount_received").asLong();
+            }
+        } catch (Exception e) {
+            log.warn("[stripe-strategy] Không đọc được số tiền của sự kiện Stripe: {}", e.getMessage());
         }
         return null;
     }

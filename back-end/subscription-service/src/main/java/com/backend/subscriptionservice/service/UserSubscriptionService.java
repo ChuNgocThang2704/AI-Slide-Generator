@@ -186,6 +186,28 @@ public class UserSubscriptionService {
                 .build();
     }
 
+    /**
+     * Webhook của cổng thanh toán. Chữ ký chỉ chứng minh cổng đã gửi sự kiện, không chứng minh đã thu đúng giá,
+     * nên trước khi kích hoạt phải so cổng và số tiền cổng báo đã thu với cổng và số tiền của đơn.
+     * Lệch thì giữ đơn ở trạng thái chờ.
+     */
+    @Transactional
+    public void processWebhookPayment(Long orderCode, String provider, BigDecimal gatewayAmount) {
+        UserSubscription sub = subscriptionRepository.findByOrderCode(orderCode)
+                .orElseThrow(() -> new AppException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (provider == null || !provider.equalsIgnoreCase(sub.getPaymentProvider())) {
+            log.warn("[subscription-service] Webhook cho orderCode {} đến từ cổng {}, không phải cổng của đơn ({}); không kích hoạt gói.",
+                    orderCode, provider, sub.getPaymentProvider());
+            return;
+        }
+        if (!isAmountMatching(sub, gatewayAmount)) {
+            log.warn("[subscription-service] Webhook cho orderCode {} báo số tiền {}, không khớp đơn ({} {}); không kích hoạt gói.",
+                    orderCode, gatewayAmount, sub.getPaymentAmount(), sub.getPaymentCurrency());
+            return;
+        }
+        processPaymentCallback(orderCode);
+    }
+
     @Transactional
     public void processPaymentCallback(Long orderCode) {
         log.info("[subscription-service] Nhận tín hiệu callback thanh toán cho orderCode: {}", orderCode);
@@ -543,7 +565,11 @@ public class UserSubscriptionService {
     }
 
     private boolean isGatewayAmountMatching(UserSubscription subscription, Map<String, Object> gatewayPayment) {
-        Object receivedAmount = gatewayPayment.get("amount");
+        return isAmountMatching(subscription, gatewayPayment.get("amount"));
+    }
+
+    /** Số tiền cổng báo đã thu có đúng bằng số tiền của đơn không (Stripe tính USD bằng cent). */
+    private boolean isAmountMatching(UserSubscription subscription, Object receivedAmount) {
         if (receivedAmount == null || subscription.getPaymentAmount() == null) return false;
         try {
             BigDecimal expected = subscription.getPaymentAmount();

@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -58,11 +59,13 @@ public class InternalSubscriptionController {
     @PostMapping("/payment-callback")
     public ApiResponse<Void> handlePaymentCallback(
             @RequestParam Long orderCode,
+            @RequestParam BigDecimal amount,
+            @RequestParam String provider,
             @RequestHeader("X-Payment-Callback-Secret") String callbackSecret) {
         if (!paymentCallbackSecret.equals(callbackSecret)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid payment callback secret");
         }
-        subscriptionService.processPaymentCallback(orderCode);
+        subscriptionService.processWebhookPayment(orderCode, provider, amount);
         return ApiResponse.<Void>builder()
                 .message("Payment callback processed successfully")
                 .build();
