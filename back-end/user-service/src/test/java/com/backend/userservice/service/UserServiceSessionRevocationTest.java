@@ -51,7 +51,7 @@ class UserServiceSessionRevocationTest {
         service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
         ReflectionTestUtils.setField(service, "sessionMarkTtlSeconds", 36000L);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
+        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
     }
 
     @Test
