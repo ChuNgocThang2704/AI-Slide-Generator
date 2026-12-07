@@ -48,7 +48,7 @@ class UserServiceSelfUpdateTest {
     @BeforeEach
     void setUp() {
         service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
-        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
+        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
         lenient().when(userRepository.findById(userId)).thenReturn(Optional.of(user));
     }
 
@@ -77,7 +77,7 @@ class UserServiceSelfUpdateTest {
 
     @Test
     void changingOwnPasswordNeedsTheCurrentOne() {
-        loginAs(userId.toString(), "ROLE_USER_FREE");
+        loginAs(userId.toString(), "ROLE_USER");
 
         AppException error = assertThrows(AppException.class,
                 () -> service.updateUser(userId, UpdateUserRequest.builder().password("newpass").build()));
@@ -88,7 +88,7 @@ class UserServiceSelfUpdateTest {
 
     @Test
     void changingOwnPasswordWithAWrongCurrentOneIsRefused() {
-        loginAs(userId.toString(), "ROLE_USER_FREE");
+        loginAs(userId.toString(), "ROLE_USER");
         when(passwordEncoder.matches("wrong", "encoded")).thenReturn(false);
 
         AppException error = assertThrows(AppException.class, () -> service.updateUser(userId,
@@ -99,7 +99,7 @@ class UserServiceSelfUpdateTest {
 
     @Test
     void changingOwnPasswordWithTheRightCurrentOneWorks() {
-        loginAs(userId.toString(), "ROLE_USER_FREE");
+        loginAs(userId.toString(), "ROLE_USER");
         when(passwordEncoder.matches("old", "encoded")).thenReturn(true);
         when(passwordEncoder.encode("newpass")).thenReturn("NEWHASH");
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
@@ -112,7 +112,7 @@ class UserServiceSelfUpdateTest {
     @Test
     void aGoogleAccountWithoutAPasswordCanSetOneWithoutTheCurrentPassword() {
         user.setPasswordSet(false);
-        loginAs(userId.toString(), "ROLE_USER_FREE");
+        loginAs(userId.toString(), "ROLE_USER");
         when(passwordEncoder.encode("newpass")).thenReturn("NEWHASH");
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 
@@ -135,7 +135,7 @@ class UserServiceSelfUpdateTest {
 
     @Test
     void aNormalUserCannotGrantThemselvesRoles() {
-        loginAs(userId.toString(), "ROLE_USER_FREE");
+        loginAs(userId.toString(), "ROLE_USER");
 
         AppException error = assertThrows(AppException.class,
                 () -> service.updateUser(userId, UpdateUserRequest.builder().roles(List.of("ADMIN")).build()));
@@ -145,20 +145,20 @@ class UserServiceSelfUpdateTest {
     }
 
     @Test
-    void anAdminCanReplaceRoles() {
+    void anAdminCanMakeAnAccountAdmin() {
         loginAs(UUID.randomUUID().toString(), "ROLE_ADMIN");
-        when(roleRepository.findAllById(List.of("USER_PRO"))).thenReturn(List.of(UserFixtures.role("USER_PRO")));
+        when(roleRepository.findAllById(List.of("ADMIN"))).thenReturn(List.of(UserFixtures.role("ADMIN")));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 
-        service.updateUser(userId, UpdateUserRequest.builder().roles(List.of("USER_PRO")).build());
+        service.updateUser(userId, UpdateUserRequest.builder().roles(List.of("USER", "ADMIN")).build());
 
         assertEquals(1, user.getRoles().size());
-        assertEquals("USER_PRO", user.getRoles().iterator().next().getName());
+        assertEquals("ADMIN", user.getRoles().iterator().next().getName());
     }
 
     @Test
     void updatesProfileFieldsAndSavesTheProfile() {
-        loginAs(userId.toString(), "ROLE_USER_FREE");
+        loginAs(userId.toString(), "ROLE_USER");
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 
         service.updateUser(userId, UpdateUserRequest.builder()
