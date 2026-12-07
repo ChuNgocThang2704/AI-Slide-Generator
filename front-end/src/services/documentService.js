@@ -139,15 +139,6 @@ export const projectService = {
     return response.data;
   },
 
-  // Cập nhật 1 slide page
-  async updateSlidePage(projectId, pageId, updates) {
-    const response = await apiClient.post(
-      `/document/projects/${projectId}/pages/${pageId}`,
-      updates
-    );
-    return normalizeApiResponse(response.data);
-  },
-
   // Sync batch slide pages (cập nhật nhiều slides cùng lúc)
   async syncSlidePages(projectId, pageUpdates) {
     const response = await apiClient.post(

@@ -74,10 +74,4 @@ export const subscriptionService = {
     const response = await apiClient.get('/subscription/packages');
     return normalizeApiResponse(response.data);
   },
-
-  // Lấy chi tiết gói cước theo code
-  async getPackageByCode(code) {
-    const response = await apiClient.get(`/subscription/packages/${code}`);
-    return normalizeApiResponse(response.data);
-  }
 };

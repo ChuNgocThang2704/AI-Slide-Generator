@@ -50,11 +50,6 @@ const mapUser = (userResponse) => {
 };
 
 export const authService = {
-  async getMe() {
-    const response = await apiClient.get('/users/my-info');
-    return mapUser(normalizeApiResponse(response.data));
-  },
-
   // The picture is already squared and shrunk in the browser; the server checks its type and size again.
   async uploadAvatar(blob) {
     const form = new FormData();
@@ -95,24 +90,14 @@ export const authService = {
     try {
       const response = await apiClient.get('/auth/google/login');
       return normalizeApiResponse(response.data);
-    } catch {
-      try {
-        const fallback = await apiClient.get('/auth/google/url');
-        return normalizeApiResponse(fallback.data);
-      } catch (e) {
-        console.warn('Google Auth URL endpoint failed:', e.message);
-        return { url: '#' };
-      }
+    } catch (e) {
+      console.warn('Google Auth URL endpoint failed:', e.message);
+      return { url: '#' };
     }
   },
 
   async loginWithGoogle(code) {
-    let response;
-    try {
-      response = await apiClient.post('/auth/google/redirect', { code });
-    } catch {
-      response = await apiClient.post('/auth/google/callback', { code });
-    }
+    const response = await apiClient.post('/auth/google/redirect', { code });
     const authData = normalizeApiResponse(response.data);
     if (!authData?.token) {
       throw new Error('Đăng nhập Google thất bại');

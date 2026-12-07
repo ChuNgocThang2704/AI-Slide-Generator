@@ -735,19 +735,6 @@ public class UserSubscriptionService {
         return featureKey;
     }
 
-    public Map<String, Object> getSubscriptionStats() {
-        log.info("[subscription-service] Đang tính toán dữ liệu thống kê subscription...");
-        long activeCount = subscriptionRepository.countActiveSubscriptions();
-        BigDecimal revVnd = subscriptionRepository.sumTotalRevenueVnd();
-        BigDecimal revUsd = subscriptionRepository.sumTotalRevenueUsd();
-
-        Map<String, Object> stats = new HashMap<>();
-        stats.put("activeSubscriptionsCount", activeCount);
-        stats.put("totalRevenueVnd", revVnd != null ? revVnd.doubleValue() : 0.0);
-        stats.put("totalRevenueUsd", revUsd != null ? revUsd.doubleValue() : 0.0);
-        return stats;
-    }
-
     public Map<String, Object> getSubscriptionStatsInRange(Instant start, Instant end) {
         log.info("[subscription-service] Đang tính toán dữ liệu thống kê subscription theo khoảng thời gian...");
         Duration rangeDuration = Duration.between(start, end);

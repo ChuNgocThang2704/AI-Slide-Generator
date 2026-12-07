@@ -261,5 +261,3 @@ export function TiptapInlineEditor({
     </>
   );
 }
-
-export const useTiptapEditor = null;

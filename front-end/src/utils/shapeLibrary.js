@@ -48,8 +48,6 @@ export const SHAPE_CATALOG = [
   { id: 'corner', label: 'Góc', kind: 'polygon', points: [[0, 0], [100, 0], [100, 9], [9, 9], [9, 100], [0, 100]], size: [34, 34], pptx: null, hidden: true },
 ];
 
-export const PICKER_SHAPES = SHAPE_CATALOG.filter((shape) => !shape.hidden);
-
 export const shapeInfo = (shape) => SHAPE_CATALOG.find((item) => item.id === shape) || SHAPE_CATALOG[0];
 
 export const ICON_NAMES = [
