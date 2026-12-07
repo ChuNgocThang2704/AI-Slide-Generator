@@ -56,6 +56,13 @@ public class InternalSubscriptionController {
                 .build();
     }
 
+    @PostMapping("/users/{userId}/deactivate")
+    public ApiResponse<Integer> deactivateUser(@PathVariable UUID userId) {
+        return ApiResponse.<Integer>builder()
+                .data(subscriptionService.deactivateUserSubscriptions(userId))
+                .build();
+    }
+
     @PostMapping("/payment-callback")
     public ApiResponse<Void> handlePaymentCallback(
             @RequestParam Long orderCode,

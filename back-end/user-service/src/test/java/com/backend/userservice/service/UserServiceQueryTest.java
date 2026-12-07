@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.dto.request.UserSearchRequest;
 import com.backend.userservice.dto.response.UserPagination;
 import com.backend.userservice.dto.response.UserResponse;
@@ -49,13 +50,14 @@ class UserServiceQueryTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock RoleRepository roleRepository;
     @Mock StringRedisTemplate redisTemplate;
+    @Mock SubscriptionClient subscriptionClient;
     @Mock ValueOperations<String, String> valueOperations;
 
     UserService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
+        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate, subscriptionClient);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     }
 

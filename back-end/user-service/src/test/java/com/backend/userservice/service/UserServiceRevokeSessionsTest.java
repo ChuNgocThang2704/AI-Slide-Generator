@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.repository.RoleRepository;
 import com.backend.userservice.repository.UserProfileRepository;
 import com.backend.userservice.repository.UserRepository;
@@ -32,13 +33,14 @@ class UserServiceRevokeSessionsTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock RoleRepository roleRepository;
     @Mock StringRedisTemplate redisTemplate;
+    @Mock SubscriptionClient subscriptionClient;
     @Mock ValueOperations<String, String> valueOperations;
 
     UserService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
+        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate, subscriptionClient);
         ReflectionTestUtils.setField(service, "sessionMarkTtlSeconds", 36000L);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     }

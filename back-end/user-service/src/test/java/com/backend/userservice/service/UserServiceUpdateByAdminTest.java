@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.dto.response.RoleResponse;
 import com.backend.userservice.dto.response.UserResponse;
@@ -39,13 +40,14 @@ class UserServiceUpdateByAdminTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock RoleRepository roleRepository;
     @Mock StringRedisTemplate redisTemplate;
+    @Mock SubscriptionClient subscriptionClient;
 
     UserService service;
     final UUID userId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
+        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate, subscriptionClient);
     }
 
     private Set<String> roleNames(UserResponse response) {

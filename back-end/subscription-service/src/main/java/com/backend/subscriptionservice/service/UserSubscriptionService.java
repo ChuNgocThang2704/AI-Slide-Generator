@@ -364,6 +364,33 @@ public class UserSubscriptionService {
         saveHistoryLog(userId, Constants.SUBSCRIPTION_ACTION.CANCEL, null, "User requested cancellation");
     }
 
+    /**
+     * Ends every subscription of a deleted user (active, canceled or awaiting payment). Uses EXPIRED rather than
+     * CANCELED so the expiry job does not pick the row up and hand the user a new Free plan. Safe to call again.
+     */
+    @Transactional
+    public int deactivateUserSubscriptions(UUID userId) {
+        List<UserSubscription> subscriptions = new ArrayList<>();
+        for (int status : new int[] {
+                Constants.SUBSCRIPTION_STATUS.ACTIVE,
+                Constants.SUBSCRIPTION_STATUS.CANCELED,
+                Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT}) {
+            subscriptions.addAll(subscriptionRepository.findAllByUserIdAndStatus(userId, status));
+        }
+        for (UserSubscription subscription : subscriptions) {
+            if (subscription.getStatus() == Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT) {
+                subscription.setPaymentStatus(Constants.PAYMENT_STATUS.EXPIRED);
+            }
+            subscription.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
+            subscriptionRepository.save(subscription);
+        }
+        if (!subscriptions.isEmpty()) {
+            saveHistoryLog(userId, Constants.SUBSCRIPTION_ACTION.CANCEL, null, "Account deleted");
+        }
+        log.info("[subscription-service] Ended {} subscription(s) of deleted user {}", subscriptions.size(), userId);
+        return subscriptions.size();
+    }
+
     @Transactional
     public void reactivate(UUID userId) {
         UserSubscription sub = subscriptionRepository.findActiveOrCanceledNotExpired(userId, LocalDateTime.now())
