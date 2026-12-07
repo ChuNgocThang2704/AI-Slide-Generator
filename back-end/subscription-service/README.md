@@ -80,8 +80,8 @@ Mọi bảng có cột audit (`created_at`, `updated_at`, `created_by`, `updated
 | POST | `/users/payments/{orderCode}/verify` | Kiểm tra và kích hoạt đơn |
 | GET | `/users/payments/{orderCode}/status` | Trạng thái đơn |
 | POST | `/users/cancel`, `/users/reactivate` | Hủy, bật lại gia hạn |
-| POST | `/users/admin/package-codes` | Lấy mã gói người dùng |
-| POST/PUT/DELETE | `/admin/packages...`, `/admin/packages/{id}/features...` | Quản lý gói và quyền lợi |
+| POST | `/users/admin/package-codes` | Lấy mã gói người dùng (cần quyền hạn `PACKAGE_MANAGE`) |
+| POST/PUT/DELETE | `/admin/packages...`, `/admin/packages/{id}/features...` | Quản lý gói và quyền lợi (cần quyền hạn `PACKAGE_MANAGE`) |
 | GET | `/internal/quota/check` |Kiểm tra hạn mức |
 | POST | `/internal/quota/consume`, `/internal/quota/revert` | Trừ, hoàn hạn mức |
 | GET | `/internal/users/{userId}/status` | Gói và vai trò hiệu lực của người dùng |
