@@ -24,7 +24,6 @@ import com.backend.userservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -153,7 +152,7 @@ public class UserService {
             user.setEmailVerified(request.getEmailVerified());
         }
         if (request.getRoles() != null) {
-            user.setRoles(resolveAdminRolesWithoutChangingPlan(user.getRoles(), request.getRoles()));
+            user.setRoles(resolveRoles(request.getRoles()));
         }
 
         UserProfileEntity profile = user.getProfile();
@@ -222,14 +221,13 @@ public class UserService {
         if (request.getPhoneNumber() != null) {
             profile.setPhoneNumber(request.getPhoneNumber());
         }
-        // Chỉ quản trị viên được đổi vai trò; nếu không, người dùng có thể tự cấp ADMIN/ULTRA
+        // Chỉ quản trị viên được đổi vai trò; nếu không, người dùng có thể tự cấp ADMIN
         // bằng cách gửi yêu cầu cập nhật cho chính id của mình (endpoint này mở cho cả chủ tài khoản).
         if (request.getRoles() != null && !request.getRoles().isEmpty()) {
             if (!isAdmin()) {
                 throw new AppException(ErrorCode.UNAUTHORIZED);
             }
-            List<RoleEntity> roles = roleRepository.findAllById(request.getRoles());
-            user.setRoles(new HashSet<>(roles));
+            user.setRoles(resolveRoles(request.getRoles()));
         }
 
         UserEntity savedUser = userRepository.save(user);
@@ -345,33 +343,23 @@ public class UserService {
         return userRepository.countByEmailVerifiedFalse();
     }
 
+    /**
+     * Mỗi tài khoản mang đúng một vai trò: ADMIN nếu yêu cầu có ADMIN, còn lại là USER.
+     * Tên vai trò khác USER và ADMIN bị từ chối.
+     */
     private Set<RoleEntity> resolveRoles(List<String> requestedRoles) {
-        List<String> roleNames = requestedRoles == null || requestedRoles.isEmpty()
-                ? List.of(RoleEnum.USER_FREE.name())
-                : requestedRoles.stream().distinct().toList();
-        List<RoleEntity> roles = roleRepository.findAllById(roleNames);
-        if (roles.size() != roleNames.size()) {
+        List<String> requested = requestedRoles == null ? List.of() : requestedRoles;
+        boolean unknownRole = requested.stream()
+                .anyMatch(name -> !RoleEnum.USER.name().equals(name) && !RoleEnum.ADMIN.name().equals(name));
+        if (unknownRole) {
+            throw new AppException(ErrorCode.ROLE_NOT_FOUND);
+        }
+        String roleName = requested.contains(RoleEnum.ADMIN.name()) ? RoleEnum.ADMIN.name() : RoleEnum.USER.name();
+        List<RoleEntity> roles = roleRepository.findAllById(List.of(roleName));
+        if (roles.isEmpty()) {
             throw new AppException(ErrorCode.ROLE_NOT_FOUND);
         }
         return new HashSet<>(roles);
-    }
-
-    private Set<RoleEntity> resolveAdminRolesWithoutChangingPlan(
-            Set<RoleEntity> currentRoles,
-            List<String> requestedRoles
-    ) {
-        List<String> preservedRoles = currentRoles.stream()
-                .map(RoleEntity::getName)
-                .filter(roleName -> !RoleEnum.ADMIN.name().equals(roleName))
-                .toList();
-
-        List<String> roleNames = new ArrayList<>(preservedRoles.isEmpty()
-                ? List.of(RoleEnum.USER_FREE.name())
-                : preservedRoles);
-        if (requestedRoles.stream().anyMatch(RoleEnum.ADMIN.name()::equals)) {
-            roleNames.add(RoleEnum.ADMIN.name());
-        }
-        return resolveRoles(roleNames);
     }
 
     private String normalizeEmail(String email) {
