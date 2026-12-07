@@ -40,7 +40,7 @@ Khi tải một tệp `.pptx` (`POST /custom`), dịch vụ:
 - Mẫu `CUSTOM_PPTX` và `GENERATED_THEME` là **riêng tư**: chỉ người tạo (`created_by`) xem, khớp và xóa được. Người khác truy cập sẽ nhận `TEMPLATE_NOT_FOUND`.
 - Danh sách `GET /get-all` gồm mẫu dùng chung và mẫu riêng của người đang đăng nhập. `GET /public` chỉ gồm mẫu dùng chung.
 - Hình ảnh của mẫu được tải công khai theo `id` ngẫu nhiên (UUID) để thẻ `<img>` hiển thị được.
-- Hiện **chưa có kiểm tra vai trò ADMIN** ở các API tạo, sửa mẫu dùng chung và danh mục: mọi người dùng đã đăng nhập đều gọi được. Việc xóa thì chỉ áp dụng cho mẫu riêng của chính chủ.
+- Tạo và sửa mẫu qua `POST /save`, tạo, sửa và xóa danh mục chỉ dành cho **quản trị viên** (`ROLE_ADMIN`); người dùng thường nhận `403`. API xóa mẫu chỉ áp dụng cho mẫu riêng của chính chủ.
 
 ---
 
