@@ -38,7 +38,7 @@ from services.tasks.runner import submit_task
 
 router = APIRouter(prefix="/api", tags=["generation"])
 
-_ACCEPTED_FILES = {".docx", ".pdf", ".txt"}
+_ACCEPTED_FILES = {".docx", ".pdf"}
 
 
 def _flag(value: Optional[str]) -> bool:
@@ -80,7 +80,7 @@ async def generate_slide_spec(
     if file:
         file_ext = Path(file.filename).suffix.lower()
         if file_ext not in _ACCEPTED_FILES:
-            raise AppError(ErrorCode.UNSUPPORTED_FILE, "Chỉ hỗ trợ file .docx, .pdf hoặc .txt.")
+            raise AppError(ErrorCode.UNSUPPORTED_FILE, "Chỉ hỗ trợ file .docx hoặc .pdf.")
         file_path = UPLOAD_DIR / f"{task_id}{file_ext}"
         file_path.write_bytes(await file.read())
         file_content = await file_processor.process_file(file_path)

@@ -1,5 +1,5 @@
 """Phần riêng của bài giảng: gợi ý lập dàn ý theo vai trò sư phạm, đánh dấu trang nguồn của từng slide, và chia
-tài liệu không có số trang (DOCX, TXT) thành các phần để tìm kiếm và trích đều cả tài liệu.
+tài liệu không có số trang (DOCX) thành các phần để tìm kiếm và trích đều cả tài liệu.
 """
 
 from __future__ import annotations
@@ -354,7 +354,7 @@ def has_source_pages(source_text: str) -> bool:
 
 
 def with_section_markers(source_text: str, *, words_per_section: int = 400) -> str:
-    """Chia văn bản không có trang (DOCX, TXT) thành các mục khoảng `words_per_section` từ, cắt ở ranh giới đoạn văn,
+    """Chia văn bản không có trang (DOCX) thành các mục khoảng `words_per_section` từ, cắt ở ranh giới đoạn văn,
     và đánh dấu mỗi mục như một trang, để bước tìm phần liên quan (BM25, vector, AI chọn trang) chạy được như với PDF."""
     sections: List[str] = []
     current: List[str] = []

@@ -73,8 +73,7 @@ export const projectService = {
     return normalizeApiResponse(response.data);
   },
 
-  // Creates a project straight from an already-parsed file (see templateService.importSlides),
-  // with no AI generation step — its slides are filled right after via syncSlidePages.
+  // Tạo bài rỗng không qua AI (dùng khi nhân bản); các trang được gửi ngay sau đó qua syncSlidePages.
   async createImported(name, templateId) {
     const response = await apiClient.post('/document/projects/import', { name, templateId });
     return normalizeApiResponse(response.data);

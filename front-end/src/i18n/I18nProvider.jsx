@@ -225,8 +225,6 @@ const ENGLISH = {
 
   'Xin chào,': 'Hello,',
   'Quản lý tất cả bài thuyết trình của bạn tại đây': 'Manage all your presentations in one place.',
-  'Mở file PPTX có sẵn': 'Open an existing PPTX',
-  'Đang mở...': 'Opening...',
   'Tạo slide mới': 'New presentation',
   'Tổng bài thuyết trình': 'Total presentations',
   'Bài trên trang này': 'Presentations on this page',

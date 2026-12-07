@@ -217,8 +217,6 @@ public class AiService {
                     contentType = "application/pdf";
                 } else if (nameToUse.toLowerCase().endsWith(".docx")) {
                     contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-                } else if (nameToUse.toLowerCase().endsWith(".txt")) {
-                    contentType = "text/plain";
                 }
 
                 HttpHeaders fileHeaders = new HttpHeaders();

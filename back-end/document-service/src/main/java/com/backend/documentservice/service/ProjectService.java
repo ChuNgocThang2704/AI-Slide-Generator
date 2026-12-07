@@ -248,14 +248,14 @@ public class ProjectService {
     }
 
     /**
-     * Tạo bài từ file PPTX giao diện đã đọc sẵn, không qua AI; các trang được gửi ngay sau đó qua syncSlidePages.
-     * Nút nhập PPTX hiện đang tắt. Xóa cache để bài mới hiện ngay trong danh sách.
+     * Tạo bài rỗng không qua AI, dùng khi nhân bản một bài; các trang được gửi ngay sau đó qua syncSlidePages.
+     * Xóa cache để bài mới hiện ngay trong danh sách.
      */
     @CacheEvict(allEntries = true)
     public ProjectResponse createImportedProject(UUID ownerId, ProjectImportRequest request) {
-        log.info("[document-service] tạo project từ file đã import cho user: {}", ownerId);
+        log.info("[document-service] tạo project rỗng cho user: {}", ownerId);
         Project project = Project.builder()
-                .name(firstNonBlank(request.getName(), "Bài trình chiếu đã mở"))
+                .name(firstNonBlank(request.getName(), "Bài trình chiếu"))
                 .ownerId(ownerId)
                 .templateId(request.getTemplateId())
                 .status(Constants.PROJECT_STATUS.DONE)

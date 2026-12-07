@@ -293,7 +293,7 @@ class ContentExtractor(
             return source
 
         if not has_source_pages(source):
-            # DOCX and TXT have no pages: give them sections, so the page-aware search below can run; the markers are
+            # DOCX has no pages: give them sections, so the page-aware search below can run; the markers are
             # removed again, so no slide cites a page the file does not have.
             marked = with_section_markers(source)
             if has_source_pages(marked):

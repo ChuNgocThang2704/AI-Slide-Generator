@@ -139,7 +139,7 @@ public class DocumentController {
                 .build();
     }
 
-    /** Tạo bài từ file PPTX đã đọc sẵn ở giao diện (nút nhập PPTX hiện đang tắt). */
+    /** Tạo bài rỗng không qua AI; giao diện dùng khi nhân bản một bài, rồi gửi các trang qua syncSlidePages. */
     @PostMapping("/projects/import")
     public ApiResponse<ProjectResponse> createImportedProject(@RequestBody ProjectImportRequest request) {
         return ApiResponse.<ProjectResponse>builder()

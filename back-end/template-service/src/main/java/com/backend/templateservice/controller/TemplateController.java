@@ -6,7 +6,6 @@ import com.backend.templateservice.dto.response.ApiResponse;
 import com.backend.templateservice.dto.response.PageResponse;
 import com.backend.templateservice.dto.response.TemplateResponse;
 import com.backend.templateservice.dto.response.TemplateMatchResponse;
-import com.backend.templateservice.dto.response.TemplateImportResponse;
 import com.backend.templateservice.service.PowerPointTemplateParser;
 import com.backend.templateservice.service.TemplateService;
 import lombok.RequiredArgsConstructor;
@@ -42,13 +41,6 @@ public class TemplateController {
     ) {
         return ApiResponse.<TemplateResponse>builder()
                 .data(templateService.uploadCustomTemplate(file, name))
-                .build();
-    }
-
-    @PostMapping(value = "/import", consumes = "multipart/form-data")
-    public ApiResponse<TemplateImportResponse> importSlides(@RequestParam("file") MultipartFile file) {
-        return ApiResponse.<TemplateImportResponse>builder()
-                .data(templateService.importSlides(file))
                 .build();
     }
 

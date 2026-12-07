@@ -113,8 +113,6 @@ async function formatPagesWithTemplate(pages, templateId, force = false, sourceT
   return Promise.all(pages.map(async (page) => {
     const formatted = page.type ? page : formatSlidePage(page);
     if (!force && formatted.elements?.some((element) => element.templateStyleOnly)) return formatted;
-    // A slide opened from a PPTX is already laid out exactly as in the file.
-    if (!force && formatted.richText?._imported) return formatted;
     const current = prepareTemplateContent(formatted, sourceTheme);
     const match = await templateService.match(templateId, current);
     return applyCustomTemplateResult(current, match, sourceTheme);

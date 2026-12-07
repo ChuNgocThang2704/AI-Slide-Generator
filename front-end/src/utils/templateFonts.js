@@ -1,6 +1,6 @@
 // Fonts an uploaded template can ask for versus the fonts this app actually loads.
 // A PowerPoint/Canva font that is not installed in the browser silently falls back
-// to a serif default, which is what made imported decks look wrong. Unknown fonts
+// to a serif default, which is what made PowerPoint templates look wrong. Unknown fonts
 // are mapped to the closest loaded family by name and style, all with Vietnamese support.
 
 const SANS = "'Plus Jakarta Sans', sans-serif";

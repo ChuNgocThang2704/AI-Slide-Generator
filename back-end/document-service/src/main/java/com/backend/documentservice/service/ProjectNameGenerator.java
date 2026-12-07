@@ -103,7 +103,7 @@ public final class ProjectNameGenerator {
 
         if (fileName != null && !fileName.isBlank()) {
             String cleanFileName = fileName
-                    .replaceFirst("(?i)\\.(pdf|docx?|pptx?|txt)$", "")
+                    .replaceFirst("(?i)\\.(pdf|docx?|pptx?)$", "")
                     .replaceAll("[_-]+", " ")
                     .replaceAll("\\s+", " ")
                     .trim();

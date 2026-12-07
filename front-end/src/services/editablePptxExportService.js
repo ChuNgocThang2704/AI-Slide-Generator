@@ -96,8 +96,6 @@ function htmlText(value) {
   return (holder.innerText || holder.textContent || '').replace(/\u00a0/g, ' ').trim();
 }
 
-const BULLET_CODES = { 'bu-box': '2751', 'bu-arrow': '27A2', 'bu-circle': '25CB', 'bu-square': '25AA', 'bu-diamond': '2756', 'bu-check': '2713', 'bu-dash': '2013' };
-
 // A CSS colour (hex or rgb()) as the six hex digits PowerPoint wants, or null.
 function cssHex(value) {
   const text = String(value || '').trim();
@@ -144,7 +142,7 @@ function inlineRuns(node, format, runs) {
 }
 
 // The text of a box as PowerPoint paragraphs: one per block, one per list item, nested lists as
-// levels with the bullet each list class stands for, and every run with its own formatting.
+// levels with bullets or numbers, and every run with its own formatting.
 // (Reading the box as one string glued paragraphs together, and pptxgenjs ignores `{ type: 'ul' }`.)
 function textRuns(value) {
   const holder = document.createElement('div');
@@ -170,12 +168,11 @@ function textRuns(value) {
   const walkList = (list, level) => {
     const ordered = list.tagName === 'OL';
     const plain = list.classList.contains('slide-plain');
-    const code = BULLET_CODES[Array.from(list.classList).find((name) => BULLET_CODES[name])];
     Array.from(list.children).forEach((item) => {
       if (item.tagName !== 'LI') return;
       addParagraph(item, {
         level,
-        ...(plain ? {} : { bullet: ordered ? { type: 'number' } : code ? { characterCode: code, indent: 22 } : { indent: 22 } }),
+        ...(plain ? {} : { bullet: ordered ? { type: 'number' } : { indent: 22 } }),
       });
       Array.from(item.children).forEach((nested) => {
         if (nested.tagName === 'UL' || nested.tagName === 'OL') walkList(nested, level + 1);

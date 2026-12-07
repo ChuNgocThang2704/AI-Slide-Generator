@@ -1,4 +1,4 @@
-"""Xử lý file: docx, pdf, txt"""
+"""Xử lý file: docx, pdf"""
 from pathlib import Path
 from docx import Document
 from typing import Union
@@ -146,8 +146,6 @@ class FileProcessor:
             return await self._process_docx(file_path)
         elif extension == ".pdf":
             return await self._process_pdf(file_path)
-        elif extension == ".txt":
-            return await self._process_txt(file_path)
         else:
             raise ValueError(f"Unsupported file type: {extension}")
     
@@ -272,24 +270,8 @@ class FileProcessor:
         if len(cleaned.strip()) < 100:
             raise ValueError(
                 "PDF này có vẻ là file scan hoặc không có text layer nên không trích xuất được nội dung. "
-                "Vui lòng dùng PDF có text layer, DOCX hoặc TXT."
+                "Vui lòng dùng PDF có text layer hoặc DOCX."
             )
         # Validate chất lượng — cảnh báo nhưng không chặn (vẫn trả về để pipeline cố gắng xử lý)
         self._validate_extraction_quality(cleaned)
         return cleaned
-
-    async def _process_txt(self, file_path: Path) -> str:
-        """Xử lý file TXT"""
-        def _read_text() -> str:
-            """Đọc file văn bản, thử các bảng mã UTF-8."""
-            for enc in ("utf-8", "utf-8-sig"):
-                try:
-                    with open(file_path, "r", encoding=enc) as f:
-                        return f.read()
-                except UnicodeDecodeError:
-                    continue
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-                return f.read()
-
-        raw = await asyncio.to_thread(_read_text)
-        return self._clean_extracted_text(raw)
