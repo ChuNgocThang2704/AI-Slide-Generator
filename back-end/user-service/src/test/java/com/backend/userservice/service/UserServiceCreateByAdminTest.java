@@ -61,12 +61,12 @@ class UserServiceCreateByAdminTest {
         when(userRepository.existsByEmail("a@x.com")).thenReturn(false);
         when(userRepository.findByUsername("a")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret1")).thenReturn("HASH");
-        when(roleRepository.findAllById(List.of("USER_FREE"))).thenReturn(List.of(UserFixtures.role("USER_FREE")));
+        when(roleRepository.findAllById(List.of("USER"))).thenReturn(List.of(UserFixtures.role("USER")));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
     }
 
     @Test
-    void createsAccountWithNormalisedEmailEncodedPasswordAndDefaultPlan() {
+    void createsAccountWithNormalisedEmailEncodedPasswordAndUserRole() {
         stubHappyPath();
 
         UserResponse response = service.createUserByAdmin(request("  A@X.com "));
@@ -81,7 +81,7 @@ class UserServiceCreateByAdminTest {
         assertTrue(user.isEmailVerified());
         assertEquals("Nguyễn Văn A", user.getProfile().getFullName());
         assertEquals("a@x.com", response.getEmail());
-        assertEquals(Set.of("USER_FREE"),
+        assertEquals(Set.of("USER"),
                 response.getRoles().stream().map(RoleResponse::getName).collect(Collectors.toSet()));
     }
 
@@ -96,18 +96,33 @@ class UserServiceCreateByAdminTest {
     }
 
     @Test
-    void rejectsARoleThatDoesNotExist() {
+    void rejectsARoleOtherThanUserOrAdmin() {
         when(userRepository.existsByEmail("a@x.com")).thenReturn(false);
         when(userRepository.findByUsername("a")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret1")).thenReturn("HASH");
         AdminCreateUserRequest request = request("a@x.com");
-        request.setRoles(List.of("USER_PRO", "NO_SUCH_ROLE"));
-        when(roleRepository.findAllById(List.of("USER_PRO", "NO_SUCH_ROLE")))
-                .thenReturn(List.of(UserFixtures.role("USER_PRO")));
+        request.setRoles(List.of("USER_PRO"));
 
         AppException error = assertThrows(AppException.class, () -> service.createUserByAdmin(request));
 
         assertEquals(ErrorCode.ROLE_NOT_FOUND, error.getErrorCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void anAdminGetsOnlyTheAdminRole() {
+        when(userRepository.existsByEmail("a@x.com")).thenReturn(false);
+        when(userRepository.findByUsername("a")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("secret1")).thenReturn("HASH");
+        when(roleRepository.findAllById(List.of("ADMIN"))).thenReturn(List.of(UserFixtures.role("ADMIN")));
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
+        AdminCreateUserRequest request = request("a@x.com");
+        request.setRoles(List.of("USER", "ADMIN"));
+
+        UserResponse response = service.createUserByAdmin(request);
+
+        assertEquals(Set.of("ADMIN"),
+                response.getRoles().stream().map(RoleResponse::getName).collect(Collectors.toSet()));
     }
 
     @Test
@@ -115,7 +130,7 @@ class UserServiceCreateByAdminTest {
         when(userRepository.existsByEmail("a@x.com")).thenReturn(false);
         when(userRepository.findByUsername("a")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret1")).thenReturn("HASH");
-        when(roleRepository.findAllById(List.of("USER_FREE"))).thenReturn(List.of(UserFixtures.role("USER_FREE")));
+        when(roleRepository.findAllById(List.of("USER"))).thenReturn(List.of(UserFixtures.role("USER")));
         when(userRepository.save(any(UserEntity.class))).thenThrow(new DataIntegrityViolationException("dup"));
 
         AppException error = assertThrows(AppException.class, () -> service.createUserByAdmin(request("a@x.com")));
@@ -129,7 +144,7 @@ class UserServiceCreateByAdminTest {
         when(userRepository.findByUsername("a")).thenReturn(Optional.of(UserFixtures.user(null, "a@y.com")));
         when(userRepository.findByUsername("a_1")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret1")).thenReturn("HASH");
-        when(roleRepository.findAllById(List.of("USER_FREE"))).thenReturn(List.of(UserFixtures.role("USER_FREE")));
+        when(roleRepository.findAllById(List.of("USER"))).thenReturn(List.of(UserFixtures.role("USER")));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 
         service.createUserByAdmin(request("a@x.com"));

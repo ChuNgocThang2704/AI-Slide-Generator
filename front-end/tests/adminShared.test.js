@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatCurrency, getPackageMeta, getUserStatusMeta, isAdminMember, packageTone, paginationOf,
-  planRoleOf, roleNamesOf, toLocalDateInput,
+  roleNamesOf, toLocalDateInput,
 } from '../src/pages/admin/adminShared.js';
 
 test('toLocalDateInput pads month and day', () => {
@@ -28,12 +28,11 @@ test('package meta and tone resolve codes and Vietnamese names', () => {
 });
 
 test('member roles come from name or code', () => {
-  const member = { roles: [{ name: 'ADMIN' }, { code: 'USER_PRO' }, {}] };
-  assert.deepEqual(roleNamesOf(member), ['ADMIN', 'USER_PRO']);
+  const member = { roles: [{ name: 'ADMIN' }, { code: 'USER' }, {}] };
+  assert.deepEqual(roleNamesOf(member), ['ADMIN', 'USER']);
   assert.equal(isAdminMember(member), true);
-  assert.equal(planRoleOf(member), 'USER_PRO');
-  assert.equal(isAdminMember({ roles: [{ name: 'USER_FREE' }] }), false);
-  assert.equal(planRoleOf({ roles: [{ name: 'ADMIN' }] }), 'USER_FREE');
+  assert.equal(isAdminMember({ roles: [{ name: 'USER' }] }), false);
+  assert.equal(isAdminMember({ roles: [{ name: 'ROLE_ADMIN' }] }), true);
   assert.deepEqual(roleNamesOf(null), []);
 });
 

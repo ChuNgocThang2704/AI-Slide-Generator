@@ -14,7 +14,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/admin")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAuthority('PACKAGE_MANAGE')")
 @RequiredArgsConstructor
 public class AdminSubscriptionController {
 

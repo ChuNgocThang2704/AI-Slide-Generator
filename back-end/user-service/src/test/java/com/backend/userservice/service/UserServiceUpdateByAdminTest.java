@@ -64,8 +64,8 @@ class UserServiceUpdateByAdminTest {
 
     @Test
     void refusesAnEmailBelongingToAnotherAccount() {
-        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
-        UserEntity other = UserFixtures.user(UUID.randomUUID(), "taken@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
+        UserEntity other = UserFixtures.user(UUID.randomUUID(), "taken@x.com", UserFixtures.role("USER"));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(userRepository.findByEmail("taken@x.com")).thenReturn(Optional.of(other));
 
@@ -78,7 +78,7 @@ class UserServiceUpdateByAdminTest {
 
     @Test
     void allowsKeepingTheSameEmailAndHashesANewPassword() {
-        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(userRepository.findByEmail("me@x.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.encode("newpass")).thenReturn("NEWHASH");
@@ -92,7 +92,7 @@ class UserServiceUpdateByAdminTest {
 
     @Test
     void leavesThePasswordAloneWhenItIsBlank() {
-        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 
@@ -103,51 +103,59 @@ class UserServiceUpdateByAdminTest {
     }
 
     @Test
-    void grantingAdminKeepsTheCurrentPlanRole() {
-        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_PRO"));
+    void grantingAdminReplacesUserWithAdmin() {
+        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(roleRepository.findAllById(List.of("USER_PRO", "ADMIN")))
-                .thenReturn(List.of(UserFixtures.role("USER_PRO"), UserFixtures.role("ADMIN")));
+        when(roleRepository.findAllById(List.of("ADMIN"))).thenReturn(List.of(UserFixtures.role("ADMIN")));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 
         UserResponse response = service.updateUserByAdmin(userId,
-                AdminUpdateUserRequest.builder().roles(List.of("ADMIN")).build());
+                AdminUpdateUserRequest.builder().roles(List.of("USER", "ADMIN")).build());
 
-        assertEquals(Set.of("USER_PRO", "ADMIN"), roleNames(response));
+        assertEquals(Set.of("ADMIN"), roleNames(response));
     }
 
     @Test
-    void takingAdminAwayLeavesOnlyThePlanRole() {
-        UserEntity user = UserFixtures.user(userId, "me@x.com",
-                UserFixtures.role("USER_ULTRA"), UserFixtures.role("ADMIN"));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(roleRepository.findAllById(List.of("USER_ULTRA")))
-                .thenReturn(List.of(UserFixtures.role("USER_ULTRA")));
-        when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
-
-        UserResponse response = service.updateUserByAdmin(userId,
-                AdminUpdateUserRequest.builder().roles(List.of("USER_ULTRA")).build());
-
-        assertEquals(Set.of("USER_ULTRA"), roleNames(response));
-    }
-
-    @Test
-    void anAdminOnlyAccountFallsBackToTheFreePlanWhenAdminIsRemoved() {
+    void takingAdminAwayLeavesUser() {
         UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("ADMIN"));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(roleRepository.findAllById(List.of("USER_FREE")))
-                .thenReturn(List.of(UserFixtures.role("USER_FREE")));
+        when(roleRepository.findAllById(List.of("USER"))).thenReturn(List.of(UserFixtures.role("USER")));
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
+
+        UserResponse response = service.updateUserByAdmin(userId,
+                AdminUpdateUserRequest.builder().roles(List.of("USER")).build());
+
+        assertEquals(Set.of("USER"), roleNames(response));
+    }
+
+    @Test
+    void anEmptyRoleListMeansUser() {
+        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("ADMIN"));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(roleRepository.findAllById(List.of("USER"))).thenReturn(List.of(UserFixtures.role("USER")));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 
         UserResponse response = service.updateUserByAdmin(userId,
                 AdminUpdateUserRequest.builder().roles(List.of()).build());
 
-        assertEquals(Set.of("USER_FREE"), roleNames(response));
+        assertEquals(Set.of("USER"), roleNames(response));
+    }
+
+    @Test
+    void refusesALegacyPlanRole() {
+        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        AppException error = assertThrows(AppException.class, () -> service.updateUserByAdmin(userId,
+                AdminUpdateUserRequest.builder().roles(List.of("USER_ULTRA")).build()));
+
+        assertEquals(ErrorCode.ROLE_NOT_FOUND, error.getErrorCode());
+        verify(userRepository, never()).save(any());
     }
 
     @Test
     void trimsProfileFieldsAndClearsBlankOnes() {
-        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(userRepository.save(any(UserEntity.class))).thenAnswer(call -> call.getArgument(0));
 

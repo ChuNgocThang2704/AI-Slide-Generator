@@ -8,7 +8,7 @@ import { adminService } from '../../services/adminService';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   USER_STATUS_META, emptyUserForm, formatLastLogin, getPackageMeta, getUserStatusMeta,
-  initialUserFilters, isAdminMember, paginationOf, planRoleOf, roleNamesOf,
+  initialUserFilters, isAdminMember, paginationOf,
 } from './adminShared.js';
 import AdminPageFrame from './AdminPageFrame.jsx';
 import './Admin.css';
@@ -35,7 +35,7 @@ export default function AdminUsersPage() {
   const [roleSavingId, setRoleSavingId] = useState(null);
   const adminCount = usersList.filter(isAdminMember).length;
 
-  // Admin is added to or removed from the member's roles; their plan role (USER_FREE/PRO/ULTRA) stays.
+  // Each account has exactly one role: ADMIN or USER. The plan (Free/Pro/Ultra) lives in subscription-service.
   const handleRoleChange = async (member, makeAdmin) => {
     if (isAdminMember(member) === makeAdmin) return;
     const name = member.profile?.fullName || member.fullName || member.username || member.email;
@@ -48,8 +48,7 @@ export default function AdminUsersPage() {
       danger: !makeAdmin,
     });
     if (!confirmed) return;
-    const others = roleNamesOf(member).filter((role) => role !== 'ADMIN' && role !== 'ROLE_ADMIN');
-    const roles = makeAdmin ? [...others, 'ADMIN'] : (others.length ? others : ['USER_FREE']);
+    const roles = makeAdmin ? ['ADMIN'] : ['USER'];
     setRoleSavingId(member.id);
     try {
       const updated = await adminService.updateUserRoles(member.id, roles);
@@ -104,7 +103,6 @@ export default function AdminUsersPage() {
     avatarUrl: member.profile?.avatarUrl || '',
     status: Number(member.status ?? 2),
     emailVerified: Boolean(member.emailVerified),
-    planRole: planRoleOf(member),
     isAdmin: isAdminMember(member)
   });
 
@@ -185,8 +183,8 @@ export default function AdminUsersPage() {
       avatarUrl: userForm.avatarUrl.trim() || null,
       status: Number(userForm.status),
       emailVerified: userForm.emailVerified,
-      // Package tiers are managed by subscription/payment flows, not by user administration.
-      roles: [userForm.planRole, ...(userForm.isAdmin ? ['ADMIN'] : [])]
+      // One role per account; package tiers are managed by subscription/payment flows, not by user administration.
+      roles: [userForm.isAdmin ? 'ADMIN' : 'USER']
     };
     if (userForm.password) payload.password = userForm.password;
 

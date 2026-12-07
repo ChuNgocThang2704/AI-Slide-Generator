@@ -23,19 +23,13 @@ const buildAvatarUrl = (name) => {
   return `https://ui-avatars.com/api/?name=${encodeURIComponent(safeName)}&background=6c63ff&color=fff`;
 };
 
-// Đổi người dùng backend (UserResponse) thành đối tượng giao diện dùng: tên, ảnh, gói (free/pro/ultra theo vai trò) và các cờ.
+// Đổi người dùng backend (UserResponse) thành đối tượng giao diện dùng: tên, ảnh, gói và các cờ.
 const mapUser = (userResponse) => {
   if (!userResponse) return null;
 
-  // Gói của người dùng suy ra từ vai trò: USER_ULTRA > USER_PRO > còn lại là free.
-  const roleNames = (userResponse.roles || [])
-    .map((role) => role?.name || role?.code || role)
-    .filter(Boolean);
-  const plan = roleNames.includes('USER_ULTRA')
-    ? 'ultra'
-    : roleNames.includes('USER_PRO')
-      ? 'pro'
-      : 'free';
+  // Vai trò chỉ còn USER hoặc ADMIN, không mang gói. Gói bắt đầu là free và được SubscriptionSync (App.jsx)
+  // thay bằng gói thật lấy từ subscription-service.
+  const plan = 'free';
 
   const name = userResponse.profile?.fullName || userResponse.username || userResponse.email?.split('@')[0] || 'User';
   const avatar = userResponse.profile?.avatarUrl || buildAvatarUrl(name);
