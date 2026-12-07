@@ -57,7 +57,7 @@ public class UserController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('USER_MANAGE')")
     ApiResponse<UserPagination> getUsers(@ModelAttribute UserSearchRequest request) {
         return ApiResponse.<UserPagination>builder()
                 .data(userService.getAllUsers(request))
@@ -65,7 +65,7 @@ public class UserController {
     }
 
     @PostMapping("/admin")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('USER_MANAGE')")
     ApiResponse<UserResponse> createUserByAdmin(@RequestBody @Valid AdminCreateUserRequest request) {
         return ApiResponse.<UserResponse>builder()
                 .data(userService.createUserByAdmin(request))
@@ -73,7 +73,7 @@ public class UserController {
     }
 
     @GetMapping("/admin/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('USER_MANAGE')")
     ApiResponse<UserResponse> getUserByAdmin(@PathVariable UUID userId) {
         return ApiResponse.<UserResponse>builder()
                 .data(userService.getUser(userId.toString()))
@@ -81,7 +81,7 @@ public class UserController {
     }
 
     @PutMapping("/admin/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('USER_MANAGE')")
     ApiResponse<UserResponse> updateUserByAdmin(
             @PathVariable UUID userId,
             @RequestBody @Valid AdminUpdateUserRequest request) {
@@ -92,7 +92,7 @@ public class UserController {
 
     // The JWT subject is the user's id, so authentication.name is that id: an admin, or the user themselves.
     @GetMapping("/{userId}")
-    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.name")
+    @PreAuthorize("hasAuthority('USER_MANAGE') or #userId == authentication.name")
     ApiResponse<UserResponse> getUser(@PathVariable("userId") String userId) {
         return ApiResponse.<UserResponse>builder()
                 .data(userService.getUser(userId))
@@ -107,14 +107,14 @@ public class UserController {
     }
 
     @DeleteMapping("/{userId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('USER_MANAGE')")
     ApiResponse<String> deleteUser(@PathVariable String userId) {
         userService.deleteUser(UUID.fromString(userId));
         return ApiResponse.<String>builder().data("User has been deleted").build();
     }
 
     @PostMapping("/{userId}")
-    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.name")
+    @PreAuthorize("hasAuthority('USER_MANAGE') or #userId == authentication.name")
     ApiResponse<UserResponse> updateUser(@PathVariable String userId, @RequestBody UpdateUserRequest request) {
         return ApiResponse.<UserResponse>builder()
                 .data(userService.updateUser(UUID.fromString(userId), request))

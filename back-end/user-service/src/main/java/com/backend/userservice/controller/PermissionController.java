@@ -15,7 +15,7 @@ import java.util.List;
 @RequestMapping(value = "/permissions")
 @Slf4j
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAuthority('ROLE_MANAGE')")
 public class PermissionController {
     private final PermissionService permissionService;
 

@@ -15,7 +15,7 @@ import lombok.experimental.SuperBuilder;
 @AllArgsConstructor
 @Entity(name = "permissions")
 @Where(clause = "is_active = true")
-@SQLDelete(sql = "UPDATE users SET is_active = false WHERE name = ?")
+@SQLDelete(sql = "UPDATE permissions SET is_active = false WHERE name = ?")
 public class PermissionEntity extends AbstractAuditingEntity<String>{
     @Id
     private String name;

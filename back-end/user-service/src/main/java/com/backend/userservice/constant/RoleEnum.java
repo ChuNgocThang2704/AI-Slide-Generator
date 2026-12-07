@@ -1,8 +1,7 @@
 package com.backend.userservice.constant;
 
+/** Hai vai trò của hệ thống. */
 public enum RoleEnum {
     ADMIN,
-    USER_FREE,
-    USER_PRO,
-    USER_ULTRA,
+    USER,
 }

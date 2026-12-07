@@ -50,11 +50,10 @@ export const packageTone = (value) => {
 
 export const roleNamesOf = (member) => (member?.roles || []).map((role) => role?.name || role?.code).filter(Boolean);
 export const isAdminMember = (member) => roleNamesOf(member).some((name) => name === 'ADMIN' || name === 'ROLE_ADMIN');
-export const planRoleOf = (member) => roleNamesOf(member).find((name) => /^USER_(FREE|PRO|ULTRA)$/.test(name)) || 'USER_FREE';
 
 export const emptyUserForm = {
   fullName: '', email: '', password: '', phoneNumber: '', dateOfBirth: '', avatarUrl: '',
-  status: 2, emailVerified: true, planRole: 'USER_FREE', isAdmin: false
+  status: 2, emailVerified: true, isAdmin: false
 };
 
 export const initialUserFilters = {

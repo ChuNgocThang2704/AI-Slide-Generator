@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.constant.RoleEnum;
 import com.backend.userservice.constant.Status;
 import com.backend.userservice.dto.request.AdminCreateUserRequest;
@@ -24,7 +25,6 @@ import com.backend.userservice.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -49,6 +49,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -61,6 +62,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final RoleRepository roleRepository;
     private final StringRedisTemplate redisTemplate;
+    private final SubscriptionClient subscriptionClient;
 
     /** Redis key the API Gateway reads: tokens issued at or before the stored second no longer work. */
     public static final String SESSION_REVOKED_PREFIX = "USER_REVOKED_";
@@ -153,7 +155,7 @@ public class UserService {
             user.setEmailVerified(request.getEmailVerified());
         }
         if (request.getRoles() != null) {
-            user.setRoles(resolveAdminRolesWithoutChangingPlan(user.getRoles(), request.getRoles()));
+            user.setRoles(resolveRoles(request.getRoles()));
         }
 
         UserProfileEntity profile = user.getProfile();
@@ -222,14 +224,13 @@ public class UserService {
         if (request.getPhoneNumber() != null) {
             profile.setPhoneNumber(request.getPhoneNumber());
         }
-        // Chỉ quản trị viên được đổi vai trò; nếu không, người dùng có thể tự cấp ADMIN/ULTRA
+        // Chỉ quản trị viên được đổi vai trò; nếu không, người dùng có thể tự cấp ADMIN
         // bằng cách gửi yêu cầu cập nhật cho chính id của mình (endpoint này mở cho cả chủ tài khoản).
         if (request.getRoles() != null && !request.getRoles().isEmpty()) {
             if (!isAdmin()) {
                 throw new AppException(ErrorCode.UNAUTHORIZED);
             }
-            List<RoleEntity> roles = roleRepository.findAllById(request.getRoles());
-            user.setRoles(new HashSet<>(roles));
+            user.setRoles(resolveRoles(request.getRoles()));
         }
 
         UserEntity savedUser = userRepository.save(user);
@@ -239,10 +240,17 @@ public class UserService {
         return toUserResponse(savedUser);
     }
 
+    /**
+     * Ends the user's subscriptions in subscription-service first, then soft-deletes the account. If that call
+     * fails nothing is deleted, so the admin can retry. Runs outside a transaction so no DB connection is held
+     * while waiting on the network; each repository call has its own.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void deleteUser(UUID userId) {
         log.info("[user-service] xóa user: {}", userId);
         UserEntity userEntity = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+        subscriptionClient.deactivateUser(userId);
         userRepository.delete(userEntity);
         revokeSessions(userId);
         log.info("[user-service] xóa user thành công: {}", userId);
@@ -345,33 +353,23 @@ public class UserService {
         return userRepository.countByEmailVerifiedFalse();
     }
 
+    /**
+     * Mỗi tài khoản mang đúng một vai trò: ADMIN nếu yêu cầu có ADMIN, còn lại là USER.
+     * Tên vai trò khác USER và ADMIN bị từ chối.
+     */
     private Set<RoleEntity> resolveRoles(List<String> requestedRoles) {
-        List<String> roleNames = requestedRoles == null || requestedRoles.isEmpty()
-                ? List.of(RoleEnum.USER_FREE.name())
-                : requestedRoles.stream().distinct().toList();
-        List<RoleEntity> roles = roleRepository.findAllById(roleNames);
-        if (roles.size() != roleNames.size()) {
+        List<String> requested = requestedRoles == null ? List.of() : requestedRoles;
+        boolean unknownRole = requested.stream()
+                .anyMatch(name -> !RoleEnum.USER.name().equals(name) && !RoleEnum.ADMIN.name().equals(name));
+        if (unknownRole) {
+            throw new AppException(ErrorCode.ROLE_NOT_FOUND);
+        }
+        String roleName = requested.contains(RoleEnum.ADMIN.name()) ? RoleEnum.ADMIN.name() : RoleEnum.USER.name();
+        List<RoleEntity> roles = roleRepository.findAllById(List.of(roleName));
+        if (roles.isEmpty()) {
             throw new AppException(ErrorCode.ROLE_NOT_FOUND);
         }
         return new HashSet<>(roles);
-    }
-
-    private Set<RoleEntity> resolveAdminRolesWithoutChangingPlan(
-            Set<RoleEntity> currentRoles,
-            List<String> requestedRoles
-    ) {
-        List<String> preservedRoles = currentRoles.stream()
-                .map(RoleEntity::getName)
-                .filter(roleName -> !RoleEnum.ADMIN.name().equals(roleName))
-                .toList();
-
-        List<String> roleNames = new ArrayList<>(preservedRoles.isEmpty()
-                ? List.of(RoleEnum.USER_FREE.name())
-                : preservedRoles);
-        if (requestedRoles.stream().anyMatch(RoleEnum.ADMIN.name()::equals)) {
-            roleNames.add(RoleEnum.ADMIN.name());
-        }
-        return resolveRoles(roleNames);
     }
 
     private String normalizeEmail(String email) {

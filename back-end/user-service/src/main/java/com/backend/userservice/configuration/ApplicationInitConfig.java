@@ -1,5 +1,6 @@
 package com.backend.userservice.configuration;
 
+import com.backend.userservice.constant.PermissionEnum;
 import com.backend.userservice.constant.RoleEnum;
 import com.backend.userservice.entity.PermissionEntity;
 import com.backend.userservice.entity.RoleEntity;
@@ -17,6 +18,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.HashSet;
 import java.util.Set;
 
 @Configuration
@@ -26,6 +28,7 @@ public class ApplicationInitConfig {
 
     private final PasswordEncoder passwordEncoder;
     private final PermissionRepository permissionRepository;
+    private final RoleMigration roleMigration;
     @NonFinal
     static final String ADMIN_USER_NAME = "admin";
 
@@ -36,51 +39,29 @@ public class ApplicationInitConfig {
     ApplicationRunner applicationRunner(UserRepository userRepository, RoleRepository roleRepository){
         log.info("Start initializing application... ");
         return args -> {
-            PermissionEntity genBasic = createPermissionIfNotExist("GENERATE_SLIDE_BASIC", "Tạo slide cơ bản (3 slide/ngày)");
-            PermissionEntity genPro = createPermissionIfNotExist("GENERATE_SLIDE_PRO", "Tạo slide nâng cao (20 slide/ngày)");
-            PermissionEntity genUltra = createPermissionIfNotExist("GENERATE_SLIDE_ULTRA", "Tạo slide không giới hạn");
+            // 1. Quyền hạn: bốn quyền quản trị, đều cấp cho vai trò ADMIN.
+            Set<PermissionEntity> adminPermissions = new HashSet<>();
+            for (PermissionEnum permission : PermissionEnum.values()) {
+                adminPermissions.add(createPermissionIfNotExist(permission.name(), permission.getDescription()));
+            }
 
-            PermissionEntity imgSD = createPermissionIfNotExist("GENERATE_IMAGE_SD", "Gen ảnh chất lượng SD (tiết kiệm)");
-            PermissionEntity imgHd = createPermissionIfNotExist("GENERATE_IMAGE_HD", "Gen ảnh chất lượng HD (tốt)");
-            PermissionEntity imgUltra = createPermissionIfNotExist("GENERATE_IMAGE_ULTRA", "Gen ảnh chất lượng Ultra (best)");
-
-            PermissionEntity exportPdf = createPermissionIfNotExist("EXPORT_PDF", "Xuất file PDF");
-            PermissionEntity customTemplate = createPermissionIfNotExist("CUSTOM_TEMPLATE", "Sử dụng mẫu slide tùy chỉnh");
-            PermissionEntity viewHistory = createPermissionIfNotExist("VIEW_HISTORY", "Xem lịch sử tạo slide");
-
-            // 2. Khởi tạo và Gán quyền cho các Role
-
-            // ROLE ADMIN: Full quyền
-            RoleEntity adminRole = roleRepository.findByName("ADMIN").orElseGet(() ->
-                    roleRepository.save(RoleEntity.builder()
-                            .name("ADMIN")
+            // 2. Hai vai trò: ADMIN (quản trị) và USER (người dùng).
+            RoleEntity adminRole = roleRepository.findByName(RoleEnum.ADMIN.name()).orElseGet(() ->
+                    RoleEntity.builder()
+                            .name(RoleEnum.ADMIN.name())
                             .description("Quản trị viên hệ thống")
-                            .permissions(Set.of(genUltra, imgUltra, exportPdf, customTemplate, viewHistory))
+                            .build());
+            adminRole.setPermissions(adminPermissions);
+            adminRole = roleRepository.save(adminRole);
+
+            roleRepository.findByName(RoleEnum.USER.name()).orElseGet(() ->
+                    roleRepository.save(RoleEntity.builder()
+                            .name(RoleEnum.USER.name())
+                            .description("Người dùng")
+                            .permissions(new HashSet<>())
                             .build()));
 
-            // ROLE USER_FREE: 3 slide/ngày, ảnh SD
-            roleRepository.findByName("USER_FREE").orElseGet(() ->
-                    roleRepository.save(RoleEntity.builder()
-                            .name("USER_FREE")
-                            .description("Người dùng miễn phí")
-                            .permissions(Set.of(genBasic, imgSD, viewHistory))
-                            .build()));
-
-            // ROLE USER_PRO: 20 slide/ngày, ảnh HD, Export PDF
-            roleRepository.findByName("USER_PRO").orElseGet(() ->
-                    roleRepository.save(RoleEntity.builder()
-                            .name("USER_PRO")
-                            .description("Người dùng chuyên nghiệp")
-                            .permissions(Set.of(genPro, imgHd, exportPdf, viewHistory))
-                            .build()));
-
-            // ROLE USER_ULTRA: Không giới hạn, Ưu tiên cao
-            roleRepository.findByName("USER_ULTRA").orElseGet(() ->
-                    roleRepository.save(RoleEntity.builder()
-                            .name("USER_ULTRA")
-                            .description("Người dùng đặc biệt")
-                            .permissions(Set.of(genUltra, imgUltra, exportPdf, customTemplate, viewHistory))
-                            .build()));
+            roleMigration.migrate();
 
             // 3. Khởi tạo tài khoản Admin mẫu
             String adminEmail = "admin@aislide.com";

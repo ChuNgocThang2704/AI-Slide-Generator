@@ -18,7 +18,7 @@ User Service quản lý tài khoản của hệ thống tạo slide bằng AI: �
 ## 3. Chức năng chính
 
 ### 3.1. Đăng ký và xác thực email
-1. `POST /auth/register` tạo tài khoản với vai trò `USER_FREE` và trạng thái 0 (mới tạo).
+1. `POST /auth/register` tạo tài khoản với vai trò `USER` và trạng thái 0 (mới tạo).
 2. Hệ thống sinh mã xác thực 8 chữ số, lưu Redis 15 phút và gửi thông điệp loại `REGISTRATION_VERIFY` vào `notification_queue`.
 3. `POST /auth/verify-code` xác nhận mã, đặt `email_verified = true`. `POST /auth/resend-verification` gửi lại mã.
 4. Tài khoản chưa xác thực email không đăng nhập được.
@@ -37,13 +37,21 @@ User Service quản lý tài khoản của hệ thống tạo slide bằng AI: �
 3. `POST /auth/reset-password`: đặt mật khẩu mới trong thời hạn phiên.
 
 ### 3.4. Phân quyền (RBAC)
-- Vai trò hệ thống, được tạo sẵn khi khởi động: `ADMIN`, `USER_FREE`, `USER_PRO`, `USER_ULTRA`.
-- Mỗi người dùng có một vai trò gói cước, có thể thêm `ADMIN`. Hạn mức sử dụng theo gói (số slide mỗi ngày, số lần chỉnh sửa AI...) do subscription-service quản lý; vai trò trong JWT chủ yếu dùng để phân quyền truy cập API.
-- Các API được bảo vệ bằng `@PreAuthorize` (ví dụ `hasRole('ADMIN')`), dựa trên `scope` trong JWT.
+- Hai vai trò, được tạo sẵn khi khởi động: `USER` (người dùng) và `ADMIN` (quản trị viên). Mỗi tài khoản có **đúng một** vai trò.
+- Bốn quyền hạn (`PermissionEnum`), đều cấp cho `ADMIN`; `USER` không có quyền hạn nào:
+
+  | Quyền hạn | Bảo vệ |
+  |---|---|
+  | `USER_MANAGE` | Quản lý thành viên: `/users`, `/users/admin/**`, `DELETE /users/{userId}`; xem/sửa `/users/{userId}` của người khác |
+  | `ROLE_MANAGE` | `/roles/**`, `/permissions/**` |
+  | `PACKAGE_MANAGE` | Quản lý gói ở subscription-service |
+  | `STATISTIC_VIEW` | Thống kê quản trị ở statistic-service |
+
+- Quyền hạn nằm trong claim `scope` của JWT, các service kiểm bằng `hasAuthority(...)`.
 - Tài khoản quản trị mẫu tạo sẵn khi CSDL trống: email `admin@aislide.com`. Mật khẩu mặc định được ghi cứng trong `ApplicationInitConfig` để dùng khi phát triển; **phải đổi ngay** khi triển khai thật.
 
 ### 3.5. Quản lý thành viên (quản trị viên)
-Tạo, xem, tìm kiếm có phân trang, sửa và xóa mềm tài khoản. Khi tạo mật khẩu tối thiểu 6 ký tự, email không trùng, vai trò mặc định `USER_FREE`. Khi bật hoặc tắt `ADMIN`, vai trò gói cước hiện tại được giữ nguyên.
+Tạo, xem, tìm kiếm có phân trang, sửa và xóa mềm tài khoản. Khi tạo mật khẩu tối thiểu 6 ký tự, email không trùng, vai trò mặc định `USER`; chỉ nhận vai trò `USER` hoặc `ADMIN`. Bật quyền quản trị đổi `USER` thành `ADMIN`, tắt thì ngược lại; gói cước không bị ảnh hưởng.
 
 ### 3.6. Hồ sơ và ảnh đại diện
 - Người dùng tự cập nhật họ tên, ngày sinh, số điện thoại, ảnh đại diện và mật khẩu. Đổi mật khẩu của chính mình cần nhập đúng mật khẩu hiện tại (trừ tài khoản Google chưa từng đặt mật khẩu). Chỉ quản trị viên mới được đổi vai trò.

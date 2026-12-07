@@ -28,7 +28,7 @@ public class StatisticController {
 
     /**
      * Xuất báo cáo Excel của một màn thống kê quản trị (report = revenue | users) cho khoảng ngày đang lọc.
-     * Nằm dưới /dashboard/** nên chỉ ROLE_ADMIN gọi được.
+     * Nằm dưới /dashboard/** nên chỉ tài khoản có quyền STATISTIC_VIEW gọi được.
      */
     @GetMapping("/export")
     public ResponseEntity<byte[]> export(

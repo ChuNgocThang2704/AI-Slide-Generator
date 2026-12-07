@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.dto.request.AdminUpdateUserRequest;
 import com.backend.userservice.entity.UserEntity;
 import com.backend.userservice.exception.AppException;
@@ -40,6 +41,7 @@ class UserServiceSessionRevocationTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock RoleRepository roleRepository;
     @Mock StringRedisTemplate redisTemplate;
+    @Mock SubscriptionClient subscriptionClient;
     @Mock ValueOperations<String, String> valueOperations;
 
     UserService service;
@@ -48,10 +50,10 @@ class UserServiceSessionRevocationTest {
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
+        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate, subscriptionClient);
         ReflectionTestUtils.setField(service, "sessionMarkTtlSeconds", 36000L);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
+        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
     }
 
     @Test

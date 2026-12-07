@@ -69,5 +69,7 @@ aws:
     bucket: ${AWS_S3_BUCKET:}
 
 app:
+  subscription-service:
+    url: ${APP_SUBSCRIPTION_SERVICE_URL:http://localhost:8084/api/subscription}
   rabbitmq:
     queue: ${RABBIT_QUEUE:notification_queue}
