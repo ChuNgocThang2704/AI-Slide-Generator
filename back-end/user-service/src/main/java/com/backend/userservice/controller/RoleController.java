@@ -15,7 +15,7 @@ import java.util.List;
 @RequestMapping(value = "/roles")
 @Slf4j
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAuthority('ROLE_MANAGE')")
 public class RoleController {
     private final RoleService roleService;
 
