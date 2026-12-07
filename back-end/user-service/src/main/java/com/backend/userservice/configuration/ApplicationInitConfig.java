@@ -45,7 +45,7 @@ public class ApplicationInitConfig {
                 adminPermissions.add(createPermissionIfNotExist(permission.name(), permission.getDescription()));
             }
 
-            // 2. Hai vai trò: ADMIN (quản trị) và USER (người dùng). Gói cước không còn là vai trò.
+            // 2. Hai vai trò: ADMIN (quản trị) và USER (người dùng).
             RoleEntity adminRole = roleRepository.findByName(RoleEnum.ADMIN.name()).orElseGet(() ->
                     RoleEntity.builder()
                             .name(RoleEnum.ADMIN.name())

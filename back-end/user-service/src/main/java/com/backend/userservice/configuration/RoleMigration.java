@@ -8,8 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Chuyển dữ liệu vai trò cũ sang mô hình hai vai trò USER và ADMIN.
- * Trước đây gói cước (USER_FREE, USER_PRO, USER_ULTRA) cũng được lưu thành vai trò; nay gói chỉ do
- * subscription-service quản lý. Chạy lại nhiều lần không đổi kết quả. Yêu cầu vai trò USER và ADMIN đã tồn tại.
+ * Chạy lại nhiều lần không đổi kết quả. Yêu cầu vai trò USER và ADMIN đã tồn tại.
  */
 @Component
 @RequiredArgsConstructor
