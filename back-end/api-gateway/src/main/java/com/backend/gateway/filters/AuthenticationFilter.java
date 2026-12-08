@@ -36,6 +36,9 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
     // Written by the user-service (UserService.SESSION_REVOKED_PREFIX).
     private static final String SESSION_REVOKED_PREFIX = "USER_REVOKED_";
 
+    /** Exchange attribute holding the signed-in user's id, read by the per-user rate limiter. */
+    public static final String USER_ID_ATTRIBUTE = "authenticatedUserId";
+
     private static final String[] PUBLIC_ENDPOINTS = {
             "/api/auth/login",
             "/api/auth/google/login",
@@ -111,6 +114,7 @@ public class AuthenticationFilter implements GlobalFilter, Ordered {
                                     log.warn("Token user {} was issued before the account's sessions ended!", userId);
                                     return unauthenticated(exchange.getResponse(), "Account is no longer active!");
                                 }
+                                exchange.getAttributes().put(USER_ID_ATTRIBUTE, userId);
                                 return chain.filter(exchange);
                             });
                 });

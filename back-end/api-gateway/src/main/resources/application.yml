@@ -61,6 +61,12 @@ spring:
             - Path=/api/document/**
           filters:
             - StripPrefix=0
+            # Per user, so people behind one shared IP (a school network) do not block each other.
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 30
+                key-resolver: "#{@userKeyResolver}"
 
         - id: template-service-route
           uri: ${TEMPLATE_SERVICE_URL:http://localhost:8083}
