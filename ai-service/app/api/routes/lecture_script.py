@@ -59,8 +59,8 @@ async def generate(
     await queue.update_task_status(task_id, "processing", progress=3)
     background_tasks.add_task(
         run_write_script, queue, new_extractor, task_id, slides, form.prompt, file.filename or "",
-        first_video=str(form.first_video).strip().lower() in {"1", "true", "yes", "on"},
-        look_at_figures=str(form.figures).strip().lower() not in {"0", "false", "no", "off"},
+        first_video=form.first_video,
+        look_at_figures=form.figures,
     )
     return ok({"task_id": task_id, "slide_count": len(slides)})
 
@@ -164,7 +164,7 @@ async def export_pptx(
         out = await asyncio.to_thread(
             write_script_into_deck, data, script_rows,
             language="en" if form.language == "en" else "vi",
-            with_subtitles=str(form.subtitles).strip().lower() in {"1", "true", "yes", "on"},
+            with_subtitles=form.subtitles,
         )
     except AppError:              # DeckMismatch: kịch bản trỏ tới slide mà file không có
         raise

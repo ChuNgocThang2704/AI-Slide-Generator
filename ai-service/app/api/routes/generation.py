@@ -41,11 +41,6 @@ router = APIRouter(prefix="/api", tags=["generation"])
 _ACCEPTED_FILES = {".docx", ".pdf"}
 
 
-def _flag(value: Optional[str]) -> bool:
-    """Đọc một ô bật/tắt của form ("true", "1", "yes", "on")."""
-    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
-
-
 @router.post("/generate-slide-spec", response_model=ApiResponse[TaskAccepted])
 async def generate_slide_spec(
     background_tasks: BackgroundTasks,
@@ -62,7 +57,7 @@ async def generate_slide_spec(
     """
     chosen_mode = str(form.mode or "").strip().lower()
     chosen_mode = chosen_mode if chosen_mode in {"lecture", "presentation"} else ""
-    outline_only_flag = _flag(form.outline_only)
+    outline_only_flag = form.outline_only
     task_id = str(uuid.uuid4())
     plan_norm = (form.plan or "pro").strip().lower()
 
@@ -126,7 +121,7 @@ async def generate_slide_spec(
         "plan": plan_norm,
         "slide_count": target_slides,
         "slide_theme": "modern",
-        "generate_images": "true" if want_images else "false",
+        "generate_images": want_images,
         "image_limit": resolve_plan_image_limit(plan_norm, target_slides, form.image_limit),
         "source_file_path": source_file_path,
         "source_is_document": bool(file_content),

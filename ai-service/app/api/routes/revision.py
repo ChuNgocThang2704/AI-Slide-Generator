@@ -89,7 +89,7 @@ async def revise_slide_spec(
         "context_slide_number": form.context_slide_number,
         "plan": plan_norm,
         "slide_theme": str(source_result.get("slide_preset") or "modern"),
-        "generate_images": "true" if want_images else "false",
+        "generate_images": want_images,
         "image_limit": resolve_plan_image_limit(plan_norm, source_slide_count, form.image_limit),
         "adopted": source_adopted,
     }

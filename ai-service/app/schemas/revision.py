@@ -21,7 +21,7 @@ class ReviseSlideSpecRequest(BaseModel):
     plan: str = "pro"
     slide_count: Optional[int] = None
     image_limit: Optional[int] = None
-    generate_images: str = "true"
+    generate_images: bool = True
     revision_scope: str = "auto"
     slide_index: Optional[int] = None
     slide_number: Optional[int] = None
@@ -38,7 +38,7 @@ class ReviseSlideSpecRequest(BaseModel):
         plan: str = Form("pro"),
         slide_count: Optional[int] = Form(None),
         image_limit: Optional[int] = Form(None),
-        generate_images: str = Form("true"),
+        generate_images: bool = Form(True),
         revision_scope: str = Form("auto"),
         slide_index: Optional[int] = Form(None),
         slide_number: Optional[int] = Form(None),

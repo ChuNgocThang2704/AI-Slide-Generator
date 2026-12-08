@@ -91,7 +91,7 @@ class GenerationRequest:
             plan=plan,
             target_slides=target,
             image_limit=resolve_plan_image_limit(plan, target, data.get("image_limit")),
-            want_images=form_wants_slide_images(data.get("generate_images")),
+            want_images=form_wants_slide_images(data.get("generate_images", True)),
             raw_content=data.get("raw_content") or "",
             user_instruction=data.get("user_instruction"),
             source_is_document=bool(data.get("source_is_document")),

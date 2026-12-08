@@ -64,7 +64,7 @@ def test_generating_hands_one_task_to_the_runner(monkeypatch):
     assert response.json()["data"]["status"] == "processing"
     assert len(submitted) == 1
     task = submitted[0]
-    assert task["action"] == "generate_slide_spec" and task["generate_images"] == "false"
+    assert task["action"] == "generate_slide_spec" and task["generate_images"] is False
     assert "vòng lặp" in task["raw_content"]
 
 

@@ -35,10 +35,9 @@ def plan_value(plan: Optional[str], name: str) -> int:
 
 
 
-def form_wants_slide_images(generate_images: Optional[str]) -> bool:
-    """Đọc ô "tạo ảnh" của form: tắt thì không tạo, bật thì chỉ tạo khi có nơi tạo ảnh nào dùng được."""
-    s = (generate_images or "true").strip().lower()
-    if s in ("0", "false", "no", "off"):
+def form_wants_slide_images(generate_images: bool = True) -> bool:
+    """Ô "tạo ảnh" của form: tắt thì không tạo, bật thì chỉ tạo khi có nơi tạo ảnh nào dùng được."""
+    if not generate_images:
         return False
     has_flux = bool((IMAGE_GEN_API_BASE_URL or "").strip())
     has_gemini = bool(GEMINI_API_KEY)
