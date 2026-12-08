@@ -58,8 +58,7 @@ class SlideEditsMixin:
         """Dựng câu hỏi gửi AI để sửa cả bài theo lời nhắn."""
         payload = json.dumps(structured, ensure_ascii=False)
         system_msg = (
-            self._llm_system_prefix()
-            + "You are an expert presentation editor.\n\n"
+            "You are an expert presentation editor.\n\n"
             + "TASK: Revise an existing slide deck JSON according to the user's follow-up request.\n\n"
             + "REVISION RULES:\n"
             "- Apply the user's request directly while preserving useful content from the current deck.\n"
@@ -134,8 +133,7 @@ class SlideEditsMixin:
         """Dựng câu hỏi gửi AI để sửa riêng một slide."""
         payload = json.dumps(slide, ensure_ascii=False)
         system_msg = (
-            self._llm_system_prefix()
-            + "You are an expert presentation editor.\n\n"
+            "You are an expert presentation editor.\n\n"
             + "TASK: Revise exactly ONE slide according to the user's request.\n\n"
             + "STRICT RULES:\n"
             "- Revise only the provided slide. Do not create extra slides.\n"
@@ -243,8 +241,7 @@ class SlideEditsMixin:
         }
         payload = json.dumps(compact, ensure_ascii=False)
         system_msg = (
-            self._llm_system_prefix()
-            + "You are a revision planner for an AI slide editor.\n\n"
+            "You are a revision planner for an AI slide editor.\n\n"
             + "TASK: Convert the user's natural-language edit request into a small JSON plan.\n\n"
             + "Rules:\n"
             "- Do not edit the deck content here; only plan operations.\n"
@@ -381,8 +378,7 @@ class SlideEditsMixin:
         """Đánh bóng (polish) tất cả các gạch đầu dòng trong một slide để đảm bảo tính hoàn chỉnh/rõ ràng."""
         bullets_payload = json.dumps(bullets, ensure_ascii=False)
         system_msg = (
-            self._llm_system_prefix()
-            + "You are a strict slide-writing editor.\n\n"
+            "You are a strict slide-writing editor.\n\n"
             + "TASK: Rewrite bullets to be complete and meaningful.\n\n"
             + "RULES:\n"
             "- Keep original meaning and facts. Do not invent new facts.\n"

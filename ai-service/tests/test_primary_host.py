@@ -47,8 +47,8 @@ def _answer(text):
     return (200, {"choices": [{"message": {"content": text}}]})
 
 
-def test_the_self_hosted_model_is_asked_with_thinking_off_and_its_thoughts_removed(monkeypatch):
-    _setup(monkeypatch, [_answer("<think>hmm</think>{\"ok\": true}")])
+def test_the_self_hosted_model_is_asked_with_thinking_off(monkeypatch):
+    _setup(monkeypatch, [_answer("{\"ok\": true}")])
     text = asyncio.run(client_module._primary_host_completion({"model": "other-name", "messages": []}))
     assert text == "{\"ok\": true}"
     body = _FakeClient.bodies[0]

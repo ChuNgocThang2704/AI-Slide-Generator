@@ -658,8 +658,7 @@ class SlideNormalizerMixin:
         return merged
 
     def _clean_result_text(self, text: str) -> str:
-        """Loại bỏ các khối suy nghĩ (thinking blocks) và các khối markdown trước khi phân tích JSON."""
-        text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+        """Bỏ khối markdown bao quanh trước khi phân tích JSON."""
         text = text.strip()
         if "```" in text:
             m = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, re.IGNORECASE)

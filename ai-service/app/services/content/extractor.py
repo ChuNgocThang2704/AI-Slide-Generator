@@ -470,12 +470,6 @@ class ContentExtractor(
             return "\n\nReminder: all titles and bullets must be in English."
         return ""
 
-    def _llm_system_prefix(self) -> str:
-        """Qwen3: tắt thinking nếu model hỗ trợ (tránh chậm/timeout khi cần JSON ngắn)."""
-        if "qwen3" in (self.model_name or "").lower():
-            return "/nothink\n"
-        return ""
-
     def _is_prompt_input(self, text: str) -> bool:
         """Kiểm tra xem đầu vào là một câu lệnh ngắn/dàn ý hay là một tài liệu chi tiết."""
         t = (text or "").strip()
@@ -539,7 +533,7 @@ class ContentExtractor(
             + self._output_language_instruction()
         )
         messages = [
-            {"role": "system", "content": self._llm_system_prefix() + system_msg},
+            {"role": "system", "content": system_msg},
             {"role": "user", "content": f"Prompt:\n{prompt}"}
         ]
         # Set a high max_tokens to prevent truncation of the generated document.
