@@ -1,4 +1,7 @@
 import apiClient from './apiClient';
+import { createRequestQueue } from '../utils/requestQueue';
+
+const imageDownloads = createRequestQueue();
 
 // Bóc lớp bọc {code, message, data} của backend: lỗi thì ném Error có thông báo, thành công thì trả phần data.
 const normalizeApiResponse = (response) => {
@@ -132,10 +135,10 @@ export const projectService = {
   },
 
   async getProjectImage(projectId, url) {
-    const response = await apiClient.get(`/document/projects/${projectId}/image-proxy`, {
+    const response = await imageDownloads(() => apiClient.get(`/document/projects/${projectId}/image-proxy`, {
       params: { url },
       responseType: 'blob',
-    });
+    }));
     return response.data;
   },
 
