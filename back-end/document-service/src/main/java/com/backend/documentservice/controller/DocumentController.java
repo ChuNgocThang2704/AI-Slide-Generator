@@ -74,7 +74,7 @@ public class DocumentController {
         return UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName());
     }
 
-    /** Vai trò gói của người dùng (USER_FREE, USER_PRO, USER_ULTRA hoặc ADMIN), bỏ tiền tố ROLE_. */
+    /** Vai trò trong JWT (USER hoặc ADMIN), bỏ tiền tố ROLE_; chỉ dùng khi không hỏi được gói từ subscription-service. */
     private String currentUserRole() {
         return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)

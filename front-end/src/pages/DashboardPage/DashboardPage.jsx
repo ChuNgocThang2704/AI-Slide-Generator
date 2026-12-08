@@ -37,20 +37,15 @@ const PLAN_INFO = {
   ultra: { label: 'Ultra', color: '#fbbf24', desc: '50 bài trình chiếu/ngày', price: '499.000đ/tháng' },
 };
 
-const getStatusBadge = (status, tr) => {
-  const key = typeof status === 'string' ? status.toUpperCase() : status;
+// group là kết quả projectStatusGroup: processing, completed, failed hoặc cancelled.
+const getStatusBadge = (group, tr) => {
   const mapping = {
-    0: { label: tr('Đang tạo...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    'CREATE': { label: tr('Đang tạo...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    'PROCESSING': { label: tr('Đang tạo...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
-    1: { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    'DONE': { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    'COMPLETED': { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
-    2: { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
-    'FAILED': { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
-    'CANCELLED': { label: tr('Đã hủy'), color: '#e39b48', bg: 'rgba(227,155,72,0.15)' },
+    processing: { label: tr('Đang tạo...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' },
+    completed: { label: tr('Hoàn thành'), color: '#10b981', bg: 'rgba(16,185,129,0.15)' },
+    failed: { label: tr('Thất bại'), color: '#ef4444', bg: 'rgba(239,68,68,0.15)' },
+    cancelled: { label: tr('Đã hủy'), color: '#e39b48', bg: 'rgba(227,155,72,0.15)' },
   };
-  return mapping[key] || { label: tr('Đang xử lý...'), color: '#3b82f6', bg: 'rgba(59,130,246,0.15)' };
+  return mapping[group] || mapping.processing;
 };
 const PAGE_SIZE = 12;
 const RECENT_LIMIT = 8;
@@ -202,8 +197,7 @@ export default function DashboardPage() {
         // so a refresh does not flash a misleading 0% progress state.
         if (!silent) {
           const pending = items.filter((project) => {
-            const status = typeof project.status === 'string' ? project.status.toUpperCase() : project.status;
-            return status === 0 || status === 'CREATE' || status === 'PROCESSING';
+            return project.status === 0;
           });
           const results = await Promise.allSettled(pending.map(async (project) => ({
             id: project.id,
@@ -223,8 +217,7 @@ export default function DashboardPage() {
               || task?.projectStatus === 1
               || aiStatus === 'completed';
             const failed = task?.projectStatus === 2
-              || aiStatus === 'failed'
-              || aiStatus === 'error';
+              || aiStatus === 'failed';
             if (completed) return { ...project, status: 1 };
             if (failed) return { ...project, status: 2 };
             return project;
@@ -249,8 +242,7 @@ export default function DashboardPage() {
   }, [loadProjects, search]);
 
   const hasProcessingProjects = projects.some((project) => {
-    const status = typeof project.status === 'string' ? project.status.toUpperCase() : project.status;
-    return status === 0 || status === 'CREATE' || status === 'PROCESSING';
+    return project.status === 0;
   });
 
   useEffect(() => {
@@ -258,8 +250,7 @@ export default function DashboardPage() {
 
     const refreshProcessing = async () => {
       const processing = projects.filter((project) => {
-        const status = typeof project.status === 'string' ? project.status.toUpperCase() : project.status;
-        return status === 0 || status === 'CREATE' || status === 'PROCESSING';
+        return project.status === 0;
       });
       const results = await Promise.allSettled(processing.map(async (project) => ({
         id: project.id,
@@ -298,8 +289,7 @@ export default function DashboardPage() {
   useEffect(() => {
     let cancelled = false;
     const completed = projects.filter((project) => {
-      const status = typeof project.status === 'string' ? project.status.toUpperCase() : project.status;
-      return (status === 1 || status === 'DONE' || status === 'COMPLETED')
+      return project.status === 1
         && typeof previewById[project.id] === 'undefined';
     });
     if (!completed.length) return undefined;

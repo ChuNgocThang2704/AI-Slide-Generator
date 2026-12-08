@@ -10,10 +10,10 @@ test('toLocalDateInput pads month and day', () => {
   assert.equal(toLocalDateInput(new Date(2026, 10, 18)), '2026-11-18');
 });
 
-test('user status accepts numbers, numeric strings and names', () => {
+test('user status reads the numeric code user-service returns', () => {
+  assert.equal(getUserStatusMeta(1).className, 'verified');
   assert.equal(getUserStatusMeta(2).className, 'active');
-  assert.equal(getUserStatusMeta('3').className, 'deactivated');
-  assert.equal(getUserStatusMeta('verified').className, 'verified');
+  assert.equal(getUserStatusMeta(3).className, 'deactivated');
   assert.equal(getUserStatusMeta(99).className, 'unknown');
   assert.equal(getUserStatusMeta(undefined).className, 'unknown');
 });

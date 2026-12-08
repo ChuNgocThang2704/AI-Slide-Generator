@@ -206,16 +206,16 @@ public class ProjectService {
             throw new AppException(ErrorCode.ACCESS_DENIED);
         }
         JsonNode aiStatus = aiService.checkAiTaskStatus(taskId);
-        String status = aiStatus.path("status").asText("");
+        String status = progressStatus(aiStatus.path("status").asText(""));
         ObjectNode response = objectMapper.createObjectNode();
         response.put("status", status);
         response.put("progress", aiStatus.path("progress").asInt(0));
         JsonNode result = aiStatus.path("result");
-        if ("completed".equalsIgnoreCase(status)) {
+        if ("completed".equals(status)) {
             response.set("outline", result.path("outline"));
             response.put("deckTitle", result.path("deck_title").asText(""));
             response.put("presentationMode", result.path("presentation_mode").asText(""));
-        } else if ("error".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status)) {
+        } else if ("failed".equals(status)) {
             response.put("errorMessage", result.path("error").asText("Không lập được dàn ý."));
         }
         return response;
@@ -551,7 +551,7 @@ public class ProjectService {
 
         try {
             JsonNode aiStatusResponse = aiService.checkAiTaskStatus(project.getAiTaskId());
-            String aiStatus = aiStatusResponse.path("status").asText("processing");
+            String aiStatus = progressStatus(aiStatusResponse.path("status").asText("processing"));
             int progress = aiStatusResponse.path("progress").asInt(0);
             JsonNode resultNode = aiStatusResponse.path("result");
 
@@ -573,9 +573,9 @@ public class ProjectService {
                 }
             }
 
-            if ("completed".equalsIgnoreCase(aiStatus)) {
+            if ("completed".equals(aiStatus)) {
                 responseBuilder.projectStatus(Constants.PROJECT_STATUS.CREATE);
-            } else if ("error".equalsIgnoreCase(aiStatus) || "failed".equalsIgnoreCase(aiStatus)) {
+            } else if ("failed".equals(aiStatus)) {
                 String errorMsg = resultNode.path("error").asText("Lỗi từ AI Engine");
                 project.setStatus(Constants.PROJECT_STATUS.FAILED);
                 projectRepository.save(project);
@@ -598,6 +598,14 @@ public class ProjectService {
                     .errorMessage("Lỗi kết nối AI Engine: " + e.getMessage())
                     .build();
         }
+    }
+
+    /**
+     * Trạng thái task của ai-service (pending, processing, completed, error, cancelled) theo cách gọi của
+     * document-service: lỗi gọi là "failed", như ở bộ lọc danh sách bài và khi chính document-service báo lỗi.
+     */
+    static String progressStatus(String aiStatus) {
+        return "error".equals(aiStatus) ? "failed" : aiStatus;
     }
 
     /** Thông báo lỗi gần nhất trong nhật ký task của bài, để hiện cho người dùng. */
@@ -671,7 +679,7 @@ public class ProjectService {
                     .findFirst()
                     .orElse(null);
 
-            if ("completed".equalsIgnoreCase(aiStatus)) {
+            if ("completed".equals(aiStatus)) {
                 if (textLog.getStatus() != Constants.TASK_STATUS.SUCCESS) {
                     textLog.setStatus(Constants.TASK_STATUS.SUCCESS);
                     if (textLog.getCompletedAt() == null) textLog.setCompletedAt(Instant.now());
@@ -694,7 +702,7 @@ public class ProjectService {
                 return;
             }
 
-            if ("error".equalsIgnoreCase(aiStatus) || "failed".equalsIgnoreCase(aiStatus)) {
+            if ("failed".equals(aiStatus)) {
                 String errorMsg = resultNode != null && resultNode.hasNonNull("error") ? resultNode.path("error").asText() : "Lỗi từ AI Engine";
                 if (textLog.getStatus() == Constants.TASK_STATUS.PROCESSING) {
                     textLog.setStatus(Constants.TASK_STATUS.FAILED);

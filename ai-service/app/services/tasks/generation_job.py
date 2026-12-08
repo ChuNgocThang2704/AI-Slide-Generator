@@ -80,7 +80,7 @@ class GenerationRequest:
     @classmethod
     def from_task(cls, task_id: str, data: Dict[str, Any]) -> "GenerationRequest":
         """Đọc và chuẩn hoá dữ liệu task; gói FREE không ghi số slide thì dùng số slide tối đa của gói."""
-        plan = (data.get("plan") or "pro").strip().lower()
+        plan = data.get("plan") or "pro"
         try:
             requested = int(data.get("slide_count")) if data.get("slide_count") is not None else None
         except (TypeError, ValueError):

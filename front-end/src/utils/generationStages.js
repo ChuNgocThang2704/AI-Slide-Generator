@@ -13,7 +13,7 @@ export function generationStep(pct, drawingImages = false) {
 
 // Câu hiện dưới thanh tiến độ. Trả về khóa tiếng Việt; nơi gọi đưa qua tr() để dịch.
 export function generationMessage(pct, aiStatus, drawingImages = false) {
-  if (aiStatus === 'failed' || aiStatus === 'error') return 'Có lỗi xảy ra trong quá trình xử lý.';
+  if (aiStatus === 'failed') return 'Có lỗi xảy ra trong quá trình xử lý.';
   if (aiStatus === 'cancelled') return 'Tác vụ đã bị hủy.';
   if (pct >= 100 || aiStatus === 'completed') return 'Hoàn thành! Đang chuẩn bị mở trình soạn thảo...';
   if (pct >= 90) return 'Đang dựng bố cục slide...';

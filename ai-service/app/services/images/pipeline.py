@@ -987,7 +987,7 @@ async def build_image_paths_for_slides(
 ) -> Dict[int, str]:
     """Làm ảnh cho cả bài: chọn slide theo kế hoạch hình và điểm ưu tiên, giới hạn theo gói, làm song song, bỏ ảnh trùng. Trả về {vị trí slide: đường dẫn ảnh}."""
     import asyncio
-    plan_tier = (plan or "pro").strip().lower()
+    plan_tier = plan or "pro"
     base = (IMAGE_GEN_API_BASE_URL or "").strip()
 
     slides = structured.get("slides") or []

@@ -15,7 +15,7 @@ import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from services.deck.presentation_mode import classify_presentation_mode
-from services.llm.json_utils import parse_json_response
+from services.llm.json_utils import llm_flag, parse_json_response
 
 MAX_SLIDES = 80
 WORDS_PER_MINUTE = 140          # the pace of the reference scripts (about 1100 words for 8 minutes)
@@ -375,9 +375,7 @@ async def describe_figures(extractor, slides: List[Dict[str, Any]], vietnamese: 
                 try:
                     text = " ".join(str(item.get("description") or "").split())
                     kind = str(item.get("kind") or "").strip().lower()
-                    has_text = item.get("has_text")
-                    if isinstance(has_text, str):
-                        has_text = has_text.strip().lower() in {"true", "yes", "1", "có", "co"}
+                    has_text = llm_flag(item.get("has_text"))
                     # A diagram or chart with no word in it is a drawing, not something to teach from:
                     # the model's own description can still sound like content ("three blue arrows..."),
                     # so the rule is applied here, not left to its judgement.

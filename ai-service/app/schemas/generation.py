@@ -1,8 +1,11 @@
 """Request và response của việc tạo bài (/api/generate-slide-spec) và nhận bài có sẵn (/api/adopt-slide-spec)."""
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Form
 from pydantic import BaseModel
+
+# Tên gói document-service gửi sang; giá trị khác bị từ chối ngay ở form (422).
+PlanName = Literal["free", "pro", "ultra"]
 
 
 class GenerateSlideSpecRequest(BaseModel):
@@ -16,7 +19,7 @@ class GenerateSlideSpecRequest(BaseModel):
     """
 
     text: Optional[str] = None
-    plan: str = "pro"
+    plan: PlanName = "pro"
     slide_count: Optional[int] = None
     image_limit: Optional[int] = None
     generate_images: bool = True
@@ -29,7 +32,7 @@ class GenerateSlideSpecRequest(BaseModel):
     def as_form(
         cls,
         text: Optional[str] = Form(None),
-        plan: str = Form("pro"),
+        plan: PlanName = Form("pro"),
         slide_count: Optional[int] = Form(None),
         image_limit: Optional[int] = Form(None),
         generate_images: bool = Form(True),
@@ -70,7 +73,7 @@ class ReviseOutlineRequest(BaseModel):
     outline_task_id: str
     instruction: str
     outline: str = ""
-    plan: str = "pro"
+    plan: PlanName = "pro"
 
     @classmethod
     def as_form(
@@ -78,7 +81,7 @@ class ReviseOutlineRequest(BaseModel):
         outline_task_id: str = Form(...),
         instruction: str = Form(...),
         outline: str = Form(""),
-        plan: str = Form("pro"),
+        plan: PlanName = Form("pro"),
     ) -> "ReviseOutlineRequest":
         """Đọc các ô form của request."""
         return cls(outline_task_id=outline_task_id, instruction=instruction, outline=outline, plan=plan)

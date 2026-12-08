@@ -23,9 +23,8 @@ _DEFAULTS = {
 
 
 def _plan_name(plan: Optional[str]) -> str:
-    """Tên gói đã chuẩn hoá; gói lạ được coi như Pro, như trước đây."""
-    plan_norm = (plan or "pro").strip().lower()
-    return plan_norm if plan_norm in _DEFAULTS else "pro"
+    """Tên gói (form đã kiểm là free, pro hoặc ultra); không có thì tính như Pro."""
+    return plan if plan in _DEFAULTS else "pro"
 
 
 def plan_value(plan: Optional[str], name: str) -> int:
@@ -117,7 +116,7 @@ def validate_plan_limits(
     count_detection_content: Optional[str] = None,
 ) -> Tuple[Optional[int], Optional[int]]:
     """Kiểm tra giới hạn của gói (số ký tự, số slide); vượt thì báo lỗi 400. Chỉ tính số slide khi người dùng yêu cầu rõ."""
-    plan_norm = (plan or "pro").strip().lower()
+    plan_norm = _plan_name(plan)
     char_limit, slide_limit_max = plan_value(plan_norm, "max_chars"), plan_value(plan_norm, "max_slides")
 
     if raw_content and len(raw_content) > char_limit:

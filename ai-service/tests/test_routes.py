@@ -47,6 +47,14 @@ def test_a_request_over_the_plan_limit_is_a_400_with_the_reason(monkeypatch):
     assert response.json()["message"]
 
 
+def test_an_unknown_plan_name_is_refused_at_the_form():
+    queue = FakeQueue()
+    with client_with(queue) as client:
+        response = client.post("/api/generate-slide-spec", data={"text": "a", "plan": "Gold"})
+    assert response.status_code == 422
+    assert not queue.statuses
+
+
 def test_generating_hands_one_task_to_the_runner(monkeypatch):
     submitted = []
 

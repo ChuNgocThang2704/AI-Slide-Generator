@@ -34,13 +34,12 @@ export function duplicateProjectName(value, copyLabel = 'Bản sao') {
 }
 
 export function projectStatusGroup(project, progress) {
-  const status = typeof project?.status === 'string' ? project.status.toUpperCase() : project?.status;
+  const status = project?.status;
   const aiStatus = String(progress?.aiStatus || '').toLowerCase();
   if (Number(progress?.progress) >= 100 || progress?.projectStatus === 1 || aiStatus === 'completed'
-    || status === 1 || status === 'DONE' || status === 'COMPLETED') return 'completed';
-  if (aiStatus === 'cancelled' || aiStatus === 'canceled') return 'cancelled';
-  if (progress?.projectStatus === 2 || aiStatus === 'failed' || aiStatus === 'error'
-    || status === 2 || status === 'FAILED') return 'failed';
+    || status === 1) return 'completed';
+  if (aiStatus === 'cancelled') return 'cancelled';
+  if (progress?.projectStatus === 2 || aiStatus === 'failed' || status === 2) return 'failed';
   return 'processing';
 }
 

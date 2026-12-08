@@ -5,6 +5,7 @@ from fastapi import Form
 from pydantic import BaseModel
 
 from schemas.common import TaskAccepted
+from schemas.generation import PlanName
 
 
 class ReviseSlideSpecRequest(BaseModel):
@@ -18,7 +19,7 @@ class ReviseSlideSpecRequest(BaseModel):
 
     source_task_id: str
     revision_prompt: str
-    plan: str = "pro"
+    plan: PlanName = "pro"
     slide_count: Optional[int] = None
     image_limit: Optional[int] = None
     generate_images: bool = True
@@ -35,7 +36,7 @@ class ReviseSlideSpecRequest(BaseModel):
         cls,
         source_task_id: str = Form(...),
         revision_prompt: str = Form(...),
-        plan: str = Form("pro"),
+        plan: PlanName = Form("pro"),
         slide_count: Optional[int] = Form(None),
         image_limit: Optional[int] = Form(None),
         generate_images: bool = Form(True),

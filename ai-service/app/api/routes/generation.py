@@ -59,14 +59,13 @@ async def generate_slide_spec(
     chosen_mode = chosen_mode if chosen_mode in {"lecture", "presentation"} else ""
     outline_only_flag = form.outline_only
     task_id = str(uuid.uuid4())
-    plan_norm = (form.plan or "pro").strip().lower()
 
     # Dàn ý người dùng đã duyệt: đọc lại ngay để báo lỗi sớm nếu đã quá hạn (OutlineExpired, 410) hoặc không hợp lệ
     # / vượt số slide của gói (InvalidOutline, 422).
     approved_outline: Optional[dict] = None
     if form.outline_task_id and not outline_only_flag:
         approved_outline = await approved_outline_for(
-            queue, form.outline_task_id.strip(), form.outline, max_slides=plan_slide_maximum(plan_norm),
+            queue, form.outline_task_id.strip(), form.outline, max_slides=plan_slide_maximum(form.plan),
         )
 
     # Đọc file tải lên thành văn bản. File PDF được giữ lại để lấy hình trong tài liệu làm ảnh minh hoạ.
@@ -95,7 +94,7 @@ async def generate_slide_spec(
 
     # Giới hạn của gói (số ký tự, số slide); số slide đọc từ lời nhắn trước, không có mới đọc từ nội dung.
     target_slides, _ = validate_plan_limits(
-        plan_norm, form.slide_count, raw_content=raw_content, count_detection_content=form.text or raw_content,
+        form.plan, form.slide_count, raw_content=raw_content, count_detection_content=form.text or raw_content,
     )
     slide_count_notice: Optional[str] = None
     if file_content and target_slides:
@@ -118,11 +117,11 @@ async def generate_slide_spec(
         "raw_content": raw_content,
         "user_instruction": user_instruction,
         "content": None,
-        "plan": plan_norm,
+        "plan": form.plan,
         "slide_count": target_slides,
         "slide_theme": "modern",
         "generate_images": want_images,
-        "image_limit": resolve_plan_image_limit(plan_norm, target_slides, form.image_limit),
+        "image_limit": resolve_plan_image_limit(form.plan, target_slides, form.image_limit),
         "source_file_path": source_file_path,
         "source_is_document": bool(file_content),
         "slide_count_notice": slide_count_notice,
