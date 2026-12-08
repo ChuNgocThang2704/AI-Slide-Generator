@@ -1200,7 +1200,7 @@ const ENGLISH = {
   'Không thể sao chép email': 'Could not copy the email',
   'Chuyển thành User': 'Change to User',
   'Thao tác với gói cước': 'Plan actions',
-  'Sửa giá': 'Edit price',
+  'Quản lý gói cước': 'Plans',
   'Sao chép mã gói': 'Copy plan code',
   'Đã sao chép mã gói': 'Plan code copied',
   'Không thể sao chép mã gói': 'Could not copy the plan code',
