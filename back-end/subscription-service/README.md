@@ -24,7 +24,7 @@ Dữ liệu mẫu được tạo khi khởi động (`ApplicationInitConfig`, ch
 | PRO | 199.000 / 10 | 1.990.000 / 100 | 20 | 15 | 10 | không |
 | ULTRA | 499.000 / 20 | 4.990.000 / 200 | không giới hạn (999999) | 35 | 30 | có |
 
-Quyền lợi là các cặp khóa-giá trị trong bảng `package_features`: `MAX_SLIDES_PER_DAY`, `MAX_IMAGES_PER_SLIDE`, `MAX_REVISIONS_PER_DAY`, `ALLOW_CUSTOM_TEMPLATE` (0/1). Quản trị viên sửa gói và quyền lợi qua `/admin/packages/...`.
+Quyền lợi là các cặp khóa-giá trị trong bảng `package_features`: `MAX_SLIDES_PER_DAY`, `MAX_IMAGES_PER_SLIDE`, `MAX_REVISIONS_PER_DAY`, `ALLOW_CUSTOM_TEMPLATE` (0/1). Quản trị viên sửa gói và quyền lợi qua `/admin/packages/...`. Màn hình Gói cước của trang quản trị sửa giá và hạn mức trong một lần lưu (`PUT /admin/packages/{id}` kèm `features`): hạn mức áp cho cả gói tháng và gói năm cùng mã, chỉ sửa được khóa gói đang có, giá trị được kiểm tra (công tắc 0/1, giới hạn một bài từ 1, lượt dùng từ 0, tối đa 999999 = không giới hạn).
 
 ### 3.2. Hạn mức (quota)
 - `GET /users/quotas` cho người dùng xem hạn mức còn lại.

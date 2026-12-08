@@ -7,6 +7,7 @@ import { subscriptionService } from '../../services/subscriptionService';
 import { useI18n } from '../../i18n/I18nContext';
 import { useTheme } from '../../theme/themeContext';
 import { readableInk } from '../../theme/ink';
+import { planFeatureLines, planPackageOf } from '../../utils/packageLimits';
 import './PricingPage.css';
 
 const PLANS = [
@@ -192,6 +193,13 @@ export default function PricingPage() {
     );
     const configuredPrice = provider === 'PAYOS' ? subscriptionPackage?.priceVnd : subscriptionPackage?.priceUsd;
     return configuredPrice ?? PRICE_FALLBACKS[planId]?.[cycle]?.[provider] ?? 0;
+  };
+
+  // Limits shown on a plan card come from the configured package; the built-in text is only a fallback while
+  // the packages are loading or unavailable.
+  const planLines = (plan) => planFeatureLines(planPackageOf(packages, plan.id), locale) || {
+    included: plan.features.map((text) => ({ text })),
+    notIncluded: (plan.notIncluded || []).map((text) => ({ text })),
   };
 
   const formatPackagePrice = (amount, provider) => provider === 'PAYOS'
@@ -429,16 +437,16 @@ export default function PricingPage() {
                 <div className="plan-divider" style={{ background: plan.color + '40' }} />
 
                 <ul className="plan-features">
-                  {plan.features.map((f) => (
-                    <li key={f} className="feature-item included">
+                  {planLines(plan).included.map((f) => (
+                    <li key={f.text} className="feature-item included">
                       <Check size={14} style={{ color: plan.color, flexShrink: 0 }} />
-                      <span>{tr(f)}</span>
+                      <span>{tr(f.text, f.vars)}</span>
                     </li>
                   ))}
-                  {plan.notIncluded?.map((f) => (
-                    <li key={f} className="feature-item not-included">
+                  {planLines(plan).notIncluded.map((f) => (
+                    <li key={f.text} className="feature-item not-included">
                       <span className="feature-cross">×</span>
-                      <span>{tr(f)}</span>
+                      <span>{tr(f.text, f.vars)}</span>
                     </li>
                   ))}
                 </ul>
@@ -587,7 +595,7 @@ export default function PricingPage() {
               { q: 'Tôi có thể hủy bất cứ lúc nào không?', a: 'Có, bạn có thể hủy gói bất cứ lúc nào. Gói sẽ vẫn hoạt động đến hết chu kỳ thanh toán.' },
               { q: 'Xuất PDF có giữ nguyên định dạng không?', a: 'Có, slide được xuất PDF với đúng màu sắc, font chữ và bố cục như trên web.' },
               { q: 'AI tạo slide có chính xác không?', a: 'AI tạo bản nháp có cấu trúc từ chủ đề hoặc tài liệu của bạn. Bạn vẫn có thể chỉnh sửa trực tiếp sau khi tạo.' },
-              { q: 'Có giới hạn nào trong gói Free không?', a: 'Gói Free cho phép tạo tổng cộng 5 bài trình chiếu, tối đa 10 slide và 5 ảnh cho mỗi bài, và 2 lượt chỉnh sửa bằng AI mỗi ngày. Chỉnh sửa, 12 template có sẵn và xuất tệp dùng được ở mọi gói; tải template riêng từ PowerPoint dành cho gói Ultra.' },
+              { q: 'Có giới hạn nào trong gói Free không?', a: 'Có. Gói Free giới hạn tổng số bài, số slide và số ảnh mỗi bài, số lượt chỉnh sửa bằng AI mỗi ngày; con số cụ thể ghi trên thẻ gói ở trên. Chỉnh sửa, 12 template có sẵn và xuất tệp dùng được ở mọi gói; tải template riêng từ PowerPoint chỉ có ở gói ghi rõ quyền lợi này.' },
             ].map((faq, i) => (
               <div key={i} className="faq-card">
                 <h4 className="faq-q">{tr(faq.q)}</h4>
