@@ -52,6 +52,7 @@ from services.deck.writing_style import style_rule
 
 
 from core.config import (
+    PREDRAFT_FROM_PROMPT,
     LLM_NUM_CTX,
     LLM_REPEAT_PENALTY,
     LLM_CHUNK_THRESHOLD,
@@ -579,7 +580,7 @@ class ContentExtractor(
                         self._generation_context.evolve(focused_source_text=focused_content)
                     )
 
-        if self.llm_available and not self._is_document_mode:
+        if self.llm_available and not self._is_document_mode and PREDRAFT_FROM_PROMPT:
             print(f"Detected prompt/outline input. Pre-generating detailed content for {target_slides} slides...")
             if progress_cb:
                 await progress_cb(1, 18)

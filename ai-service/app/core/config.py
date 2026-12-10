@@ -243,7 +243,12 @@ DECK_COHERENCE_JUDGE_ENABLE = True
 # Số slide tối đa được viết lại sau một lượt soát mạch lạc. Nhiều hơn thì sửa kỹ hơn nhưng chậm và có thể làm lệch ý.
 DECK_COHERENCE_MAX_REFINES = 3
 # Soát lại các slide vừa viết lại để chắc chúng không tệ hơn bản cũ.
-DECK_COHERENCE_VALIDATE_REFINES = True
+DECK_COHERENCE_VALIDATE_REFINES = False
+# Số token tối đa cho một lượt soát từng slide (AI suy luận tự do rồi trả khối JSON sửa). Ít hơn thì nhanh hơn
+# nhưng AI có thể dừng trước khi ra khối sửa.
+DECK_REVIEW_MAX_TOKENS = 2000
+# Lời nhờ ngắn (chỉ có đề tài) thì cho AI viết một tài liệu nháp trước khi lập dàn ý.
+PREDRAFT_FROM_PROMPT = True
 # Số ký tự tối đa của nguồn đưa cho AI làm bằng chứng khi soát mạch lạc (cắt bớt nếu nguồn dài hơn).
 DECK_COHERENCE_SOURCE_MAX_CHARS = 30_000
 # Lượt soát văn bản bằng Gemini (chữ trong slide: lỗi diễn đạt, ghi chú, chính tả).

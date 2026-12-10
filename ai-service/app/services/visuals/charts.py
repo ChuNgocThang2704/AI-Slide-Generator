@@ -834,16 +834,6 @@ def _explicit_chart_requests(raw_content: str, slide_count: int) -> Dict[int, Di
     return out
 
 
-def _raw_has_table_only_intent(raw_content: str) -> bool:
-    """Lời dặn chỉ xin bảng (có dấu | và từ "bảng") chứ không xin biểu đồ."""
-    folded = fold_text(raw_content or "")
-    if folded.count("|") < 4:
-        return False
-    wants_table = any(k in folded for k in ("tao bang", "bang so sanh", "comparison table", "table", "thong so ky thuat"))
-    wants_chart = any(k in folded for k in ("bieu do", "chart", "graph", "radar", "cot", "duong", "tron", "pie", "bar", "line"))
-    return wants_table and not wants_chart
-
-
 def _slide_match_score(slide: Dict[str, Any], candidate: Dict[str, Any]) -> int:
     """Điểm khớp giữa một biểu đồ ứng viên và một slide, dựa trên các từ chung."""
     spec = candidate.get("spec") or {}
@@ -1224,11 +1214,6 @@ async def build_chart_specs_for_slides(
         print(f"[slide_charts] slide {idx} chart: explicit {spec['chart_type']} {len(spec['labels'])} point(s)")
 
     raw_candidates = _raw_chart_candidates(raw_content)
-    if not raw_candidates and _raw_has_table_only_intent(raw_content):
-        if task_id:
-            _write_debug_json(task_id, [])
-            _write_quality_report(task_id, [])
-        return {}
     if raw_candidates:
         used_slides: Set[int] = set(assigned_raw)
         for cand_idx, candidate in enumerate(raw_candidates):

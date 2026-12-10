@@ -138,6 +138,11 @@ async def _no_issues() -> List[Dict[str, Any]]:
     return []
 
 
+async def _no_rejudge() -> Tuple[float, List[Dict[str, Any]]]:
+    """Chỗ giữ chỗ khi không chấm lại sau khi sửa: coi như đạt, nên không có lần sửa thứ hai vì điểm mạch bài."""
+    return 10.0, []
+
+
 def _clean_issue(item: Any, slide_count: int, allowed_indices: Optional[Set[int]]) -> Optional[Dict[str, Any]]:
     """Chỉ giữ lỗi mức cao hoặc trung bình, đúng dạng và đúng slide được phép sửa."""
     issue = normalize_quality_issue(
@@ -1133,8 +1138,9 @@ async def improve_locked_outline_deck(
         }
         if changed:
             try:
+                # Đáp án luyện tập luôn được kiểm lại; chấm lại điểm mạch bài thì tuỳ _VALIDATE_REFINES.
                 judged_again, activity_again = await asyncio.gather(
-                    _judge(content_extractor, improved, set(changed)),
+                    _judge(content_extractor, improved, set(changed)) if _VALIDATE_REFINES else _no_rejudge(),
                     _audit_role_contracts(content_extractor, improved, set(changed)),
                     return_exceptions=True,
                 )

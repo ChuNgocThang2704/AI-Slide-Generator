@@ -109,7 +109,8 @@ async def read_slides_without_chart(content_extractor, instruction: str, slide_c
     answer = await _ask_json(content_extractor, (
         "Read a request for a presentation and find where the user rules out charts. no_chart_at_all is true only when "
         "they want no chart anywhere. no_chart_slides lists the slide numbers where they say not to draw one. Asking "
-        "for a chart, or not mentioning charts, rules nothing out. Return strict JSON only: "
+        "for a chart, or not mentioning charts, rules nothing out; asking for a table (or a comparison table) in place "
+        "of a chart does rule charts out. Return strict JSON only: "
         "{\"no_chart_at_all\": false, \"no_chart_slides\": []}."
     ), {"request": str(instruction or "")[:4000]}, "the chart wishes")
     if llm_flag(answer.get("no_chart_at_all")) is True:
