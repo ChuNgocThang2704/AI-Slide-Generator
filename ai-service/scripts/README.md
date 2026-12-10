@@ -13,7 +13,7 @@ service gọi máy này qua `IMAGE_GEN_API_BASE_URL`; máy không phản hồi t
 
 ## Yêu cầu máy
 
-Máy ảo Ubuntu, GPU NVIDIA từ 16 GB VRAM, **RAM từ 48 GB** (FLUX khoảng 33 GB, lớn hơn VRAM nên trọng số nằm trong RAM
+Máy ảo Ubuntu, GPU NVIDIA từ 24 GB VRAM, **RAM từ 48 GB** (FLUX khoảng 33 GB, lớn hơn VRAM nên trọng số nằm trong RAM
 và được nạp dần lên GPU), ổ trống từ 50 GB. Không chạy chung GPU với vLLM.
 
 ## Cài đặt
@@ -45,5 +45,6 @@ bằng `FLUX_OFFLOAD=model|sequential|none`.
 
 | GPU | Ảnh, 4 bước | Thời gian mỗi ảnh |
 |---|---|---|
-| RTX 5060 Ti 16 GB | 1024×576 | khoảng 26 s (ảnh đầu 42 s vì nạp model) |
-| RTX 5070 Ti 16 GB | 1024×1024 (cấu hình của hệ thống) | khoảng 15,4 s (ảnh đầu 22,7 s) |
+| RTX 3090 24 GB | 1024×1024 | 22,6 s (ảnh đầu 110,8 s vì nạp model) |
+| RTX 4090 24 GB | 1024×1024 | 13,9 s (ảnh đầu 27,1 s) |
+| RTX 5090 32 GB | 1024×1024 | 14,8 s (ảnh đầu 41,8 s) |
