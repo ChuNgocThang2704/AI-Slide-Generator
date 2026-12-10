@@ -16,7 +16,7 @@ import re
 # pyrefly: ignore [missing-import]
 
 from services.content.chunking import ChunkingMixin
-from services.content.errors import TaskCancelledError
+from core.errors import TaskCancelledError
 from services.content.prompts import (
     BULLETS_JSON_SCHEMA,
     BULLET_JSON_SCHEMA,

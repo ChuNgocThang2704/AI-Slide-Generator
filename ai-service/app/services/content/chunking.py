@@ -23,7 +23,7 @@ def _planning_score(value: Any, default: float = 0.5) -> float:
         return default
 
 
-from services.content.errors import TaskCancelledError
+from core.errors import TaskCancelledError
 
 
 class ChunkingMixin:

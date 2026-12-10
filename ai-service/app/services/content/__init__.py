@@ -1,7 +1,7 @@
 """Package trích xuất nội dung.
 
 API công khai (Public API):
-  from services.content.extractor import ContentExtractor, TaskCancelledError
+  from services.content.extractor import ContentExtractor
 
 Các module nội bộ (import trực tiếp nếu cần):
   - chunking          ChunkingMixin
@@ -12,5 +12,4 @@ Các module nội bộ (import trực tiếp nếu cần):
   - image_extraction  ImageExtractionMixin
   - prompts           Toàn bộ các chuỗi prompt và JSON schema
   - json_utils        parse_json_response, try_fix_json
-  - errors            TaskCancelledError
 """
