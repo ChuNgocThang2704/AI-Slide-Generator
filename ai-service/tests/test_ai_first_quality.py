@@ -12,7 +12,6 @@ from services.visuals.charts import (
     normalize_chart_spec,
 )
 from services.quality.text_review import improve_slide_titles_quality
-from services.source.plan_limits import text_asks_for_images
 
 
 class SlideCountExtractor(SlideNormalizerMixin):
@@ -304,11 +303,6 @@ class AiFirstQualityTest(unittest.IsolatedAsyncioTestCase):
         result = await improve_slide_titles_quality(FailingTitleExtractor(), deck)
 
         self.assertEqual(result["slides"][0]["title"], "API")
-
-    def test_image_generation_negation_wins_over_image_keyword(self):
-        self.assertFalse(text_asks_for_images("Tạo 6 slide, không sinh ảnh"))
-        self.assertFalse(text_asks_for_images("Create 6 slides without images"))
-        self.assertTrue(text_asks_for_images("Tạo 6 slide có hình minh họa"))
 
     def test_normalizer_keeps_a_slide_that_is_all_table(self):
         extractor = SlideCountExtractor()

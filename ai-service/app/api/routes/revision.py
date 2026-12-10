@@ -18,7 +18,6 @@ from services.revision.rules import parse_revision_target_indices
 from services.source.plan_limits import (
     form_wants_slide_images,
     resolve_plan_image_limit,
-    text_asks_for_images,
     validate_plan_limits,
 )
 from services.tasks.runner import submit_task
@@ -78,7 +77,7 @@ async def revise_slide_spec(
     validate_plan_limits(form.plan, form.slide_count, raw_content=prompt)
 
     task_id = str(uuid.uuid4())
-    want_images = form_wants_slide_images(form.generate_images) or text_asks_for_images(prompt)
+    want_images = form_wants_slide_images(form.generate_images)
     task_data = {
         "action": "revise_slide_spec",
         "source_task_id": form.source_task_id,

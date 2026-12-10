@@ -18,6 +18,8 @@ from schemas.response import ApiResponse, ok
 from schemas.generation import (
     AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest, OutlineRevision, ReviseOutlineRequest,
 )
+from services.content.factory import new_task_extractor
+from services.content.request_reading import read_requested_slide_count
 from services.deck.outline_review import approved_outline_for
 from services.deck.outline_revision import revise_outline_task
 from services.deck.spec_payload import (
@@ -30,7 +32,6 @@ from services.source.plan_limits import (
     form_wants_slide_images,
     plan_slide_maximum,
     resolve_plan_image_limit,
-    text_asks_for_images,
     validate_generation_instruction,
     validate_plan_limits,
 )
@@ -92,10 +93,11 @@ async def generate_slide_spec(
     else:
         raise AppError(ErrorCode.MISSING_INPUT)
 
-    # Giới hạn của gói (số ký tự, số slide); số slide đọc từ lời nhắn trước, không có mới đọc từ nội dung.
-    target_slides, _ = validate_plan_limits(
-        form.plan, form.slide_count, raw_content=raw_content, count_detection_content=form.text or raw_content,
-    )
+    # Giới hạn của gói (số ký tự, số slide). Form không gửi số slide thì AI đọc từ lời dặn.
+    requested_count = form.slide_count
+    if not requested_count and not approved_outline:
+        requested_count = await read_requested_slide_count(new_task_extractor(task_id), validated_instruction)
+    target_slides, _ = validate_plan_limits(form.plan, requested_count, raw_content=raw_content)
     slide_count_notice: Optional[str] = None
     if file_content and target_slides:
         # Tài liệu ít dữ kiện không đủ cho nhiều slide mà không lặp hay bịa thêm: giảm số slide và báo lý do.
@@ -111,7 +113,7 @@ async def generate_slide_spec(
         target_slides = len(approved_outline["plan"]["outline"])
         slide_count_notice = None
 
-    want_images = form_wants_slide_images(form.generate_images) or bool(form.text and text_asks_for_images(form.text))
+    want_images = form_wants_slide_images(form.generate_images)
     task_data = {
         "action": "generate_slide_spec",
         "raw_content": raw_content,

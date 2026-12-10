@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from services.llm.json_utils import llm_flag
+
 PLANNER_INTENT_RULES = (
     "Also read the concrete operations out of the request and return them under \"intent\" (use null, 0 or an "
     "empty list for whatever the request does not ask for; never guess):\n"
@@ -30,18 +32,21 @@ PLANNER_INTENT_RULES = (
     "position ('the last slide') or as 'this slide' (then the selected slide). Empty when it asks to change the "
     "whole deck or names no slide.\n"
     "- keep_slides: numbers of slides the request says to leave unchanged.\n"
-    "- total_slides: how many slides the WHOLE deck should have after the edit, only when the user states the "
-    "deck's final size ('shorten the deck to 8 slides'); null for 'edit 2 slides' or 'add 2 slides'.\n"
+    "- total_slides: how many slides the WHOLE deck should have after the edit, when the user states the "
+    "deck's final size ('shorten the deck to 8 slides') or says how many slides to drop without naming which "
+    "(then the current number of slides minus that number); null for 'edit 2 slides', 'add 2 slides' or when "
+    "they name the slides to remove (delete_slides covers those).\n"
     "- language: \"vi\" or \"en\" when the request asks to translate the deck or slides into that language, else null.\n"
     "- translate_only: true when translating is the ONLY thing the request asks for (no shortening, rewriting, "
     "adding or removing anything), else false.\n"
     "- bullet_count: the exact number of bullets requested for the target slides, else null.\n"
+    "- removes_content: true when the request asks to take content out or make the slides shorter, else false.\n"
 )
 
 PLANNER_INTENT_SHAPE = (
     ",\"intent\":{\"add_slides\":{\"count\":0,\"after_slide\":null},\"delete_slides\":[],\"titles\":[],"
     "\"visuals\":[],\"edit_slides\":[],\"keep_slides\":[],\"total_slides\":null,\"language\":null,"
-    "\"translate_only\":false,\"bullet_count\":null}"
+    "\"translate_only\":false,\"bullet_count\":null,\"removes_content\":false}"
 )
 
 _CHART_TYPES = {"bar", "line", "pie"}
@@ -65,6 +70,7 @@ class RevisionIntent:
     language: Optional[str] = None
     translate_only: Optional[bool] = None    # None: the planner did not say
     bullet_count: Optional[int] = None
+    removes_content: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Đổi thành dict."""
@@ -73,6 +79,7 @@ class RevisionIntent:
             "titles": self.titles, "visuals": self.visuals, "chart_types": self.chart_types,
             "keep_text": self.keep_text, "edit": self.edit, "keep": self.keep, "total_slides": self.total_slides,
             "language": self.language, "bullet_count": self.bullet_count,
+            "removes_content": self.removes_content,
         }
 
 
@@ -156,6 +163,7 @@ def parse_intent(raw: Any, slide_count: int) -> RevisionIntent:
     bullets = _int(raw.get("bullet_count"))
     if bullets and 1 <= bullets <= 10:
         intent.bullet_count = bullets
+    intent.removes_content = llm_flag(raw.get("removes_content")) is True
     return intent
 
 

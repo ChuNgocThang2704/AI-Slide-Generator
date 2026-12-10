@@ -1,7 +1,7 @@
 """Tải hình ảnh tham chiếu/kho ảnh làm phương án dự phòng khi FLUX thất bại."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Callable, Awaitable
+from typing import Any, Dict, List, Optional, Set, Callable, Awaitable
 
 import asyncio
 import httpx
@@ -180,8 +180,14 @@ async def fetch_external_image(
     providers: List[str],
     pexels_api_key: str = "",
     vlm_validate_fn: Optional[Callable[[bytes, Dict[str, Any]], Awaitable[bool]]] = None,
+    taken: Optional[Set[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Thử lần lượt các nhà cung cấp bên ngoài và trả về dữ liệu nhị phân + siêu dữ liệu (metadata)."""
+    """Thử lần lượt các nhà cung cấp bên ngoài và trả về dữ liệu nhị phân + siêu dữ liệu (metadata).
+
+    `taken` là địa chỉ các ảnh slide khác trong bài đã lấy: bỏ qua chúng và ghi ảnh chọn được vào đó,
+    để các slide chạy song song không lấy cùng một ảnh.
+    """
+    taken = set() if taken is None else taken
     query_list = []
     seen = set()
     for raw in queries:
@@ -214,8 +220,8 @@ async def fetch_external_image(
             elif provider_l == "pexels":
                 candidates = await _search_pexels(client, query, api_key=pexels_api_key)
             
-            # Giới hạn ở 3 ứng viên hàng đầu cho mỗi truy vấn để đảm bảo nhanh
-            candidates = candidates[:3]
+            # Giới hạn ở 3 ứng viên hàng đầu (chưa slide nào lấy) cho mỗi truy vấn để đảm bảo nhanh
+            candidates = [m for m in candidates if str(m.get("image_url") or "") not in taken][:3]
             
             if vlm_validate_fn is not None:
                 # The few candidates of one search are downloaded and judged side by side (the
@@ -236,14 +242,19 @@ async def fetch_external_image(
                     if isinstance(outcome, BaseException):
                         continue
                     downloaded, is_valid = outcome
-                    if downloaded is not None and is_valid:
+                    url = str(meta.get("image_url") or "")
+                    # Slide khác có thể đã lấy ảnh này trong lúc đang chấm.
+                    if downloaded is not None and is_valid and url not in taken:
+                        taken.add(url)
                         return {**meta, **downloaded}
                 continue
 
             for meta in candidates:
-                downloaded = await _download_image(client, str(meta.get("image_url") or ""))
-                if not downloaded:
+                url = str(meta.get("image_url") or "")
+                downloaded = await _download_image(client, url)
+                if not downloaded or url in taken:
                     continue
+                taken.add(url)
                 return {
                     **meta,
                     **downloaded,
@@ -260,6 +271,7 @@ async def fetch_usable_images(
     accept_fn: Optional[Callable[[bytes], bool]] = None,
     limit: int = 4,
     per_query: int = 5,
+    taken: Optional[Set[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Bước cuối của ảnh kho: gom tối đa `limit` ảnh tải được và qua `accept_fn` (kiểm tra điểm ảnh), theo thứ tự
     từ khoá rồi nguồn; dừng ở từ khoá đầu tiên gom đủ. Không ảnh nào qua `accept_fn` thì trả ảnh đầu tiên tải được,
@@ -267,7 +279,7 @@ async def fetch_usable_images(
     """
     usable: List[Dict[str, Any]] = []
     first_downloaded: Optional[Dict[str, Any]] = None
-    seen_urls = set()
+    seen_urls = set(taken or ())   # ảnh slide khác đã lấy coi như đã xem
     for query in [q for q in (_normalize_query(x) for x in queries) if q]:
         for provider in providers:
             provider_l = str(provider or "").strip().lower()
@@ -278,9 +290,9 @@ async def fetch_usable_images(
             else:
                 continue
             fresh = []
-            for meta in candidates[:per_query]:
+            for meta in candidates:
                 url = str(meta.get("image_url") or "")
-                if url and url not in seen_urls:
+                if len(fresh) < per_query and url and url not in seen_urls:
                     seen_urls.add(url)
                     fresh.append(meta)
             downloads = await asyncio.gather(*[_download_image(client, str(m["image_url"])) for m in fresh],

@@ -1,7 +1,6 @@
 """Giới hạn theo gói (Free, Pro, Ultra): số ký tự, số slide, số ảnh. Kiểm tra yêu cầu đầu vào và cắt bớt khi vượt.
 """
 import re
-import unicodedata
 from typing import Any, Dict, Optional, Tuple
 
 from core.errors import InvalidRequest
@@ -72,50 +71,15 @@ def resolve_plan_image_limit(
         return max(0, min(requested, calculated_limit, max_limit))
     return max(0, min(calculated_limit, max_limit))
 
-def detect_requested_slide_count(text: str) -> Optional[int]:
-    """Tìm số slide người dùng yêu cầu rõ trong lời dặn ("làm 12 slide"); không có thì trả None."""
-    if not text:
-        return None
-    # Allow natural modifiers between count and unit, e.g.
-    # "10 English lecture slides" or "12 slide bài giảng".
-    # Horizontal whitespace is intentional: never join a number from a
-    # previous line with a later "Slide N" label. The hyphen alternative reads
-    # the English compound "an 8-slide presentation".
-    direct_matches = re.findall(
-        r"\b(\d{1,3})(?:-|(?:[ \t]+[\wÀ-ỹ-]+){0,4}[ \t]+)"
-        r"(?:slides?|trang|pages?)\b",
-        text.lower(),
-        flags=re.UNICODE,
-    )
-    if direct_matches:
-        try:
-            # "slide 9" is normally a reference, not the requested deck size.
-            # Prefer the explicit count-before-unit construction.
-            return int(direct_matches[0])
-        except ValueError:
-            return None
-
-    labelled_match = re.search(
-        r"\b(?:total[ \t]+(?:number[ \t]+of[ \t]+)?|number[ \t]+of[ \t]+|"
-        r"slide[ \t]+count|tổng[ \t]+số[ \t]+|số[ \t]+lượng[ \t]+)"
-        r"(?:slides?|trang|pages?)[ \t]*(?::|=)?[ \t]*(\d{1,3})\b",
-        text.lower(),
-        flags=re.UNICODE,
-    )
-    if labelled_match:
-        try:
-            return int(labelled_match.group(1))
-        except ValueError:
-            return None
-    return None
-
 def validate_plan_limits(
     plan: str,
     slide_count: Optional[int],
     raw_content: Optional[str] = None,
-    count_detection_content: Optional[str] = None,
 ) -> Tuple[Optional[int], Optional[int]]:
-    """Kiểm tra giới hạn của gói (số ký tự, số slide); vượt thì báo lỗi 400. Chỉ tính số slide khi người dùng yêu cầu rõ."""
+    """Kiểm tra giới hạn của gói (số ký tự, số slide); vượt thì báo lỗi 400.
+
+    slide_count: số slide người dùng xin (ô trên form, hoặc AI đọc từ lời dặn: content/request_reading.py).
+    """
     plan_norm = _plan_name(plan)
     char_limit, slide_limit_max = plan_value(plan_norm, "max_chars"), plan_value(plan_norm, "max_slides")
 
@@ -127,14 +91,6 @@ def validate_plan_limits(
         )
 
     actual_slide_count = slide_count
-    detection_content = (
-        count_detection_content
-        if count_detection_content is not None
-        else raw_content
-    )
-    if (actual_slide_count is None or actual_slide_count <= 0) and detection_content:
-        actual_slide_count = detect_requested_slide_count(detection_content)
-
     if actual_slide_count and actual_slide_count > 0:
         if actual_slide_count > slide_limit_max:
             raise InvalidRequest((
@@ -142,7 +98,7 @@ def validate_plan_limits(
                     f"({actual_slide_count} > {slide_limit_max} slides)."
                 ),
             )
-        print(f"[api] Detected requested slide count in prompt: {actual_slide_count}")
+        print(f"[api] Requested slide count: {actual_slide_count}")
         return actual_slide_count, actual_slide_count
     return None, None
 
@@ -177,34 +133,4 @@ def validate_generation_instruction(text: Optional[str], *, has_file: bool) -> s
         )
         raise InvalidRequest(detail)
 
-    folded = re.sub(r"\s+", " ", instruction.lower()).strip()
-    if has_file and re.fullmatch(
-        r"(?:hãy\s+)?(?:tạo|tao|làm|lam|create|make)\s+"
-        r"(?:slide|slides|presentation)"
-        r"(?:\s+(?:từ|tu|from)\s+(?:file|tệp|tep|tài liệu|tai lieu).*)?",
-        folded,
-    ):
-        raise InvalidRequest((
-                "Yêu cầu còn quá chung chung. Hãy nêu mục đích và phạm vi "
-                "như toàn bộ tài liệu hoặc chương cụ thể."
-            ),
-        )
     return instruction
-
-
-def text_asks_for_images(text: str) -> bool:
-    """Tự động phát hiện xem người dùng có yêu cầu sinh ảnh trong câu lệnh không (ví dụ: 'kèm ảnh', 'có hình', 'sinh ảnh')"""
-    if not text:
-        return False
-    folded = unicodedata.normalize("NFD", str(text).lower())
-    folded = "".join(ch for ch in folded if unicodedata.category(ch) != "Mn").replace("đ", "d")
-    if re.search(
-        r"\b(?:khong|dung|bo|tat)\s+(?:can\s+|muon\s+|duoc\s+)?(?:sinh\s+|tao\s+|kem\s+|co\s+)?(?:anh|hinh)\b"
-        r"|\b(?:no|without|disable|do\s+not)\s+(?:generated?\s+|create\s+|with\s+)?(?:images?|pictures?|photos?)\b",
-        folded,
-    ):
-        return False
-    t = text.lower()
-    return any(key in t for key in ("kem anh", "kèm ảnh", "co hinh", "có hình", "sinh anh", "sinh ảnh", "generate image", "with image"))
-
-

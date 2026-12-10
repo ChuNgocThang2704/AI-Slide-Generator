@@ -9,7 +9,7 @@ import time
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import httpx
 from PIL import Image, ImageStat
@@ -284,6 +284,7 @@ async def _process_single_slide(
     plan_tier: str = "pro",
     force_requested: bool = False,
     requested_instruction: str = "",
+    taken_stock: Optional[Set[str]] = None,
 ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     """Làm ảnh cho một slide (các bước ở `_SlideImageJob.run`). Trả về (đường dẫn ảnh, hồ sơ); huỷ thì (None, None)."""
     job = _SlideImageJob(
@@ -291,6 +292,7 @@ async def _process_single_slide(
         table_specs=table_specs, chart_specs=chart_specs, deck_title=deck_title, task_id=task_id,
         base=base, headers=headers, negative=negative, url=url, should_stop=should_stop,
         plan_tier=plan_tier, force_requested=force_requested, requested_instruction=requested_instruction,
+        taken_stock=taken_stock,
     )
     try:
         return await job.run()
@@ -320,7 +322,8 @@ class _SlideImageJob:
     """
 
     def __init__(self, *, idx, client, extractor, structured, slides, table_specs, chart_specs, deck_title,
-                 task_id, base, headers, negative, url, should_stop, plan_tier, force_requested, requested_instruction):
+                 task_id, base, headers, negative, url, should_stop, plan_tier, force_requested, requested_instruction,
+                 taken_stock=None):
         """Nhận ngữ cảnh của cả bài (client HTTP, extractor, slide, bảng, biểu đồ, dấu huỷ) cho slide `idx`; kết quả và lỗi của lượt làm ảnh ghi vào `self.record`."""
         self.idx = idx
         self.client = client
@@ -340,6 +343,8 @@ class _SlideImageJob:
         self.force_requested = force_requested
         self.requested_instruction = requested_instruction
         self.rejected_stock: List[Dict[str, Any]] = []   # ảnh kho bị chấm trượt, để cứu lại ảnh khá nhất
+        # Địa chỉ ảnh kho đã có slide lấy, dùng chung cả bài để không slide nào lấy trùng.
+        self.taken_stock: Set[str] = set() if taken_stock is None else taken_stock
         self.saved = False
         self.image_path: Optional[str] = None
         self.last_error: Optional[str] = None
@@ -459,6 +464,7 @@ class _SlideImageJob:
                     "relevance_score": float(verdict.get("relevance_score") or 0.0),
                     "severe_failure": bool(verdict.get("severe_failure") or False),
                     "extension": str(meta.get("extension") or ".jpg"),
+                    "image_url": str(meta.get("image_url") or ""),
                     "meta": {
                         "status": "saved_external_fallback",
                         "external_source": meta.get("source"),
@@ -481,12 +487,15 @@ class _SlideImageJob:
                              allow_severe: bool = False) -> Optional[Dict[str, Any]]:
         """Không ảnh kho nào đạt ngưỡng: lấy ảnh liên quan nhất trong số đã chấm, nếu không lỗi nặng và đủ `min_relevance`."""
         pool = [c for c in self.rejected_stock
-                if (allow_severe or not c.get("severe_failure", False)) and c.get("relevance_score", 0.0) >= min_relevance]
+                if c.get("image_url") not in self.taken_stock
+                and (allow_severe or not c.get("severe_failure", False)) and c.get("relevance_score", 0.0) >= min_relevance]
         if not pool:
             return None
         best = max(pool, key=lambda c: (not c.get("severe_failure", False), c.get("relevance_score", 0.0)))
         print(f"[slide_images] slide {self.idx} {label}recovering best stock candidate with relevance={best.get('relevance_score')}")
         meta = best["meta"]
+        if best.get("image_url"):
+            self.taken_stock.add(best["image_url"])
         # _save_stock đọc tên khoá của ảnh vừa tìm (source, query...), không phải tên trong hồ sơ (external_*).
         return {"bytes": best["bytes"], "extension": best["extension"], **meta,
                 "source": meta.get("external_source"), "query": meta.get("external_query"),
@@ -507,14 +516,17 @@ class _SlideImageJob:
 
         candidates = await _must_have_stock_photos(
             self.client, self.slide, self.semantic, self.content_type, self.risk, accept_fn=pixels_ok,
+            taken=self.taken_stock,
         )
         judge = self._stock_judge(self._stock_min_relevance())
         await asyncio.gather(*[judge(c["bytes"], c) for c in candidates], return_exceptions=True)
         best = (self._best_rejected_stock(f"{label}(last stock step) ", min_relevance=0.0)
                 or self._best_rejected_stock(f"{label}(last stock step) ", min_relevance=0.0, allow_severe=True))
-        if best is None and candidates:
+        free = [c for c in candidates if str(c.get("image_url") or "") not in self.taken_stock]
+        if best is None and free:
             # AI chấm lỗi với mọi ảnh: vẫn lấy ảnh đầu tiên đã qua kiểm tra điểm ảnh.
-            best = {**candidates[0], "external_vlm_judge": {"pass": None, "note": "last stock step, judge failed"}}
+            self.taken_stock.add(str(free[0].get("image_url") or ""))
+            best = {**free[0], "external_vlm_judge": {"pass": None, "note": "last stock step, judge failed"}}
         return best
 
     def _save_stock(self, external: Dict[str, Any], record: Dict[str, Any]) -> None:
@@ -551,6 +563,7 @@ class _SlideImageJob:
         external = await _try_stock_photo_fallback(
             self.client, self.slide, self.semantic, self.content_type, self.risk,
             vlm_validate_fn=self._stock_judge(self._stock_min_relevance()),
+            taken=self.taken_stock,
         )
         external = external or await self._must_have_stock("(free) ")
         if external:
@@ -617,6 +630,7 @@ class _SlideImageJob:
         external = await _try_stock_photo_fallback(
             self.client, self.slide, self.semantic, self.content_type, self.risk,
             vlm_validate_fn=self._stock_judge(0.72, remember=False),
+            taken=self.taken_stock,
         )
         if not external:
             record["priority_external_rejection"] = "no valid stock candidate"
@@ -822,6 +836,7 @@ class _SlideImageJob:
         call = _try_stock_photo_fallback(
             self.client, self.slide, self.semantic, self.content_type, self.risk,
             vlm_validate_fn=self._stock_judge(self._stock_min_relevance()),
+            taken=self.taken_stock,
         )
         try:
             external = await asyncio.wait_for(call, timeout=180.0) if self.force_requested else await call
@@ -1198,6 +1213,7 @@ async def build_image_paths_for_slides(
                         plan_tier=plan_tier,
                         force_requested=idx in forced_targets,
                         requested_instruction=requested_instructions.get(idx, ""),
+                        taken_stock=taken_stock,
                     )
                     nonlocal done_count
                     async with progress_lock:
@@ -1212,6 +1228,7 @@ async def build_image_paths_for_slides(
                     print(f"[slide_images] Task exception for slide {idx}: {e}")
                     return idx, None, None
 
+        taken_stock: Set[str] = set()
         tasks = [worker(idx) for idx in generated_target_indices]
         results = await asyncio.gather(*tasks)
 

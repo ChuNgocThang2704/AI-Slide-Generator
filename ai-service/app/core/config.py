@@ -236,7 +236,6 @@ IMAGE_VALIDATION_MIN_EDGE_STDDEV = 15.0             # độ biến thiên của 
 IMAGE_VALIDATION_MAX_NEAR_WHITE_RATIO = 0.82        # tỉ lệ điểm gần trắng tối đa; cao hơn là ảnh cháy sáng/nền trắng
 IMAGE_VALIDATION_MAX_NEAR_BLACK_RATIO = 0.82        # tỉ lệ điểm gần đen tối đa; cao hơn là ảnh tối đen
 IMAGE_VALIDATION_MIN_SYMMETRY_ERROR = 7.0           # sai khác trái-phải tối thiểu; thấp hơn là ảnh đối xứng giả (hay là hoạ tiết lặp)
-IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN = 7.5          # riêng ảnh cần có người: nét cạnh tối thiểu cao hơn bình thường
 
 # --- Các lượt soát chất lượng bài
 # Lượt soát mạch lạc cả bài: AI đọc cả bài, tìm slide sai vai trò, nội dung hứa "sau" mà không có, đáp án lạc chỗ.

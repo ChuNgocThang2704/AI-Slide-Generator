@@ -192,16 +192,13 @@ class GenerationJob:
 
     async def _polish_explicit_slides(self, deck: Deck) -> Deck:
         """Trau chuốt chữ của bài người dùng đã chia sẵn từng slide, rồi chỉnh đúng số slide được yêu cầu."""
-        raw = self.request.raw_content
+        language = getattr(self.extractor, "_slide_lang_hint", "auto") or "auto"
         deck = await improve_slide_text_quality(
             self.extractor,
             deck,
             task_id=self.request.task_id,
             max_refines=8,
-            source_language=(
-                self.extractor._detect_output_language_hint(raw) if raw
-                else getattr(self.extractor, "_slide_lang_hint", "auto")
-            ),
+            source_language=language,
         )
         if self.request.target_slides:
             deck = await self.extractor._force_slide_count_exact(deck, int(self.request.target_slides))

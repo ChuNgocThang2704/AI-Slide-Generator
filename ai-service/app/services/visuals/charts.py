@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from services.content.request_reading import read_slides_without_chart
 from services.images.validation import _write_debug_json as _write_debug_json_base
 from services.visuals.data_review import _chart_points, _covered_by, _spec_fingerprint, review_visual_data_specs
 from services.quality.slide_text import fold_text
@@ -51,19 +52,11 @@ def chart_intent_from_slide(slide: Dict[str, Any], slide_spec: Optional[Dict[str
             if ai_type in _ALLOWED_CHART_TYPES:
                 return ai_type
 
-    # 2. Fallback: sử dụng heuristic từ khóa thô nếu AI không định nghĩa
-    text = fold_text(_slide_context(slide, max_chars=1200))
-    if not re.search(r"\b(?:chart|bieu\s+do|graph)\b", text):
+    # 2. AI không nêu loại: slide có nhắc đến biểu đồ thì lấy loại được gọi đúng tên ("biểu đồ tròn"), không thì cột.
+    text = _slide_context(slide, max_chars=1200)
+    if not re.search(r"\b(?:chart|bieu\s+do|graph)\b", fold_text(text)):
         return None
-    if re.search(r"\b(?:tron|pie|thi\s+phan)\b", text):
-        return "pie"
-    if re.search(r"\b(?:duong|line|xu\s+huong|trend)\b", text):
-        return "line"
-    if re.search(r"\b(?:cot|column|bar)\b", text):
-        return "bar"
-    if re.search(r"\bradar\b", text):
-        return "radar"
-    return "bar"
+    return named_chart_type(text) or "bar"
 
 
 def _parse_markdown_table(slide: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -1484,4 +1477,10 @@ async def build_chart_specs_for_slides(
     for idx in out:
         if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
             drop_charted_series_bullets(slides[idx])
+    wish = str(getattr(content_extractor, "_user_instruction", "") or raw_content or "")
+    if out and wish.strip():
+        # Người dùng nói không muốn biểu đồ thì bỏ, dù chữ của họ có đủ số liệu để vẽ.
+        for idx in await read_slides_without_chart(content_extractor, wish, len(slides)):
+            if out.pop(idx, None) is not None:
+                print(f"[slide_charts] slide {idx} chart removed: the user asked for no chart there")
     return out

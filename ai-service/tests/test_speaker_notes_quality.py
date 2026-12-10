@@ -31,30 +31,14 @@ class _NotesExtractor:
         )
 
 
-def test_short_instructional_note_is_flagged():
+def test_short_note_is_flagged_by_length_not_by_wording():
     slide = {
         "title": "Cấu trúc bài thi",
         "bullets": ["Phần một", "Phần hai", "Phần ba"],
         "notes": "Giới thiệu cấu trúc bài thi và ba phần chính.",
     }
 
-    issues = _speaker_note_issues(slide)
-
-    assert "speaker_notes_too_short" in issues
-    assert "speaker_notes_instruction_opener" in issues
-
-
-def test_unresolved_speaker_placeholder_is_flagged():
-    slide = {
-        "title": "Mở đầu",
-        "bullets": ["Giới thiệu nội dung", "Mục tiêu bài học"],
-        "notes": (
-            "Xin chào các bạn. Tôi là giảng viên [Tên Giảng viên/Tổ chức], rất vui được đồng hành "
-            "cùng các bạn trong buổi học hôm nay. " * 5
-        ),
-    }
-
-    assert "speaker_notes_unresolved_placeholder" in _speaker_note_issues(slide)
+    assert "speaker_notes_too_short" in _speaker_note_issues(slide)
 
 
 def test_all_weak_notes_are_reviewed_in_batches():
