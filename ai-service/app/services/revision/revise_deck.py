@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Optional
 import json
 import re
 
-from services.content.extractor import ContentExtractor, TaskCancelledError
+from core.errors import TaskCancelledError
+from services.content.extractor import ContentExtractor
 from services.content.factory import new_task_extractor
 from services.deck.finalize import (
     assert_deck_structure_locked,
