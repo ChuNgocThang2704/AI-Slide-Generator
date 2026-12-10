@@ -39,7 +39,7 @@ export const SHAPE_CATALOG = [
   { id: 'arrowRight', label: 'Mũi tên', kind: 'polygon', points: [[0, 30], [58, 30], [58, 8], [100, 50], [58, 92], [58, 70], [0, 70]], size: [220, 100], pptx: 'rightArrow' },
   { id: 'chevron', label: 'Chevron', kind: 'polygon', points: [[0, 0], [70, 0], [100, 50], [70, 100], [0, 100], [30, 50]], size: [180, 100], pptx: 'chevron' },
   { id: 'line', label: 'Đường kẻ', kind: 'line', size: [260, 12], pptx: 'line' },
-  // Any outline from an opened deck: the element carries its own `path` (SVG, in a 0..100 box).
+  // Any freeform outline taken from a PowerPoint template: the element carries its own `path` (SVG, in a 0..100 box).
   { id: 'path', label: 'Hình tự do', kind: 'path', size: [200, 120], pptx: null, hidden: true },
   { id: 'wave', label: 'Sóng', kind: 'polygon', points: wavePoints(0), size: [960, 150], pptx: null },
   { id: 'wave2', label: 'Sóng 2', kind: 'polygon', points: wavePoints(2.2, 14, 1), size: [960, 150], pptx: null, hidden: true },
@@ -47,8 +47,6 @@ export const SHAPE_CATALOG = [
   { id: 'dots', label: 'Lưới chấm', kind: 'dots', size: [230, 130], pptx: null },
   { id: 'corner', label: 'Góc', kind: 'polygon', points: [[0, 0], [100, 0], [100, 9], [9, 9], [9, 100], [0, 100]], size: [34, 34], pptx: null, hidden: true },
 ];
-
-export const PICKER_SHAPES = SHAPE_CATALOG.filter((shape) => !shape.hidden);
 
 export const shapeInfo = (shape) => SHAPE_CATALOG.find((item) => item.id === shape) || SHAPE_CATALOG[0];
 

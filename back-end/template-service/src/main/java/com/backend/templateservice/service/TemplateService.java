@@ -4,7 +4,6 @@ import com.backend.templateservice.dto.manifest.TemplateManifest;
 import com.backend.templateservice.dto.request.TemplateMatchRequest;
 import com.backend.templateservice.dto.request.TemplateRequest;
 import com.backend.templateservice.dto.response.PageResponse;
-import com.backend.templateservice.dto.response.TemplateImportResponse;
 import com.backend.templateservice.dto.response.TemplateMatchResponse;
 import com.backend.templateservice.dto.response.TemplateResponse;
 import com.backend.templateservice.entity.Category;
@@ -106,56 +105,6 @@ public class TemplateService {
             throw exception;
         } catch (IOException | RuntimeException exception) {
             log.error("Failed to parse or upload custom template", exception);
-            throw new CustomException(ErrorCode.INVALID_TEMPLATE_FILE);
-        }
-    }
-
-    /**
-     * Parses a real PowerPoint deck to open it for editing (not to file it away as a reusable
-     * template): every slide's own real text, pictures and shapes are kept in order, 1-to-1,
-     * rather than being reduced to one reusable, blanked-out sample layout. The result also
-     * becomes a normal custom template of its own (so the same asset-storage and re-parse
-     * plumbing as `uploadCustomTemplate` applies), the caller just doesn't have to use it that way.
-     */
-    @Transactional
-    public TemplateImportResponse importSlides(MultipartFile file) {
-        String originalFilename = file.getOriginalFilename();
-        if (!isPowerPointTemplate(originalFilename)) {
-            throw new CustomException(ErrorCode.INVALID_FILE_FORMAT);
-        }
-
-        try {
-            PowerPointTemplateParser.ParsedTemplate parsed = templateParser.parseWithAssets(file.getBytes(), true);
-            TemplateManifest manifest = parsed.manifest();
-            String url = s3Service.uploadFile(file, "templates/imports");
-            Template template = new Template();
-            template.setName(firstNonBlank(stripExtension(originalFilename), "Imported presentation"));
-            template.setDescription("Opened from an uploaded PowerPoint file");
-            template.setS3Url(url);
-            template.setNumSlides(manifest.getLayouts().size());
-            template.setIsPremium(false);
-            template.setSourceType("IMPORT_PPTX");
-            template.setParseStatus("READY");
-            template.setPrimaryColor(manifest.getTheme().getPrimaryColor());
-            template.setBackgroundColor(manifest.getTheme().getBackgroundColor());
-            template.setManifestJson(objectMapper.writeValueAsString(manifest));
-            Template saved = templateRepository.save(template);
-            parsed.assets().forEach((name, bytes) -> {
-                try {
-                    s3Service.putBytes(assetKey(saved.getId(), name), bytes, PowerPointTemplateParser.contentTypeFor(name));
-                } catch (RuntimeException exception) {
-                    log.warn("Cannot store imported asset {}: {}", name, exception.getMessage());
-                }
-            });
-            rewriteAssetUrls(manifest, saved.getId());
-            return TemplateImportResponse.builder()
-                    .templateId(saved.getId())
-                    .manifest(manifest)
-                    .build();
-        } catch (CustomException exception) {
-            throw exception;
-        } catch (IOException | RuntimeException exception) {
-            log.error("Failed to parse uploaded presentation", exception);
             throw new CustomException(ErrorCode.INVALID_TEMPLATE_FILE);
         }
     }
@@ -365,10 +314,8 @@ public class TemplateService {
         }
     }
 
-    // IMPORT_PPTX = a real deck the user opened for editing: its manifest holds that deck's own
-    // text, so it must never be visible to (or deletable by) anyone but its owner.
     private static boolean isPrivateSource(String sourceType) {
-        return "CUSTOM_PPTX".equals(sourceType) || "GENERATED_THEME".equals(sourceType) || "IMPORT_PPTX".equals(sourceType);
+        return "CUSTOM_PPTX".equals(sourceType) || "GENERATED_THEME".equals(sourceType);
     }
 
     /**

@@ -65,7 +65,7 @@ class _Extractor:
 
 class LectureScriptTests(unittest.TestCase):
     def test_spoken_text_loses_markdown_bullets_and_stage_directions(self):
-        self.assertEqual(tidy_script("**Chào** các em.\n- ý một\n\n\n[cười] Hai."), "Chào các em.\n\ný một\n\nHai.")
+        self.assertEqual(tidy_script("**Chào** các em.\n- ý một\n\n\na[0]."), "Chào các em.\n\ný một\n\na[0].")
 
     def test_title_slide_becomes_the_opening_scene(self):
         slides = _slides()

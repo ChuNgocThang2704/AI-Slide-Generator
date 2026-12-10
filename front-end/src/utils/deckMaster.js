@@ -11,9 +11,6 @@ export const DEFAULT_DECK_MASTER = {
   revealBullets: false, // step through a slide's bullet points one click at a time
 };
 
-// Cover/closing slides carry their own bold design, so deck-wide extras skip them by default.
-export const MASTER_COVER_TYPES = new Set(['title', 'thankyou']);
-
 export function parseDeckMaster(raw) {
   if (!raw) return { ...DEFAULT_DECK_MASTER };
   if (typeof raw === 'object') return { ...DEFAULT_DECK_MASTER, ...raw };

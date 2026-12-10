@@ -15,5 +15,7 @@ public interface SubscriptionClient {
     @PostMapping("/internal/payment-callback")
     ApiResponse<Void> notifyPaymentSuccess(
             @RequestParam("orderCode") Long orderCode,
+            @RequestParam("amount") Long amount,
+            @RequestParam("provider") String provider,
             @RequestHeader("X-Payment-Callback-Secret") String callbackSecret);
 }

@@ -44,7 +44,7 @@ def get_queue(services: Annotated[AppServices, Depends(get_services)]) -> RedisQ
 
 
 def get_file_processor(services: Annotated[AppServices, Depends(get_services)]) -> FileProcessor:
-    """Bộ đọc file tải lên (PDF, DOCX, TXT) thành văn bản."""
+    """Bộ đọc file tải lên (PDF, DOCX) thành văn bản."""
     return services.file_processor
 
 

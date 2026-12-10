@@ -41,8 +41,8 @@ Document Service là dịch vụ trung tâm của nghiệp vụ tạo slide. D�
 4. `generateSlidesAsync` (chạy nền) gửi yêu cầu sang `ai-service` (`/api/generate-slide-spec`), lấy `ai_task_id`, đợi kết quả, lưu `slide_pages`, rồi **trừ hạn mức khi bài hoàn thành**.
 5. Frontend gọi `GET /projects/{id}/progress` để theo dõi (`processing`, `completed`, `failed`) và `GET /projects/{id}/task-logs` để xem nhật ký. `POST /projects/{id}/cancel` hủy tác vụ đang chạy, đánh dấu bài thất bại.
 
-### 4.2. Import slide từ PowerPoint
-`POST /projects/import` (tên và mẫu giao diện) tạo một bài rỗng **không qua bước sinh bằng AI**; frontend đã đọc xong tệp `.pptx` (qua template-service) rồi điền các trang ngay sau đó bằng `POST /projects/{id}/pages/sync`.
+### 4.2. Nhân bản bài
+`POST /projects/import` (tên và mẫu giao diện) tạo một bài rỗng **không qua bước sinh bằng AI**. Frontend dùng API này khi nhân bản một bài: tạo bài rỗng rồi điền các trang của bài gốc bằng `POST /projects/{id}/pages/sync`.
 
 ### 4.3. Chỉnh sửa
 - **Thủ công**: `POST /projects/{projectId}/pages/{pageId}` sửa một trang; `POST /projects/{id}/pages/sync` đồng bộ toàn bộ trang (thêm, xóa, đổi thứ tự).
@@ -129,4 +129,4 @@ java -jar target/document-service-0.0.1-SNAPSHOT.jar
 ```bash
 mvn test
 ```
-Có test cho `ImportedSlideReviser`, `ProjectNameGenerator` và `TextEncodingFixer`. Test nạp context (`DocumentServiceApplicationTests`) cần MySQL.
+Có test cho `ProjectNameGenerator` và `TextEncodingFixer`. Test nạp context (`DocumentServiceApplicationTests`) cần MySQL.

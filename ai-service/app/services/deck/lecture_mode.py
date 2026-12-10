@@ -1,5 +1,5 @@
 """Phần riêng của bài giảng: gợi ý lập dàn ý theo vai trò sư phạm, đánh dấu trang nguồn của từng slide, và chia
-tài liệu không có số trang (DOCX, TXT) thành các phần để tìm kiếm và trích đều cả tài liệu.
+tài liệu không có số trang (DOCX) thành các phần để tìm kiếm và trích đều cả tài liệu.
 """
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ from __future__ import annotations
 import copy
 import re
 import unicodedata
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 
 SOURCE_PAGE_MARKER = "[[SOURCE_PAGE:{page}]]"
@@ -182,40 +182,6 @@ def select_relevant_source_excerpt(
     source = str(source_text or "")
     pages = _split_source_pages(source)
     folded_instruction = _fold(user_instruction)
-    requested_chapter = re.search(
-        r"\b(?:chapter|chuong)\s+(\d+)\b",
-        folded_instruction,
-    )
-    if requested_chapter and pages:
-        chapter_number = requested_chapter.group(1)
-        active_chapter: Optional[str] = None
-        chapter_pages: List[Tuple[int, str]] = []
-        for page_number, page_text in pages:
-            chapter_heading = re.search(
-                r"\b(?:chapter|chuong)\s+(\d+)\b",
-                _fold(page_text),
-            )
-            if chapter_heading:
-                active_chapter = chapter_heading.group(1)
-            if active_chapter == chapter_number:
-                chapter_pages.append((page_number, page_text))
-        if chapter_pages:
-            parts: List[str] = []
-            used = 0
-            for page_number, page_text in chapter_pages:
-                part = (
-                    f"{SOURCE_PAGE_MARKER.format(page=page_number)}\n"
-                    f"{page_text.strip()}"
-                )
-                if parts and used + len(part) > max_chars:
-                    break
-                if not parts and len(part) > max_chars:
-                    part = part[:max_chars]
-                parts.append(part)
-                used += len(part)
-            if parts:
-                return "\n\n".join(parts)
-
     if len(source) <= max_chars:
         return source
 
@@ -269,18 +235,6 @@ def select_relevant_source_excerpt(
         parts.append(part)
         used += len(part)
     return "\n\n".join(parts) or source[:max_chars]
-
-
-def has_explicit_structural_scope(user_instruction: str) -> bool:
-    """Cho biết lời dặn có nêu rõ một mốc trong tài liệu (chương 3, bài 2, trang 10...) hay không."""
-    folded = _fold(user_instruction)
-    return bool(
-        re.search(
-            r"\b(?:chapter|chuong|section|unit|module|lesson|bai|page|trang)"
-            r"\s+\d+(?:\.\d+)*\b",
-            folded,
-        )
-    )
 
 
 def build_source_page_index(source_text: str, *, max_chars: int = 22000) -> str:
@@ -354,7 +308,7 @@ def has_source_pages(source_text: str) -> bool:
 
 
 def with_section_markers(source_text: str, *, words_per_section: int = 400) -> str:
-    """Chia văn bản không có trang (DOCX, TXT) thành các mục khoảng `words_per_section` từ, cắt ở ranh giới đoạn văn,
+    """Chia văn bản không có trang (DOCX) thành các mục khoảng `words_per_section` từ, cắt ở ranh giới đoạn văn,
     và đánh dấu mỗi mục như một trang, để bước tìm phần liên quan (BM25, vector, AI chọn trang) chạy được như với PDF."""
     sections: List[str] = []
     current: List[str] = []

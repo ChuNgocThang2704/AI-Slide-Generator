@@ -380,7 +380,7 @@ export default function GeneratePage() {
             setLoading(false);
             setOutlineDraft({ taskId, deckTitle: res.deckTitle || '', slides: toOutlineSlides(res.outline) });
             setSearchParams({ buoc: 'dan-y' });
-          } else if (res.status === 'error' || res.status === 'failed' || res.status === 'cancelled') {
+          } else if (res.status === 'failed' || res.status === 'cancelled') {
             clearInterval(intervalId);
             setPollingIntervalId(null);
             setShowProgress(false);
@@ -501,7 +501,7 @@ export default function GeneratePage() {
               setLoading(false);
               navigate(`/editor/${project.id}`);
             }, 700);
-          } else if (status === 'failed' || status === 'error' || res.projectStatus === 2) {
+          } else if (status === 'failed' || res.projectStatus === 2) {
             clearInterval(intervalId);
             setPollingIntervalId(null);
             setShowProgress(false);

@@ -6,13 +6,13 @@ import com.backend.templateservice.dto.response.ApiResponse;
 import com.backend.templateservice.dto.response.PageResponse;
 import com.backend.templateservice.dto.response.TemplateResponse;
 import com.backend.templateservice.dto.response.TemplateMatchResponse;
-import com.backend.templateservice.dto.response.TemplateImportResponse;
 import com.backend.templateservice.service.PowerPointTemplateParser;
 import com.backend.templateservice.service.TemplateService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -45,13 +45,6 @@ public class TemplateController {
                 .build();
     }
 
-    @PostMapping(value = "/import", consumes = "multipart/form-data")
-    public ApiResponse<TemplateImportResponse> importSlides(@RequestParam("file") MultipartFile file) {
-        return ApiResponse.<TemplateImportResponse>builder()
-                .data(templateService.importSlides(file))
-                .build();
-    }
-
     @PostMapping("/{id}/match")
     public ApiResponse<TemplateMatchResponse> matchLayout(
             @PathVariable UUID id,
@@ -63,6 +56,7 @@ public class TemplateController {
     }
 
     @PostMapping("/save")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<TemplateResponse> saveTemplate(@RequestBody TemplateRequest request) {
         return ApiResponse.<TemplateResponse>builder()
                 .data(templateService.saveTemplate(request))

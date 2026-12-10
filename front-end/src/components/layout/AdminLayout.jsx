@@ -26,7 +26,7 @@ const NAV_GROUPS = [
     label: 'Quản lý',
     items: [
       { to: '/admin/users', label: 'Quản lý thành viên', icon: Users },
-      { to: '/admin/packages', label: 'Giá gói cước', icon: CreditCard },
+      { to: '/admin/packages', label: 'Quản lý gói cước', icon: CreditCard },
     ],
   },
 ];

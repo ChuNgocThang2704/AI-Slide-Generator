@@ -26,16 +26,6 @@ _PRIMARY_HOST_DOWN_UNTIL = [0.0]  # monotonic deadline: the self-hosted LLM host
 _PRIMARY_HOST_FAILURES = [0]  # unreachable in a row, for the growing cooldown
 
 
-def strip_think(text: str) -> str:
-    """Bỏ phần suy nghĩ nội bộ <think>...</think> khỏi câu trả lời của model."""
-    text = (text or "").strip()
-    while "<think>" in text and "</think>" in text:
-        start = text.find("<think>")
-        end = text.find("</think>") + len("</think>")
-        text = (text[:start] + text[end:]).strip()
-    return text
-
-
 def primary_host_model() -> str:
     """Tên model trên máy AI tự host (LLM_PRIMARY_MODEL)."""
     return llm_primary_model()
@@ -93,9 +83,9 @@ async def _primary_host_completion(
             resp.raise_for_status()
             text = ((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         _PRIMARY_HOST_FAILURES[0] = 0
-        if strip_think(text):
+        if text.strip():
             status = "success"
-            return strip_think(text)
+            return text.strip()
     except Exception as exc:
         error = exc
         if host_is_unreachable(exc):
@@ -213,7 +203,7 @@ class LLMClientMixin:
                         mime = header[5:].split(";")[0] or "image/jpeg"
                         parts.append({"inline_data": {"mime_type": mime, "data": data}})
                 elif str(item.get("text") or "").strip():
-                    parts.append({"text": str(item["text"]).replace("/nothink", "", 1).strip()})
+                    parts.append({"text": str(item["text"]).strip()})
         return parts
 
     @staticmethod
@@ -224,9 +214,6 @@ class LLMClientMixin:
             role = str(msg.get("role") or "user").strip().upper()
             content = str(msg.get("content") or "").strip()
             if content:
-                # Loại bỏ chỉ dẫn /nothink đặc thù của Qwen3 đối với Gemini/Vertex
-                if content.startswith("/nothink"):
-                    content = content.replace("/nothink", "", 1).strip()
                 parts.append(f"{role}:\n{content}")
         return "\n\n".join(parts).strip()
 

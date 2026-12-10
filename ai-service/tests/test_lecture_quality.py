@@ -18,7 +18,6 @@ from services.deck.lecture_mode import (
     enrich_lecture_deck,
     order_lecture_assessment_slides,
     excerpt_from_source_pages,
-    has_explicit_structural_scope,
     lecture_prompt_block,
     select_relevant_source_excerpt,
 )
@@ -339,52 +338,6 @@ class LectureQualityTests(unittest.TestCase):
         self.assertIn("Chapter 3 Functions", excerpt)
         self.assertNotIn("[[SOURCE_PAGE:1]]", excerpt)
 
-    def test_source_excerpt_matches_vietnamese_chapter_request_to_english_source(self):
-        source = "\n\n".join(
-            [
-                "[[SOURCE_PAGE:1]]\nChapter 2 Variables\nAssignments and expressions.",
-                "[[SOURCE_PAGE:2]]\n2.8 Debugging\nSyntax, runtime, and semantic errors.",
-                "[[SOURCE_PAGE:3]]\nChapter 3 Functions\nFunction calls and return values.",
-                "[[SOURCE_PAGE:4]]\n3.3 Composition\nNested function calls and expressions.",
-                "[[SOURCE_PAGE:5]]\n3.14 Exercises\nPractice defining functions.",
-            ]
-        )
-        excerpt = select_relevant_source_excerpt(
-            source,
-            "Sinh 12 slide theo chương 3 trong file bài giảng.",
-            max_chars=5000,
-        )
-        self.assertNotIn("Chapter 2 Variables", excerpt)
-        self.assertNotIn("2.8 Debugging", excerpt)
-        self.assertIn("Chapter 3 Functions", excerpt)
-        self.assertIn("3.3 Composition", excerpt)
-        self.assertIn("3.14 Exercises", excerpt)
-
-    def test_scope_helpers_support_structural_and_semantic_selection(self):
-        source = "\n\n".join(
-            [
-                "[[SOURCE_PAGE:1]]\nOverview of cloud infrastructure.",
-                "[[SOURCE_PAGE:2]]\nFruitful functions return computed values.",
-                "[[SOURCE_PAGE:3]]\nLocal variables exist only inside functions.",
-                "[[SOURCE_PAGE:4]]\nNetwork deployment checklist.",
-            ]
-        )
-        self.assertTrue(has_explicit_structural_scope("Sinh slide từ chương 3"))
-        self.assertFalse(
-            has_explicit_structural_scope(
-                "Chỉ trình bày hàm trả về kết quả và phạm vi biến."
-            )
-        )
-        index = build_source_page_index(source)
-        self.assertIn("PAGE 2: Fruitful functions", index)
-        excerpt = excerpt_from_source_pages(
-            source,
-            [2],
-            include_neighbors=False,
-        )
-        self.assertIn("Fruitful functions", excerpt)
-        self.assertNotIn("Network deployment", excerpt)
-
     def test_long_document_keeps_its_locked_outline(self):
         extractor = ContentExtractor()
         extractor.gemini_available = True
@@ -438,44 +391,6 @@ class LectureQualityTests(unittest.TestCase):
         self.assertIn("Fruitful functions", excerpt)
         self.assertIn("Local variables", excerpt)
         self.assertNotIn("Network deployment", excerpt)
-
-    def test_explicit_output_language_overrides_source_language_both_ways(self):
-        extractor = ContentExtractor()
-        english_source = "Functions accept arguments and may return values. " * 20
-        vietnamese_source = "Hàm nhận đối số và có thể trả về giá trị. " * 20
-        self.assertEqual(
-            extractor._resolve_output_language_hint(
-                english_source,
-                "Hãy tạo bài giảng hoàn toàn bằng tiếng Việt.",
-            ),
-            "vi",
-        )
-        self.assertEqual(
-            extractor._resolve_output_language_hint(
-                vietnamese_source,
-                "Create the entire lecture deck in English.",
-            ),
-            "en",
-        )
-
-    def test_instruction_language_overrides_source_when_output_language_is_implicit(self):
-        extractor = ContentExtractor()
-        english_source = "Variables, expressions, and statements in Python. " * 20
-        vietnamese_source = "Biến, biểu thức và câu lệnh trong Python. " * 20
-        self.assertEqual(
-            extractor._resolve_output_language_hint(
-                english_source,
-                "Tạo 10 slide bài giảng từ chương 2 trong file.",
-            ),
-            "vi",
-        )
-        self.assertEqual(
-            extractor._resolve_output_language_hint(
-                vietnamese_source,
-                "Create 10 lecture slides from chapter 2 of the document.",
-            ),
-            "en",
-        )
 
     def test_pipeline_guarantees_cover_and_closing_without_extra_slides(self):
         extractor = ContentExtractor()

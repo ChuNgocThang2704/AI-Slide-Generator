@@ -87,7 +87,7 @@ public class UserSubscriptionController {
     }
 
     @PostMapping("/admin/package-codes")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('PACKAGE_MANAGE')")
     public ApiResponse<Map<String, String>> getPackageCodesForUsers(@RequestBody List<UUID> userIds) {
         return ApiResponse.<Map<String, String>>builder()
                 .data(subscriptionService.getActivePackageCodesByUserIds(userIds))

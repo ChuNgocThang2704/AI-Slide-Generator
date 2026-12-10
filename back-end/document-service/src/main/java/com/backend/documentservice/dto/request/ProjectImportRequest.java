@@ -5,8 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Creates a project straight from an already-parsed file (see step 5: opening a real .pptx),
- *  with no AI generation step — the caller fills its slides right after via syncSlidePages. */
+/** Creates an empty project with no AI generation step (used to duplicate a project);
+ *  the caller fills its slides right after via syncSlidePages. */
 @Data
 @Builder
 @NoArgsConstructor

@@ -15,7 +15,7 @@ import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from services.deck.presentation_mode import classify_presentation_mode
-from services.llm.json_utils import parse_json_response
+from services.llm.json_utils import llm_flag, parse_json_response
 
 MAX_SLIDES = 80
 WORDS_PER_MINUTE = 140          # the pace of the reference scripts (about 1100 words for 8 minutes)
@@ -375,9 +375,7 @@ async def describe_figures(extractor, slides: List[Dict[str, Any]], vietnamese: 
                 try:
                     text = " ".join(str(item.get("description") or "").split())
                     kind = str(item.get("kind") or "").strip().lower()
-                    has_text = item.get("has_text")
-                    if isinstance(has_text, str):
-                        has_text = has_text.strip().lower() in {"true", "yes", "1", "có", "co"}
+                    has_text = llm_flag(item.get("has_text"))
                     # A diagram or chart with no word in it is a drawing, not something to teach from:
                     # the model's own description can still sound like content ("three blue arrows..."),
                     # so the rule is applied here, not left to its judgement.
@@ -587,11 +585,10 @@ def _strip_fence(text: str) -> str:
 
 
 def tidy_script(text: Any) -> str:
-    """Chỉ giữ lời nói: bỏ Markdown, gạch đầu dòng và chỉ dẫn sân khấu mà AI lỡ viết ra."""
+    """Chỉ giữ lời nói: bỏ Markdown và gạch đầu dòng mà AI lỡ viết ra."""
     raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
     raw = re.sub(r"\*\*(.+?)\*\*", r"\1", raw)
     raw = re.sub(r"(?m)^\s*(?:[-•*–]\s+|#{1,6}\s+)", "", raw)
-    raw = re.sub(r"\[[^\]\n]{0,60}\]", "", raw)
     paragraphs = [" ".join(part.split()) for part in re.split(r"\n\s*\n|\n", raw)]
     return "\n\n".join(part for part in paragraphs if part)
 
@@ -801,18 +798,9 @@ def _fallback_frame(deck_title: str, vietnamese: bool, mode: str = LECTURE, scho
 
 
 def deck_title_of(slides: List[Dict[str, Any]], filename: str = "") -> str:
-    """Tiêu đề của bộ slide, lấy từ bìa, nếu không có thì từ tên file."""
-    first = slides[0] if slides else {}
-    lines = [line for line in str(first.get("text") or "").splitlines() if line.strip()]
-    if has_cover(slides) and lines:
-        # A title slide often stacks school, course and chapter: the last two lines name the talk.
-        named = [line for line in lines if 3 <= len(line) <= 90 and not re.search(r"ths\.|ts\.|pgs\.|gv\b|@|khoa\s", line.lower())]
-        if named:
-            return " – ".join(named[-2:]) if len(named) > 2 else " – ".join(named)
-    title = _clean(first.get("title"))
-    if title:
-        return title
-    return re.sub(r"\.(pptx|pdf)$", "", str(filename or ""), flags=re.IGNORECASE)
+    """Tiêu đề của bộ slide: tiêu đề slide đầu, nếu không có thì tên file."""
+    title = _clean((slides[0] if slides else {}).get("title"))
+    return title or re.sub(r"\.(pptx|pdf)$", "", str(filename or ""), flags=re.IGNORECASE)
 
 
 def assemble_rows(slides: List[Dict[str, Any]], scripts: Dict[int, str], frame: Dict[str, str]) -> List[Dict[str, Any]]:

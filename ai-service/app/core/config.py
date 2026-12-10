@@ -236,7 +236,6 @@ IMAGE_VALIDATION_MIN_EDGE_STDDEV = 15.0             # độ biến thiên của 
 IMAGE_VALIDATION_MAX_NEAR_WHITE_RATIO = 0.82        # tỉ lệ điểm gần trắng tối đa; cao hơn là ảnh cháy sáng/nền trắng
 IMAGE_VALIDATION_MAX_NEAR_BLACK_RATIO = 0.82        # tỉ lệ điểm gần đen tối đa; cao hơn là ảnh tối đen
 IMAGE_VALIDATION_MIN_SYMMETRY_ERROR = 7.0           # sai khác trái-phải tối thiểu; thấp hơn là ảnh đối xứng giả (hay là hoạ tiết lặp)
-IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN = 7.5          # riêng ảnh cần có người: nét cạnh tối thiểu cao hơn bình thường
 
 # --- Các lượt soát chất lượng bài
 # Lượt soát mạch lạc cả bài: AI đọc cả bài, tìm slide sai vai trò, nội dung hứa "sau" mà không có, đáp án lạc chỗ.
@@ -244,7 +243,12 @@ DECK_COHERENCE_JUDGE_ENABLE = True
 # Số slide tối đa được viết lại sau một lượt soát mạch lạc. Nhiều hơn thì sửa kỹ hơn nhưng chậm và có thể làm lệch ý.
 DECK_COHERENCE_MAX_REFINES = 3
 # Soát lại các slide vừa viết lại để chắc chúng không tệ hơn bản cũ.
-DECK_COHERENCE_VALIDATE_REFINES = True
+DECK_COHERENCE_VALIDATE_REFINES = False
+# Số token tối đa cho một lượt soát từng slide (AI suy luận tự do rồi trả khối JSON sửa). Ít hơn thì nhanh hơn
+# nhưng AI có thể dừng trước khi ra khối sửa.
+DECK_REVIEW_MAX_TOKENS = 2000
+# Lời nhờ ngắn (chỉ có đề tài) thì cho AI viết một tài liệu nháp trước khi lập dàn ý.
+PREDRAFT_FROM_PROMPT = True
 # Số ký tự tối đa của nguồn đưa cho AI làm bằng chứng khi soát mạch lạc (cắt bớt nếu nguồn dài hơn).
 DECK_COHERENCE_SOURCE_MAX_CHARS = 30_000
 # Lượt soát văn bản bằng Gemini (chữ trong slide: lỗi diễn đạt, ghi chú, chính tả).

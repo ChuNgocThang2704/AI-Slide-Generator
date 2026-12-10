@@ -1,8 +1,11 @@
 """Request và response của việc tạo bài (/api/generate-slide-spec) và nhận bài có sẵn (/api/adopt-slide-spec)."""
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import Form
 from pydantic import BaseModel
+
+# Tên gói document-service gửi sang; giá trị khác bị từ chối ngay ở form (422).
+PlanName = Literal["free", "pro", "ultra"]
 
 
 class GenerateSlideSpecRequest(BaseModel):
@@ -12,16 +15,16 @@ class GenerateSlideSpecRequest(BaseModel):
     - `plan`: gói của người dùng (free, pro, ultra), quyết định giới hạn ký tự, số slide, số ảnh.
     - `outline_only=true`: chỉ lập dàn ý để người dùng duyệt. Gửi lại kèm `outline_task_id` và `outline` (dàn ý đã
       sửa, JSON) thì bài được viết theo đúng dàn ý đó.
-    - Các ô bật/tắt (`generate_images`, `outline_only`) nhận "true"/"false" như form đang gửi.
+    - Các ô bật/tắt (`generate_images`, `outline_only`) là bool; form gửi "true"/"false", FastAPI tự đổi.
     """
 
     text: Optional[str] = None
-    plan: str = "pro"
+    plan: PlanName = "pro"
     slide_count: Optional[int] = None
     image_limit: Optional[int] = None
-    generate_images: str = "true"
+    generate_images: bool = True
     mode: str = "auto"
-    outline_only: str = "false"
+    outline_only: bool = False
     outline_task_id: Optional[str] = None
     outline: Optional[str] = None
 
@@ -29,12 +32,12 @@ class GenerateSlideSpecRequest(BaseModel):
     def as_form(
         cls,
         text: Optional[str] = Form(None),
-        plan: str = Form("pro"),
+        plan: PlanName = Form("pro"),
         slide_count: Optional[int] = Form(None),
         image_limit: Optional[int] = Form(None),
-        generate_images: str = Form("true"),
+        generate_images: bool = Form(True),
         mode: str = Form("auto"),
-        outline_only: str = Form("false"),
+        outline_only: bool = Form(False),
         outline_task_id: Optional[str] = Form(None),
         outline: Optional[str] = Form(None),
     ) -> "GenerateSlideSpecRequest":
@@ -70,7 +73,7 @@ class ReviseOutlineRequest(BaseModel):
     outline_task_id: str
     instruction: str
     outline: str = ""
-    plan: str = "pro"
+    plan: PlanName = "pro"
 
     @classmethod
     def as_form(
@@ -78,7 +81,7 @@ class ReviseOutlineRequest(BaseModel):
         outline_task_id: str = Form(...),
         instruction: str = Form(...),
         outline: str = Form(""),
-        plan: str = Form("pro"),
+        plan: PlanName = Form("pro"),
     ) -> "ReviseOutlineRequest":
         """Đọc các ô form của request."""
         return cls(outline_task_id=outline_task_id, instruction=instruction, outline=outline, plan=plan)

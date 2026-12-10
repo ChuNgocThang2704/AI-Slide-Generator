@@ -80,7 +80,7 @@ class GenerationRequest:
     @classmethod
     def from_task(cls, task_id: str, data: Dict[str, Any]) -> "GenerationRequest":
         """Đọc và chuẩn hoá dữ liệu task; gói FREE không ghi số slide thì dùng số slide tối đa của gói."""
-        plan = (data.get("plan") or "pro").strip().lower()
+        plan = data.get("plan") or "pro"
         try:
             requested = int(data.get("slide_count")) if data.get("slide_count") is not None else None
         except (TypeError, ValueError):
@@ -91,7 +91,7 @@ class GenerationRequest:
             plan=plan,
             target_slides=target,
             image_limit=resolve_plan_image_limit(plan, target, data.get("image_limit")),
-            want_images=form_wants_slide_images(data.get("generate_images")),
+            want_images=form_wants_slide_images(data.get("generate_images", True)),
             raw_content=data.get("raw_content") or "",
             user_instruction=data.get("user_instruction"),
             source_is_document=bool(data.get("source_is_document")),
@@ -192,16 +192,13 @@ class GenerationJob:
 
     async def _polish_explicit_slides(self, deck: Deck) -> Deck:
         """Trau chuốt chữ của bài người dùng đã chia sẵn từng slide, rồi chỉnh đúng số slide được yêu cầu."""
-        raw = self.request.raw_content
+        language = getattr(self.extractor, "_slide_lang_hint", "auto") or "auto"
         deck = await improve_slide_text_quality(
             self.extractor,
             deck,
             task_id=self.request.task_id,
             max_refines=8,
-            source_language=(
-                self.extractor._detect_output_language_hint(raw) if raw
-                else getattr(self.extractor, "_slide_lang_hint", "auto")
-            ),
+            source_language=language,
         )
         if self.request.target_slides:
             deck = await self.extractor._force_slide_count_exact(deck, int(self.request.target_slides))
@@ -280,7 +277,7 @@ class GenerationJob:
         return image_paths
 
     async def _generate_images(self, deck: Deck, visuals: Visuals) -> Optional[Dict[int, Any]]:
-        """Gọi quy trình ảnh (lấy từ tài liệu, ảnh kho, FLUX, Imagen); tiến độ chạy từ 72 đến 90%."""
+        """Gọi quy trình ảnh (hình trong tài liệu, rồi FLUX, Imagen, cuối cùng ảnh kho); tiến độ chạy từ 72 đến 90%."""
         self.progress.stop()                                  # chặng ảnh báo theo số ảnh, không theo lời gọi AI
         await self.progress.set(72, result={"images": {"done": 0, "total": 0}})
 

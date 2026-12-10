@@ -14,20 +14,10 @@ export const USER_STATUS_META = {
   3: { label: 'Dừng sử dụng', className: 'deactivated' }
 };
 
-export const getUserStatusMeta = (status) => {
-  if (typeof status === 'number' || /^\d+$/.test(String(status ?? ''))) {
-    return USER_STATUS_META[Number(status)] || { label: `Không xác định (${status})`, className: 'unknown' };
-  }
-
-  const normalized = String(status ?? '').toUpperCase();
-  const byName = {
-    CREATED: USER_STATUS_META[0],
-    VERIFIED: USER_STATUS_META[1],
-    ACTIVE: USER_STATUS_META[2],
-    DEACTIVATED: USER_STATUS_META[3]
-  };
-  return byName[normalized] || { label: 'Không xác định', className: 'unknown' };
-};
+// status là số user-service trả: 0 mới tạo, 1 đã xác thực, 2 hoạt động, 3 dừng sử dụng.
+export const getUserStatusMeta = (status) => (
+  USER_STATUS_META[status] || { label: `Không xác định (${status})`, className: 'unknown' }
+);
 
 export const PACKAGE_META = {
   FREE: { label: 'Gói Miễn Phí', className: 'free' },
@@ -50,11 +40,10 @@ export const packageTone = (value) => {
 
 export const roleNamesOf = (member) => (member?.roles || []).map((role) => role?.name || role?.code).filter(Boolean);
 export const isAdminMember = (member) => roleNamesOf(member).some((name) => name === 'ADMIN' || name === 'ROLE_ADMIN');
-export const planRoleOf = (member) => roleNamesOf(member).find((name) => /^USER_(FREE|PRO|ULTRA)$/.test(name)) || 'USER_FREE';
 
 export const emptyUserForm = {
   fullName: '', email: '', password: '', phoneNumber: '', dateOfBirth: '', avatarUrl: '',
-  status: 2, emailVerified: true, planRole: 'USER_FREE', isAdmin: false
+  status: 2, emailVerified: true, isAdmin: false
 };
 
 export const initialUserFilters = {

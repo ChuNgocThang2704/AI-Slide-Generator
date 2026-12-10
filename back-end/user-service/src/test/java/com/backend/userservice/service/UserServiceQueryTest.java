@@ -1,5 +1,6 @@
 package com.backend.userservice.service;
 
+import com.backend.userservice.client.SubscriptionClient;
 import com.backend.userservice.dto.request.UserSearchRequest;
 import com.backend.userservice.dto.response.UserPagination;
 import com.backend.userservice.dto.response.UserResponse;
@@ -49,13 +50,14 @@ class UserServiceQueryTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock RoleRepository roleRepository;
     @Mock StringRedisTemplate redisTemplate;
+    @Mock SubscriptionClient subscriptionClient;
     @Mock ValueOperations<String, String> valueOperations;
 
     UserService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate);
+        service = new UserService(userRepository, userProfileRepository, passwordEncoder, roleRepository, redisTemplate, subscriptionClient);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     }
 
@@ -101,7 +103,7 @@ class UserServiceQueryTest {
 
     @Test
     void listReturnsPagingInformationWithMappedUsers() {
-        UserEntity user = UserFixtures.user(UUID.randomUUID(), "a@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity user = UserFixtures.user(UUID.randomUUID(), "a@x.com", UserFixtures.role("USER"));
         Page<UserEntity> page = new PageImpl<>(List.of(user), org.springframework.data.domain.PageRequest.of(0, 10), 1);
         when(userRepository.searchUsers(any(), any(), any(), any(Pageable.class))).thenReturn(page);
 
@@ -114,10 +116,10 @@ class UserServiceQueryTest {
 
     @Test
     void anAccountMadeThroughGoogleReportsNoPassword() {
-        UserEntity google = UserFixtures.user(UUID.randomUUID(), "g@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity google = UserFixtures.user(UUID.randomUUID(), "g@x.com", UserFixtures.role("USER"));
         google.setPasswordSet(null);
         google.setGoogleId("g-123");
-        UserEntity local = UserFixtures.user(UUID.randomUUID(), "l@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity local = UserFixtures.user(UUID.randomUUID(), "l@x.com", UserFixtures.role("USER"));
         local.setPasswordSet(null);
 
         assertFalse(service.toUserResponse(google).isHasPassword());
@@ -130,7 +132,7 @@ class UserServiceQueryTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(id.toString(), null, List.of()));
         when(userRepository.findById(id))
-                .thenReturn(Optional.of(UserFixtures.user(id, "me@x.com", UserFixtures.role("USER_PRO"))));
+                .thenReturn(Optional.of(UserFixtures.user(id, "me@x.com", UserFixtures.role("USER"))));
 
         UserResponse response = service.getMyInfo();
 
@@ -151,7 +153,7 @@ class UserServiceQueryTest {
     @Test
     void deleteGoesThroughTheRepositorySoItStaysASoftDelete() {
         UUID id = UUID.randomUUID();
-        UserEntity user = UserFixtures.user(id, "a@x.com", UserFixtures.role("USER_FREE"));
+        UserEntity user = UserFixtures.user(id, "a@x.com", UserFixtures.role("USER"));
         when(userRepository.findById(id)).thenReturn(Optional.of(user));
 
         service.deleteUser(id);
@@ -174,8 +176,8 @@ class UserServiceQueryTest {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         when(userRepository.findAllById(List.of(first, second))).thenReturn(List.of(
-                UserFixtures.user(first, "a@x.com", UserFixtures.role("USER_FREE")),
-                UserFixtures.user(second, "b@x.com", UserFixtures.role("USER_FREE"))));
+                UserFixtures.user(first, "a@x.com", UserFixtures.role("USER")),
+                UserFixtures.user(second, "b@x.com", UserFixtures.role("USER"))));
 
         Map<String, String> emails = service.getUserEmailsMap(List.of(first, second));
 

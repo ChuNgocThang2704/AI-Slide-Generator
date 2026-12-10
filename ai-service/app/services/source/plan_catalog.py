@@ -83,8 +83,7 @@ def _plans(fetch: Callable[[], Any] = _fetch_packages, now: Optional[float] = No
 
 def plan_limit(plan: Optional[str], name: str, default: int) -> int:
     """Hạn mức `name` (max_slides, max_chars, max_images) của gói; không có thì trả `default`."""
-    plan_norm = (plan or "pro").strip().lower()
-    value = _plans().get(plan_norm, {}).get(name)
+    value = _plans().get(plan, {}).get(name)
     return int(value) if value else int(default)
 
 

@@ -297,15 +297,6 @@ function mergeColumnPairs(elements) {
   return elements.flatMap((el) => el === left ? [merged] : el === right ? [] : [el]);
 }
 
-export function isDenseVisual(element) {
-  const data = element?.data || {};
-  if (element?.type === 'table') {
-    return (data.headers?.length || 0) > 4 || (data.rows?.length || 0) > 6
-      || JSON.stringify(data.rows || []).length > 650;
-  }
-  return (data.labels?.length || 0) > 6 || (data.series?.length || 0) > 2;
-}
-
 /* ───────────────────────────── Kind & variant choice ─────────────────────── */
 
 export function layoutKindOf(slide, elements = []) {
@@ -336,11 +327,6 @@ export function resolveVariant(kind, requested, theme, ctx) {
   const list = LAYOUT_VARIANTS[kind];
   if (!list) return null;
   return list.some((item) => item.id === requested) ? requested : defaultVariant(kind, theme, ctx);
-}
-
-export function variantsForSlide(slide) {
-  const kind = layoutKindOf(slide, Array.isArray(slide?.elements) ? slide.elements : []);
-  return { kind, variants: LAYOUT_VARIANTS[kind] || [] };
 }
 
 // Spreads richer layouts across a deck without ever leaving the traditional

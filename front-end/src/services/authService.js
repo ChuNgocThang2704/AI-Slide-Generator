@@ -23,19 +23,13 @@ const buildAvatarUrl = (name) => {
   return `https://ui-avatars.com/api/?name=${encodeURIComponent(safeName)}&background=6c63ff&color=fff`;
 };
 
-// Đổi người dùng backend (UserResponse) thành đối tượng giao diện dùng: tên, ảnh, gói (free/pro/ultra theo vai trò) và các cờ.
+// Đổi người dùng backend (UserResponse) thành đối tượng giao diện dùng: tên, ảnh, gói và các cờ.
 const mapUser = (userResponse) => {
   if (!userResponse) return null;
 
-  // Gói của người dùng suy ra từ vai trò: USER_ULTRA > USER_PRO > còn lại là free.
-  const roleNames = (userResponse.roles || [])
-    .map((role) => role?.name || role?.code || role)
-    .filter(Boolean);
-  const plan = roleNames.includes('USER_ULTRA')
-    ? 'ultra'
-    : roleNames.includes('USER_PRO')
-      ? 'pro'
-      : 'free';
+  // Vai trò chỉ còn USER hoặc ADMIN, không mang gói. Gói bắt đầu là free và được SubscriptionSync (App.jsx)
+  // thay bằng gói thật lấy từ subscription-service.
+  const plan = 'free';
 
   const name = userResponse.profile?.fullName || userResponse.username || userResponse.email?.split('@')[0] || 'User';
   const avatar = userResponse.profile?.avatarUrl || buildAvatarUrl(name);
@@ -56,11 +50,6 @@ const mapUser = (userResponse) => {
 };
 
 export const authService = {
-  async getMe() {
-    const response = await apiClient.get('/users/my-info');
-    return mapUser(normalizeApiResponse(response.data));
-  },
-
   // The picture is already squared and shrunk in the browser; the server checks its type and size again.
   async uploadAvatar(blob) {
     const form = new FormData();
@@ -101,24 +90,14 @@ export const authService = {
     try {
       const response = await apiClient.get('/auth/google/login');
       return normalizeApiResponse(response.data);
-    } catch {
-      try {
-        const fallback = await apiClient.get('/auth/google/url');
-        return normalizeApiResponse(fallback.data);
-      } catch (e) {
-        console.warn('Google Auth URL endpoint failed:', e.message);
-        return { url: '#' };
-      }
+    } catch (e) {
+      console.warn('Google Auth URL endpoint failed:', e.message);
+      return { url: '#' };
     }
   },
 
   async loginWithGoogle(code) {
-    let response;
-    try {
-      response = await apiClient.post('/auth/google/redirect', { code });
-    } catch {
-      response = await apiClient.post('/auth/google/callback', { code });
-    }
+    const response = await apiClient.post('/auth/google/redirect', { code });
     const authData = normalizeApiResponse(response.data);
     if (!authData?.token) {
       throw new Error('Đăng nhập Google thất bại');

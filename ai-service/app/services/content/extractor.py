@@ -36,7 +36,6 @@ from services.deck.lecture_mode import (
     enrich_lecture_deck,
     excerpt_across_document,
     excerpt_from_source_pages,
-    has_explicit_structural_scope,
     has_source_pages,
     select_relevant_source_excerpt,
     with_section_markers,
@@ -47,11 +46,13 @@ from services.deck.presentation_mode import classify_presentation_mode, lock_pre
 from services.source.retrieval import retrieve_source_pages
 from services.deck.outline_first import OutlineReady, generate_outline_first_deck
 from services.llm.telemetry import infer_call_purpose
+from services.content.request_reading import read_request
 from services.deck.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
 from services.deck.writing_style import style_rule
 
 
 from core.config import (
+    PREDRAFT_FROM_PROMPT,
     LLM_NUM_CTX,
     LLM_REPEAT_PENALTY,
     LLM_CHUNK_THRESHOLD,
@@ -71,12 +72,7 @@ _DECK_LANG_RULE = (
     "If mixed, use the dominant language. Do not translate the whole deck to another language.\n"
 )
 
-# Ký tự có dấu tiếng Việt (heuristic đoán input).
-_VN_DIACRITIC_RE = re.compile(
-    r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđĐ]"
-)
-
-
+# Ký tự có dấu tiếng Việt, để đoán một đoạn chữ được viết bằng tiếng gì.
 _VN_DIACRITIC_SAFE_RE = re.compile(
     "["
     "\u00e0\u00e1\u1ea3\u00e3\u1ea1"
@@ -94,29 +90,6 @@ _VN_DIACRITIC_SAFE_RE = re.compile(
     "\u0111\u0110"
     "]",
     re.IGNORECASE,
-)
-
-_VN_ASCII_LANGUAGE_PATTERNS = (
-    r"\btao\b",
-    r"\btrinh\s+bay\b",
-    r"\bhe\s+thong\b",
-    r"\bquan\s+ly\b",
-    r"\bbat\s+buoc\b",
-    r"\bbang\s+so\s+sanh\b",
-    r"\btieu\s+chi\b",
-    r"\bnhan\s+xet\b",
-    r"\btoc\s+do\b",
-    r"\bxu\s+ly\b",
-    r"\bchi\s+phi\b",
-    r"\bvan\s+hanh\b",
-    r"\btrai\s+nghiem\b",
-    r"\bsinh\s+vien\b",
-    r"\bbieu\s+do\b",
-    r"\bket\s+luan\b",
-    r"\bhinh\s+anh\b",
-    r"\bnoi\s+dung\b",
-    r"\bchinh\s+sua\b",
-    r"\bgiu\s+nguyen\b",
 )
 
 class ContentExtractor(
@@ -191,83 +164,20 @@ class ContentExtractor(
         self._extract_progress = None
 
     def _detect_output_language_hint(self, text: str) -> str:
-        """'vi' | 'en' | 'auto' — dùng để bắt model không lật sang Anh khi input Việt."""
+        """'vi' | 'en' | 'auto': đoạn chữ này được viết bằng tiếng gì, đoán theo dấu tiếng Việt.
+
+        Chỉ trả lời "viết bằng tiếng gì". Người dùng muốn bài bằng tiếng gì thì do AI đọc (request_reading.py).
+        """
         t = (text or "").strip()[:12000]
-        explicit = self._detect_requested_output_language(t)
-        if explicit in {"vi", "en"}:
-            return explicit
-        if len(t) < 24:
-            return "auto"
-        folded = self._fold_language_text(t)
-        ascii_vn_hits = sum(
-            1 for pattern in _VN_ASCII_LANGUAGE_PATTERNS if re.search(pattern, folded, flags=re.IGNORECASE)
-        )
-        if ascii_vn_hits >= 3:
-            return "vi"
-        vn_hits = len(_VN_DIACRITIC_SAFE_RE.findall(t))
         letters = sum(1 for c in t if c.isalpha())
-        if letters < 15:
+        if len(t) < 24 or letters < 15:
             return "auto"
-        # Có dấu tiếng Việt → ưu tiên output Việt (kể cả đoạn ngắn).
-        if vn_hits >= 4 or (vn_hits >= 2 and vn_hits / max(1, letters) > 0.04):
+        vn_hits = len(_VN_DIACRITIC_SAFE_RE.findall(t))
+        if vn_hits >= 4 or (vn_hits >= 2 and vn_hits / letters > 0.04):
             return "vi"
         if vn_hits <= 1 and letters > 50:
             return "en"
         return "auto"
-
-    def _detect_requested_output_language(self, text: str) -> str:
-        """Nhận ra khi lời dặn nói rõ muốn bài bằng tiếng Việt hoặc tiếng Anh; không nói rõ thì trả "auto"."""
-        folded = self._fold_language_text(str(text or "")[:3000])
-        if not folded:
-            return "auto"
-        en_patterns = (
-            r"\b(?:write|create|make|generate|present|output|answer|translate)\b.{0,80}\b(?:in|to)\s+english\b",
-            r"\b(?:english|eng)\s+(?:slides?|presentation|deck|output|version)\b",
-            r"\b(?:slides?|presentation|deck|output|version)\s+(?:in|to)\s+(?:english|eng)\b",
-            r"\b(?:bang|ra|sang|thanh)\s+(?:tieng\s+anh|english|eng)\b",
-            r"\b(?:lam|tao|viet|trinh bay).{0,80}\b(?:tieng\s+anh|english|eng)\b",
-        )
-        vi_patterns = (
-            r"\b(?:write|create|make|generate|present|output|answer|translate)\b.{0,80}\b(?:in|to)\s+vietnamese\b",
-            r"\b(?:vietnamese|tieng\s+viet)\s+(?:slides?|presentation|deck|output|version)\b",
-            r"\b(?:slides?|presentation|deck|output|version)\s+(?:in|to)\s+(?:vietnamese|tieng\s+viet)\b",
-            r"\b(?:bang|ra|sang|thanh)\s+(?:tieng\s+viet|vietnamese)\b",
-            r"\b(?:lam|tao|viet|trinh bay).{0,80}\b(?:tieng\s+viet|vietnamese)\b",
-        )
-        en_hit = any(re.search(p, folded, flags=re.IGNORECASE) for p in en_patterns)
-        vi_hit = any(re.search(p, folded, flags=re.IGNORECASE) for p in vi_patterns)
-        if en_hit and not vi_hit:
-            return "en"
-        if vi_hit and not en_hit:
-            return "vi"
-        return "auto"
-
-    def _resolve_output_language_hint(self, source_text: str, user_instruction: str = "") -> str:
-        """Chọn ngôn ngữ của bài theo thứ tự: người dùng nói rõ, ngôn ngữ của lời dặn, rồi ngôn ngữ của nguồn."""
-        requested = self._detect_requested_output_language(user_instruction)
-        if requested in {"vi", "en"}:
-            return requested
-        instruction_language = self._detect_output_language_hint(user_instruction)
-        if instruction_language in {"vi", "en"}:
-            return instruction_language
-        instruction_words = set(
-            re.findall(r"[a-z]+", self._fold_language_text(user_instruction))
-        )
-        vi_prompt_words = {
-            "bai", "bang", "chuong", "giang", "hay", "lam", "noi",
-            "slide", "tao", "tieng", "trinh", "trong", "tu", "viet",
-        }
-        en_prompt_words = {
-            "chapter", "create", "deck", "document", "english", "file",
-            "from", "generate", "lecture", "make", "presentation", "slides",
-        }
-        vi_hits = len(instruction_words & vi_prompt_words)
-        en_hits = len(instruction_words & en_prompt_words)
-        if vi_hits >= 2 and vi_hits > en_hits:
-            return "vi"
-        if en_hits >= 2 and en_hits > vi_hits:
-            return "en"
-        return self._detect_output_language_hint(source_text)
 
     async def _focus_document_scope(
         self,
@@ -276,24 +186,14 @@ class ContentExtractor(
         *,
         max_chars: int = 30000,
     ) -> str:
-        """Thu hẹp tài liệu dài về phần người dùng nhờ: có mốc rõ (chương, trang) thì cắt theo mốc, không thì nhờ AI chọn trang liên quan."""
+        """Thu hẹp tài liệu về phần người dùng nhờ (một chương, một chủ đề): AI đọc lời dặn và mục lục trang để chọn."""
         source = str(source_text or "")
         instruction = str(user_instruction or "").strip()
         if not instruction:
             return source[:max_chars] if len(source) > max_chars else source
 
-        if has_explicit_structural_scope(instruction):
-            return select_relevant_source_excerpt(
-                source,
-                instruction,
-                max_chars=max_chars,
-            )
-
-        if len(source) <= max_chars:
-            return source
-
         if not has_source_pages(source):
-            # DOCX and TXT have no pages: give them sections, so the page-aware search below can run; the markers are
+            # DOCX has no pages: give them sections, so the page-aware search below can run; the markers are
             # removed again, so no slide cites a page the file does not have.
             marked = with_section_markers(source)
             if has_source_pages(marked):
@@ -304,7 +204,8 @@ class ContentExtractor(
         """Phần việc của `_focus_document_scope` trên văn bản đã có dấu trang: tìm trang liên quan, nhờ AI chọn, cắt."""
         retrieval = None
         retrieval_candidates = ""
-        if SOURCE_RETRIEVAL_ENABLED:
+        fits = len(source) <= max_chars
+        if SOURCE_RETRIEVAL_ENABLED and not fits:
             try:
                 retrieval = await asyncio.to_thread(
                     retrieve_source_pages,
@@ -353,7 +254,8 @@ class ContentExtractor(
                         "Do not select pages merely because they share generic words. "
                         "Set whole_document to true when the topic of the request is the main subject of the "
                         "document, for example a lecture, summary or presentation based on the attached document, "
-                        "even when the request also asks to stress some points. Set it to false only when the "
+                        "even when the request also asks to stress some points: asking for more attention to one part does "
+                        "not drop the other parts. Set it to false only when the "
                         "request asks for a part of the document narrower than its main subject: one chapter, "
                         "period, event or sub-topic. "
                         "Return JSON only: "
@@ -381,7 +283,7 @@ class ContentExtractor(
                     # A lecture on the whole document keeps every part of it, each shortened to fit, instead of a
                     # few pages or only the beginning of the file.
                     print("[pipeline] request covers the whole document; keeping every part, shortened to fit")
-                    return excerpt_across_document(source, max_chars=max_chars)
+                    return source if fits else excerpt_across_document(source, max_chars=max_chars)
                 raw_pages = decision.get("pages") or []
                 confidence = float(decision.get("confidence") or 0.0)
                 selected_pages = sorted(
@@ -411,6 +313,9 @@ class ContentExtractor(
             except Exception as exc:
                 print(f"[pipeline] AI semantic scope failed: {exc}")
 
+        if fits:
+            # Tài liệu vừa chỗ mà AI không chắc phần nào: giữ cả tài liệu, không đoán.
+            return source
         if (
             retrieval is not None
             and retrieval.pages
@@ -470,43 +375,6 @@ class ContentExtractor(
             return "\n\nReminder: all titles and bullets must be in English."
         return ""
 
-    def _llm_system_prefix(self) -> str:
-        """Qwen3: tắt thinking nếu model hỗ trợ (tránh chậm/timeout khi cần JSON ngắn)."""
-        if "qwen3" in (self.model_name or "").lower():
-            return "/nothink\n"
-        return ""
-
-    def _is_prompt_input(self, text: str) -> bool:
-        """Kiểm tra xem đầu vào là một câu lệnh ngắn/dàn ý hay là một tài liệu chi tiết."""
-        t = (text or "").strip()
-        if not t:
-            return False
-        # Nếu văn bản ngắn (dưới 800 ký tự), khả năng rất cao là câu lệnh/tiêu đề
-        if len(t) < 800:
-            return True
-        # Nếu có cấu trúc tài liệu rõ ràng → không phải prompt
-        has_headings = bool(re.search(
-            r'^#{1,3}\s+\S|^(CHƯƠNG|Chương|PHẦN|Phần|MỤC|Mục)\s+\d',
-            t, re.MULTILINE,
-        ))
-        if has_headings:
-            return False
-        has_bullets = bool(re.search(r'^\s*[-•*]\s+\S', t, re.MULTILINE))
-        if has_bullets and len(t) > 1500:
-            return False
-        # Kiểm tra prompt keywords ở đầu văn bản
-        prompt_indicators = [
-            "tạo một", "tạo bài", "tạo slide", "viết bài", "viết slide", "hãy viết", "hãy tạo",
-            "làm một", "làm slide", "thiết kế", "soạn slide", "soạn thảo", "viết hộ",
-            "create a", "create slide", "generate a", "generate slide", "make a", "make slide",
-            "write a", "write slide", "design a"
-        ]
-        t_lower = t.lower()
-        for ind in prompt_indicators:
-            if t_lower.startswith(ind):
-                return True
-        return False
-
     async def _generate_content_from_prompt(self, prompt: str, target_slides: int) -> str:
         """Sử dụng LLM để sinh ra một tài liệu chi tiết từ câu lệnh của người dùng."""
         system_msg = (
@@ -539,7 +407,7 @@ class ContentExtractor(
             + self._output_language_instruction()
         )
         messages = [
-            {"role": "system", "content": self._llm_system_prefix() + system_msg},
+            {"role": "system", "content": system_msg},
             {"role": "user", "content": f"Prompt:\n{prompt}"}
         ]
         # Set a high max_tokens to prevent truncation of the generated document.
@@ -667,14 +535,12 @@ class ContentExtractor(
         bắt đầu): ghi bản cũ đè lên sẽ xoá những gì đã ghi sau đó, như chế độ người dùng chọn hay ngôn ngữ của bài.
         """
         del context  # the starting snapshot; always evolve the current context instead
-        original_language_hint = self._resolve_output_language_hint(
-            raw_content or "",
-            self._user_instruction,
-        )
+        reading = await read_request(self, raw_content, self._user_instruction, source_is_document)
+        original_language_hint = reading["language"]
         if original_language_hint in ("vi", "en"):
             self._set_generation_context(self._generation_context.evolve(output_language=original_language_hint))
             print(f"Slide language hint: {self._slide_lang_hint} (requested/source)")
-        raw_content = self._strip_meta_instruction_lines(raw_content or "")
+        raw_content = raw_content or ""
 
         # Nguồn đã chia sẵn từng slide thì không cần AI lập dàn ý.
         explicit_deck = self._parse_explicit_slide_blocks(raw_content)
@@ -690,9 +556,8 @@ class ContentExtractor(
             return self._finalize_presentation_mode(structured)
 
         # Nếu đầu vào là câu lệnh ngắn/dàn ý, tự động sinh nội dung chi tiết trước
-        # An uploaded file remains authoritative even when it is shorter than
-        # the heuristic 800-character prompt threshold.
-        self._is_document_mode = source_is_document or not self._is_prompt_input(raw_content)
+        # File tải lên luôn là tài liệu; chữ gõ vào là lời nhờ hay tài liệu thì AI đã đọc ở trên.
+        self._is_document_mode = not reading["is_request"]
         self._set_generation_context(self._generation_context.evolve(
             mode=GenerationMode.DOCUMENT if self._is_document_mode else GenerationMode.PROMPT
         ))
@@ -715,7 +580,7 @@ class ContentExtractor(
                         self._generation_context.evolve(focused_source_text=focused_content)
                     )
 
-        if self.llm_available and not self._is_document_mode:
+        if self.llm_available and not self._is_document_mode and PREDRAFT_FROM_PROMPT:
             print(f"Detected prompt/outline input. Pre-generating detailed content for {target_slides} slides...")
             if progress_cb:
                 await progress_cb(1, 18)
@@ -758,11 +623,7 @@ class ContentExtractor(
                     should_stop=should_stop,
                     target_slides_override=target_slides_override,
                 )
-                structured["title"] = self._resolve_deck_title(
-                    candidate=structured.get("title"),
-                    raw_content=raw_content,
-                    hint=self._doc_title_hint,
-                )
+                structured["title"] = self._resolve_deck_title(structured.get("title"), self._doc_title_hint)
                 return self._finalize_presentation_mode(structured)
 
             if should_stop and await should_stop():
@@ -789,11 +650,7 @@ class ContentExtractor(
             structured["locked_outline"] = planned.get("locked_outline") or []
             structured["_outline_locked"] = True
             print("[outline_first] outline locked and deck authored")
-            structured["title"] = self._resolve_deck_title(
-                candidate=structured.get("title"),
-                raw_content=raw_content,
-                hint=self._doc_title_hint,
-            )
+            structured["title"] = self._resolve_deck_title(structured.get("title"), self._doc_title_hint)
             return self._finalize_presentation_mode(structured)
         finally:
             if progress_cb:
@@ -863,11 +720,7 @@ class ContentExtractor(
         structured = copy.deepcopy(planned)
         if content_plan:
             structured["_content_plan"] = content_plan
-        structured["title"] = self._resolve_deck_title(
-            candidate=structured.get("title"),
-            raw_content=raw_content,
-            hint=self._doc_title_hint,
-        )
+        structured["title"] = self._resolve_deck_title(structured.get("title"), self._doc_title_hint)
         return self._finalize_presentation_mode(structured)
 
     def _finalize_presentation_mode(self, structured: Dict[str, Any]) -> Dict[str, Any]:
@@ -881,90 +734,16 @@ class ContentExtractor(
             locked_mode=getattr(self, "_presentation_mode", ""),
         )
 
-    def _resolve_deck_title(
-        self,
-        candidate: Optional[str],
-        raw_content: str,
-        hint: Optional[str] = None,
-    ) -> str:
-        """1 điểm duy nhất quyết định deck title cuối cùng.
-
-        Thứ tự ưu tiên:
-          1. candidate từ pipeline nếu không generic và dài >= 6 chars
-          2. Título từ trang bìa (400 chars đầu raw_content)
-          3. Tên file (hint)
-          4. Fallback 'Bài thuyết trình'
-        """
-        _GENERIC = {
-            "bài thuyết trình", "presentation", "mở đầu", "giới thiệu",
-            "introduction", "overview", "tổng quan", "chapter 1", "chương 1",
-            "nội dung chính",
-        }
-        c = str(candidate or "").strip()
-        if c and len(c) >= 6 and c.lower() not in _GENERIC and not any(g in c.lower() for g in _GENERIC):
-            return c
-        from_content = self._extract_smart_doc_title(raw_content, hint)
-        if from_content and from_content != "Bài thuyết trình":
-            return from_content
-        if hint:
-            s = str(hint).strip()
-            if "." in s:
-                s = s.rsplit(".", 1)[0]
-            s = s.replace("_", " ").replace("-", " ").strip()
-            if s and len(s) > 4:
-                return s
-        return "Bài thuyết trình"
-
-    def _extract_smart_doc_title(self, raw_content: str, hint: Optional[str] = None) -> str:
-        """Trích xuất tiêu đề thông minh từ trang bìa (350 ký tự đầu) hoặc tên file gốc sạch."""
-        import re
-        # 1. Làm sạch hint (tên file gốc)
-        clean_hint = ""
-        if hint:
-            s = str(hint).strip()
-            if "." in s:
-                s = s.rsplit(".", 1)[0]
-            s = s.replace("_", " ").replace("-", " ")
-            s = re.sub(r"\s+", " ", s).strip()
-            if s and len(s) > 4:
-                clean_hint = s
-
-        # 2. Quét trang bìa (400 ký tự đầu tiên của tài liệu)
-        text_head = (raw_content or "").strip()[:400]
-        lines = [l.strip() for l in text_head.split("\n") if l.strip()]
-        
-        # Bỏ các dòng rác phổ biến ở trang bìa báo cáo đại học
-        garbage_keywords = [
-            "trường đại học", "khoa công nghệ", "bộ giáo dục", "báo cáo bài tập", 
-            "university", "department", "giáo viên hướng dẫn", "sinh viên thực hiện",
-            "thành viên nhóm", "mã số sinh viên", "mssv", "lớp", "nhóm", "bài tập lớn",
-            "btl", "tiểu luận", "luận văn", "đại học bách khoa"
-        ]
-        
-        potential_titles = []
-        for line in lines[:8]:
-            line_lower = line.lower()
-            if any(k in line_lower for k in garbage_keywords):
-                continue
-            words = line.split()
-            # Ưu tiên tiêu đề dài từ 2 đến 12 từ
-            if 2 <= len(words) <= 12:
-                potential_titles.append(line)
-
-        cover_title = potential_titles[0] if potential_titles else ""
-
-        # 3. Kết hợp: Nếu có title trang bìa thì dùng, có thể ghép hậu tố Nhóm từ tên file
-        if cover_title and len(cover_title) >= 6:
-            if clean_hint and ("nhóm" in clean_hint.lower() or "nhom" in clean_hint.lower()):
-                group_match = re.search(r'(nhóm\s+\d+|nhom\s+\d+)', clean_hint, re.IGNORECASE)
-                if group_match:
-                    return f"{cover_title} — {group_match.group(1)}"
-            return cover_title
-            
-        if clean_hint:
-            return clean_hint
-            
-        return "Bài thuyết trình"
+    def _resolve_deck_title(self, candidate: Optional[str], hint: Optional[str] = None) -> str:
+        """Tiêu đề cuối của bài: tiêu đề AI đặt; AI không đặt được thì tên file, cuối cùng là "Bài thuyết trình"."""
+        title = str(candidate or "").strip()
+        if title and title.lower() not in {"bài thuyết trình", "presentation"}:
+            return title
+        name = str(hint or "").strip()
+        if "." in name:
+            name = name.rsplit(".", 1)[0]
+        name = re.sub(r"[\s_-]+", " ", name).strip()
+        return name or "Bài thuyết trình"
 
     async def _request_json_dict(
         self,

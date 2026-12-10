@@ -87,6 +87,7 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
         log.info("[payos-strategy] Nhận Webhook từ PayOS");
 
         Long paymentCode = null;
+        Long paidAmount = null;
         boolean success = false;
 
         try {
@@ -94,6 +95,7 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
             WebhookData webhookData = payOS.webhooks().verify(webhook);
             if (webhookData != null) {
                 paymentCode = webhookData.getOrderCode();
+                paidAmount = webhookData.getAmount();
                 success = "00".equals(webhookData.getCode()) || "SUCCESS".equalsIgnoreCase(webhookData.getDesc());
             }
         } catch (Exception e) {
@@ -101,9 +103,11 @@ public class PayOSPaymentStrategy implements PaymentStrategy {
             throw new AppException(ErrorCode.INVALID_WEBHOOK_SIGNATURE, "Chữ ký webhook PayOS không hợp lệ!");
         }
 
-        if (paymentCode != null && success) {
+        if (paymentCode != null && success && paidAmount == null) {
+            log.warn("[payos-strategy] Webhook của orderCode {} không có số tiền, không báo kích hoạt gói.", paymentCode);
+        } else if (paymentCode != null && success) {
             try {
-                subscriptionClient.notifyPaymentSuccess(paymentCode, paymentCallbackSecret);
+                subscriptionClient.notifyPaymentSuccess(paymentCode, paidAmount, getProviderName(), paymentCallbackSecret);
             } catch (Exception e) {
                 log.error("[payos-strategy] Lỗi khi gọi subscription-service cho orderCode {}: ", paymentCode, e);
             }

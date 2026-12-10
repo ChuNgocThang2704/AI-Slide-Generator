@@ -770,9 +770,8 @@ class RevisionJob:
             if len(bullets) > expected:
                 slides[index]["bullets"] = bullets[:expected]
             elif len(bullets) < expected:
-                removes = re.search(r"\b(?:xoa|bo|loai\s+bo|remove|delete|omit|exclude)\b", _fold_revision_text(self.prompt))
                 old = self.old_slides[index] if index < len(self.old_slides) else None
-                if not removes and isinstance(old, dict):
+                if not self.intent.removes_content and isinstance(old, dict):
                     slides[index]["bullets"] = complete_bullets_from_previous(bullets, old.get("bullets") or [], expected)
 
     # ---- 10. Slide cần làm lại ảnh --------------------------------------------------------------------------

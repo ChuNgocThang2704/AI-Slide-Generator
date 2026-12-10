@@ -566,30 +566,6 @@ def _slide_bullets_preview(slide: Dict[str, Any], limit: int = 4) -> List[str]:
     return []
 
 
-_NOTE_META_RE = re.compile(
-    r"\b(?:slide|trang)\s+(?:này|nay)\s+(?:giới\s+thiệu|gioi\s+thieu|trình\s+bày|trinh\s+bay|mô\s+tả|mo\s+ta|tóm\s+tắt|tom\s+tat|nhấn\s+mạnh|nhan\s+manh)\b"
-    r"|\bthis\s+slide\s+(?:introduces|presents|describes|summarizes|highlights)\b",
-    flags=re.IGNORECASE,
-)
-
-_GREETING_RE = re.compile(
-    r"^(?:xin\s+chào|chào\s+mừng|chào\s+các\s+bạn|chào\s+mọi\s+người|hello|welcome|trong\s+buổi\s+học\s+hôm\s+nay|ở\s+bài\s+học\s+này)",
-    flags=re.IGNORECASE,
-)
-
-_NOTE_INSTRUCTION_OPENER_RE = re.compile(
-    r"^(?:gioi thieu|trinh bay|tap trung|huong dan|cung cap|neu ro|nhan manh|"
-    r"introduce|present|focus on|guide|provide|describe|highlight)\b",
-    flags=re.IGNORECASE,
-)
-
-_NOTE_PLACEHOLDER_RE = re.compile(
-    r"[\[<{](?:ten\s+)?(?:giang\s+vien|nguoi\s+trinh\s+bay|to\s+chuc|don\s+vi|"
-    r"speaker|presenter|organization|author)[^\]}>]*[\]}>]",
-    flags=re.IGNORECASE,
-)
-
-
 def _speaker_note_issues(slide: Dict[str, Any], idx: int = 0) -> List[str]:
     """Liệt kê vấn đề của ghi chú thuyết trình (quá ngắn, quá dài, chép lại gạch đầu dòng, mở đầu sai...)."""
     notes = str(slide.get("notes") or slide.get("script") or "").strip()
@@ -601,14 +577,6 @@ def _speaker_note_issues(slide: Dict[str, Any], idx: int = 0) -> List[str]:
         issues.append("speaker_notes_too_short")
     elif word_count > _notes_max_words(slide):
         issues.append("speaker_notes_too_long")
-    if _NOTE_META_RE.search(notes):
-        issues.append("speaker_notes_meta_description")
-    if _NOTE_INSTRUCTION_OPENER_RE.search(_normalize_for_match(notes).strip()):
-        issues.append("speaker_notes_instruction_opener")
-    if _NOTE_PLACEHOLDER_RE.search(_normalize_for_match(notes)):
-        issues.append("speaker_notes_unresolved_placeholder")
-    if idx > 0 and _GREETING_RE.search(notes):
-        issues.append("speaker_notes_repeated_greeting")
     folded_notes = re.sub(r"\W+", " ", notes.lower()).strip()
     for bullet in bullets:
         folded_bullet = re.sub(r"\W+", " ", bullet.lower()).strip()
@@ -625,22 +593,8 @@ def _speaker_note_issues(slide: Dict[str, Any], idx: int = 0) -> List[str]:
 def _trim_speaker_notes(
     notes: str,
     max_words: int = _SPEAKER_NOTES_MAX_WORDS,
-    idx: int = 0,
 ) -> str:
-    """Chỉnh ghi chú bằng quy tắc: slide từ thứ hai trở đi bỏ câu chào, cắt phần quá dài."""
-    if idx > 0:
-        notes = re.sub(
-            r"^(?:Xin\s+chào|Chào\s+mừng|Chào\s+các\s+bạn|Chào\s+mọi\s+người|Hello|Welcome)[^.!?]*[.!?]\s*",
-            "",
-            notes,
-            flags=re.IGNORECASE,
-        )
-        notes = re.sub(
-            r"^(?:Trong\s+buổi\s+học\s+hôm\s+nay|Ở\s+bài\s+học\s+này)[^.!?]*[.!?]\s*",
-            "",
-            notes,
-            flags=re.IGNORECASE,
-        )
+    """Cắt ghi chú quá dài ở ranh giới câu."""
     sentences = re.split(r"(?<=[.!?])\s+", _sanitize_inline_markup(notes))
     kept: List[str] = []
     word_count = 0
@@ -812,13 +766,10 @@ async def _review_speaker_notes_batch(
                 str(improved_slides[idx].get("notes") or ""),
             ]
         )
-        notes = _trim_speaker_notes(item.get("notes") or "", max_words=max_words, idx=idx)
+        notes = _trim_speaker_notes(item.get("notes") or "", max_words=max_words)
         if (
             len(_words(notes)) < _SPEAKER_NOTES_MIN_WORDS
             or len(_words(notes)) > max_words
-            or _NOTE_META_RE.search(notes)
-            or _NOTE_INSTRUCTION_OPENER_RE.search(_normalize_for_match(notes).strip())
-            or _NOTE_PLACEHOLDER_RE.search(_normalize_for_match(notes))
         ):
             continue
         source_numbers = set(re.findall(r"\d+(?:[.,]\d+)?", source))

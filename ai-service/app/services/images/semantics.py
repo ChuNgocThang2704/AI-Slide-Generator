@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
+from services.llm.json_utils import llm_flag
+
 
 _SOFT_REPLACEMENTS = {
     "diagram": "engineers discussing system on screens",
@@ -206,13 +208,6 @@ def _semantic_list(value: Any) -> List[str]:
     return []
 
 
-def _semantic_bool(value: Any) -> bool:
-    """Đổi giá trị thành đúng hoặc sai (nhận 1, true, yes)."""
-    if isinstance(value, bool):
-        return value
-    return str(value or "").strip().lower() in {"1", "true", "yes"}
-
-
 def _normalize_llm_semantic(raw: Dict[str, Any], fallback: Dict[str, Any]) -> Dict[str, Any]:
     """Kiểm tra và chuẩn hoá kết quả hiểu slide của AI; sai dạng thì dùng bản dự phòng."""
     if not isinstance(raw, dict):
@@ -256,10 +251,10 @@ def _normalize_llm_semantic(raw: Dict[str, Any], fallback: Dict[str, Any]) -> Di
             "visual_objects": visual_objects,
             "visual_intent": str(raw.get("visual_intent") or "").strip()[:160],
             "visual_source": visual_source,
-            "requires_exact_identity": _semantic_bool(raw.get("requires_exact_identity")),
-            "requires_exact_location": _semantic_bool(raw.get("requires_exact_location")),
-            "requires_exact_event": _semantic_bool(raw.get("requires_exact_event")),
-            "requires_scientific_accuracy": _semantic_bool(raw.get("requires_scientific_accuracy")),
+            "requires_exact_identity": bool(llm_flag(raw.get("requires_exact_identity"))),
+            "requires_exact_location": bool(llm_flag(raw.get("requires_exact_location"))),
+            "requires_exact_event": bool(llm_flag(raw.get("requires_exact_event"))),
+            "requires_scientific_accuracy": bool(llm_flag(raw.get("requires_scientific_accuracy"))),
             "must_show": _semantic_list(raw.get("must_show"))[:3],
             "must_avoid": _semantic_list(raw.get("must_avoid"))[:3],
             "stock_queries": stock_queries,

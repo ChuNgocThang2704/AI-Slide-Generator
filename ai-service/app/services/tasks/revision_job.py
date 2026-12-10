@@ -27,7 +27,7 @@ async def run_revise_slide_spec(queue: RedisQueue, task_id: str, task_data: Dict
             """Cho biết task đã bị huỷ chưa."""
             return await queue.is_task_cancelled(task_id)
 
-        want_img = form_wants_slide_images(task_data.get("generate_images"))
+        want_img = form_wants_slide_images(task_data.get("generate_images", True))
 
         await queue.update_task_status(task_id, "processing", progress=35)
         spec_payload = await build_revised_slide_spec_payload(

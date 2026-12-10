@@ -16,9 +16,11 @@ def test_gemini_only_document_uses_full_generation_pipeline(monkeypatch):
     extractor._focused_source_content = ""
     extractor._extract_progress = None
 
-    monkeypatch.setattr(extractor, "_is_prompt_input", lambda _content: False)
-    monkeypatch.setattr(extractor, "_strip_meta_instruction_lines", lambda content: content)
-    monkeypatch.setattr(extractor, "_resolve_output_language_hint", lambda *_args: "vi")
+
+    async def read_request(*_args):
+        return {"language": "vi", "is_request": False}
+
+    monkeypatch.setattr(extractor_module, "read_request", read_request)
 
     calls = []
 
@@ -34,7 +36,7 @@ def test_gemini_only_document_uses_full_generation_pipeline(monkeypatch):
     monkeypatch.setattr(
         extractor,
         "_resolve_deck_title",
-        lambda candidate, **_kwargs: candidate or "Bao cao nghien cuu",
+        lambda candidate, hint=None: candidate or "Bao cao nghien cuu",
     )
 
     result = asyncio.run(

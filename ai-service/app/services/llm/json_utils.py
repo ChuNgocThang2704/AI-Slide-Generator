@@ -106,3 +106,24 @@ def parse_json_response(
                 print(f"JSON decode after try_fix_json: {exc}")
 
     return None
+
+
+_LLM_YES = {"true", "yes", "1", "có", "co"}
+_LLM_NO = {"false", "no", "0", "không", "khong"}
+
+
+def llm_flag(value: Any) -> Optional[bool]:
+    """Ô có/không trong JSON mô hình trả: mô hình có khi viết true, có khi "true", "yes", "có".
+
+    Trả True/False khi đọc ra được, None khi bỏ trống hoặc không rõ.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    text = str(value or "").strip().lower()
+    if text in _LLM_YES:
+        return True
+    if text in _LLM_NO:
+        return False
+    return None

@@ -5,7 +5,6 @@ Template Service quản lý các mẫu giao diện slide. Một mẫu có thể 
 - **Mẫu dùng chung** do hệ thống cung cấp (`is_premium` đánh dấu mẫu dành cho gói trả phí).
 - **Mẫu PowerPoint của người dùng** (`CUSTOM_PPTX`): người dùng tải một tệp `.pptx`, dịch vụ phân tích bố cục, màu sắc, hình ảnh để dùng làm mẫu.
 - **Mẫu AI sinh ra** (`GENERATED_THEME`): lưu từ một mã giao diện do AI tạo theo yêu cầu.
-- **Bài đã nhập để chỉnh sửa** (`IMPORT_PPTX`): mở một bộ slide thật từ tệp `.pptx`, giữ nguyên từng slide để chỉnh sửa.
 
 Dịch vụ cũng ghép nội dung slide vào bố cục phù hợp của mẫu (`/{id}/match`) để trình soạn thảo hiển thị.
 
@@ -31,20 +30,17 @@ Khi tải một tệp `.pptx` (`POST /custom`), dịch vụ:
 
 `POST /custom/{id}/reparse` đọc lại tệp đã lưu bằng trình phân tích mới nhất (khi trình phân tích được nâng cấp).
 
-### 3.2. Nhập bộ slide để chỉnh sửa
-`POST /import` phân tích một tệp `.pptx` giữ nguyên **từng slide** (chữ, ảnh, hình theo đúng thứ tự) thay vì rút gọn thành bố cục mẫu. Kết quả đồng thời lưu thành một mẫu riêng (`IMPORT_PPTX`).
-
-### 3.3. Ghép nội dung vào bố cục
+### 3.2. Ghép nội dung vào bố cục
 `POST /{id}/match` nhận nội dung một slide, chọn bố cục phù hợp nhất (`TemplateLayoutMatcher`) và trả về các phần tử đã đặt vị trí. Đường dẫn hình `asset:<tên>` trong mẫu được đổi thành địa chỉ có thể tải qua `/template/public/assets/{id}/{tên}`.
 
-### 3.4. Mẫu do AI sinh
+### 3.3. Mẫu do AI sinh
 `POST /custom/generated` lưu một mẫu từ mã giao diện ngắn (trường `code`, lưu ở `description`). Lưu cùng một mã hai lần chỉ trả lại mẫu đã có của chính người dùng.
 
-### 3.5. Quyền xem và quyền sở hữu
-- Mẫu `CUSTOM_PPTX`, `GENERATED_THEME` và `IMPORT_PPTX` là **riêng tư**: chỉ người tạo (`created_by`) xem, khớp và xóa được. Người khác truy cập sẽ nhận `TEMPLATE_NOT_FOUND`.
+### 3.4. Quyền xem và quyền sở hữu
+- Mẫu `CUSTOM_PPTX` và `GENERATED_THEME` là **riêng tư**: chỉ người tạo (`created_by`) xem, khớp và xóa được. Người khác truy cập sẽ nhận `TEMPLATE_NOT_FOUND`.
 - Danh sách `GET /get-all` gồm mẫu dùng chung và mẫu riêng của người đang đăng nhập. `GET /public` chỉ gồm mẫu dùng chung.
 - Hình ảnh của mẫu được tải công khai theo `id` ngẫu nhiên (UUID) để thẻ `<img>` hiển thị được.
-- Hiện **chưa có kiểm tra vai trò ADMIN** ở các API tạo, sửa mẫu dùng chung và danh mục: mọi người dùng đã đăng nhập đều gọi được. Việc xóa thì chỉ áp dụng cho mẫu riêng của chính chủ.
+- Tạo và sửa mẫu qua `POST /save`, tạo, sửa và xóa danh mục chỉ dành cho **quản trị viên** (`ROLE_ADMIN`); người dùng thường nhận `403`. API xóa mẫu chỉ áp dụng cho mẫu riêng của chính chủ.
 
 ---
 
@@ -74,7 +70,6 @@ Cả hai bảng đều có cột audit (`created_at`, `updated_at`, `created_by`
 | POST | `/custom` | Tải và phân tích `.pptx` thành mẫu riêng (tham số `file`, tùy chọn `name`) |
 | POST | `/custom/generated` | Lưu mẫu AI sinh từ `code` |
 | POST | `/custom/{id}/reparse` | Phân tích lại mẫu riêng |
-| POST | `/import` | Nhập bộ slide `.pptx` để chỉnh sửa |
 | POST | `/{id}/match` | Ghép nội dung slide vào bố cục |
 | POST | `/save` | Tạo hoặc cập nhật bản ghi mẫu (tên, mô tả, `is_premium`, danh mục, `s3_url`) |
 | DELETE | `/custom/{id}` | Xóa mẫu riêng của tôi cùng hình ảnh |

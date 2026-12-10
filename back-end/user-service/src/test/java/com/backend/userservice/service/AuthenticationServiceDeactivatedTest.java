@@ -58,7 +58,7 @@ class AuthenticationServiceDeactivatedTest {
         ReflectionTestUtils.setField(service, "SIGNER_KEY", "0123456789012345678901234567890123456789012345678901234567890123");
         ReflectionTestUtils.setField(service, "VALID_DURATION", 3600L);
         ReflectionTestUtils.setField(service, "REFRESHABLE_DURATION", 86400L);
-        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER_FREE"));
+        user = UserFixtures.user(userId, "me@x.com", UserFixtures.role("USER"));
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     }
 

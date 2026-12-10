@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import sys
 import time
@@ -12,6 +13,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from docx import Document
+
 
 def _json_request(url: str, data: bytes | None = None, *, content_type: str = "application/x-www-form-urlencoded") -> dict:
     headers = {"Content-Type": content_type} if data else {}
@@ -20,6 +23,19 @@ def _json_request(url: str, data: bytes | None = None, *, content_type: str = "a
         reply = json.load(response)
     # Every ai-service reply is {"code", "message", "data"}; the caller wants the data.
     return reply["data"] if isinstance(reply, dict) and {"code", "message", "data"} <= set(reply) else reply
+
+
+_DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _docx_bytes(text: str) -> bytes:
+    """Nội dung đề dưới dạng file Word, mỗi dòng một đoạn."""
+    document = Document()
+    for line in text.split("\n"):
+        document.add_paragraph(line)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
 
 
 def _submission_payload(case: dict) -> tuple[bytes, str]:
@@ -43,8 +59,8 @@ def _submission_payload(case: dict) -> tuple[bytes, str]:
     for key, value in fields.items():
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode("utf-8"))
     parts.extend([
-        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="fixture.txt"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n'.encode("utf-8"),
-        case["input"].encode("utf-8"),
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="fixture.docx"\r\nContent-Type: {_DOCX_TYPE}\r\n\r\n'.encode("utf-8"),
+        _docx_bytes(case["input"]),
         f"\r\n--{boundary}--\r\n".encode("utf-8"),
     ])
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"

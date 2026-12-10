@@ -167,10 +167,15 @@ def clean_visual_schema_bullets(
     title: str = "",
     has_chart: bool = False,
 ) -> List[str]:
-    """Gỡ các dòng dữ liệu nội bộ của biểu đồ (schema) bị lọt vào chữ hiển thị trên slide."""
+    """Gỡ các dòng dữ liệu nội bộ của biểu đồ (schema) bị lọt vào chữ hiển thị trên slide.
+
+    Chỉ làm khi chắc đó là schema: slide có biểu đồ, hoặc có dòng đánh dấu đứng riêng chữ "chart" (biểu đồ dựng
+    hỏng). Slide thường có ý bắt đầu bằng "Type:" hay "Data:" được giữ nguyên.
+    """
     clean = [str(item or "").strip() for item in bullets if str(item or "").strip()]
+    marked = any(item.lower() == "chart" for item in clean)
     schema_flags = [bool(_VISUAL_SCHEMA_LINE_RE.match(item)) for item in clean]
-    if sum(schema_flags) < 2 and not any(item.lower() == "chart" for item in clean):
+    if not marked and not (has_chart and sum(schema_flags) >= 2):
         return clean
 
     narrative = [item for item, is_schema in zip(clean, schema_flags) if not is_schema]

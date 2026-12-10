@@ -49,15 +49,15 @@ class ExportRequest(ExportSheet):
 
 
 class ScriptGenerateRequest(BaseModel):
-    """Yêu cầu viết kịch bản cho bộ slide tải lên (file là tham số riêng của route); các cờ nhận "true"/"false"."""
+    """Yêu cầu viết kịch bản cho bộ slide tải lên (file là tham số riêng của route); các cờ là bool (form gửi "true"/"false")."""
 
     prompt: str = ""
-    first_video: str = "false"
-    figures: str = "true"
+    first_video: bool = False
+    figures: bool = True
 
     @classmethod
     def as_form(
-        cls, prompt: str = Form(""), first_video: str = Form("false"), figures: str = Form("true"),
+        cls, prompt: str = Form(""), first_video: bool = Form(False), figures: bool = Form(True),
     ) -> "ScriptGenerateRequest":
         """Đọc các ô form của request."""
         return cls(prompt=prompt, first_video=first_video, figures=figures)
@@ -68,11 +68,11 @@ class ExportPptxRequest(BaseModel):
 
     rows: str
     language: str = "vi"
-    subtitles: str = "false"
+    subtitles: bool = False
 
     @classmethod
     def as_form(
-        cls, rows: str = Form(...), language: str = Form("vi"), subtitles: str = Form("false"),
+        cls, rows: str = Form(...), language: str = Form("vi"), subtitles: bool = Form(False),
     ) -> "ExportPptxRequest":
         """Đọc các ô form của request."""
         return cls(rows=rows, language=language, subtitles=subtitles)

@@ -186,6 +186,28 @@ public class UserSubscriptionService {
                 .build();
     }
 
+    /**
+     * Webhook của cổng thanh toán. Chữ ký chỉ chứng minh cổng đã gửi sự kiện, không chứng minh đã thu đúng giá,
+     * nên trước khi kích hoạt phải so cổng và số tiền cổng báo đã thu với cổng và số tiền của đơn.
+     * Lệch thì giữ đơn ở trạng thái chờ.
+     */
+    @Transactional
+    public void processWebhookPayment(Long orderCode, String provider, BigDecimal gatewayAmount) {
+        UserSubscription sub = subscriptionRepository.findByOrderCode(orderCode)
+                .orElseThrow(() -> new AppException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (provider == null || !provider.equalsIgnoreCase(sub.getPaymentProvider())) {
+            log.warn("[subscription-service] Webhook cho orderCode {} đến từ cổng {}, không phải cổng của đơn ({}); không kích hoạt gói.",
+                    orderCode, provider, sub.getPaymentProvider());
+            return;
+        }
+        if (!isAmountMatching(sub, gatewayAmount)) {
+            log.warn("[subscription-service] Webhook cho orderCode {} báo số tiền {}, không khớp đơn ({} {}); không kích hoạt gói.",
+                    orderCode, gatewayAmount, sub.getPaymentAmount(), sub.getPaymentCurrency());
+            return;
+        }
+        processPaymentCallback(orderCode);
+    }
+
     @Transactional
     public void processPaymentCallback(Long orderCode) {
         log.info("[subscription-service] Nhận tín hiệu callback thanh toán cho orderCode: {}", orderCode);
@@ -340,6 +362,33 @@ public class UserSubscriptionService {
         subscriptionRepository.save(sub);
 
         saveHistoryLog(userId, Constants.SUBSCRIPTION_ACTION.CANCEL, null, "User requested cancellation");
+    }
+
+    /**
+     * Ends every subscription of a deleted user (active, canceled or awaiting payment). Uses EXPIRED rather than
+     * CANCELED so the expiry job does not pick the row up and hand the user a new Free plan. Safe to call again.
+     */
+    @Transactional
+    public int deactivateUserSubscriptions(UUID userId) {
+        List<UserSubscription> subscriptions = new ArrayList<>();
+        for (int status : new int[] {
+                Constants.SUBSCRIPTION_STATUS.ACTIVE,
+                Constants.SUBSCRIPTION_STATUS.CANCELED,
+                Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT}) {
+            subscriptions.addAll(subscriptionRepository.findAllByUserIdAndStatus(userId, status));
+        }
+        for (UserSubscription subscription : subscriptions) {
+            if (subscription.getStatus() == Constants.SUBSCRIPTION_STATUS.PENDING_PAYMENT) {
+                subscription.setPaymentStatus(Constants.PAYMENT_STATUS.EXPIRED);
+            }
+            subscription.setStatus(Constants.SUBSCRIPTION_STATUS.EXPIRED);
+            subscriptionRepository.save(subscription);
+        }
+        if (!subscriptions.isEmpty()) {
+            saveHistoryLog(userId, Constants.SUBSCRIPTION_ACTION.CANCEL, null, "Account deleted");
+        }
+        log.info("[subscription-service] Ended {} subscription(s) of deleted user {}", subscriptions.size(), userId);
+        return subscriptions.size();
     }
 
     @Transactional
@@ -543,7 +592,11 @@ public class UserSubscriptionService {
     }
 
     private boolean isGatewayAmountMatching(UserSubscription subscription, Map<String, Object> gatewayPayment) {
-        Object receivedAmount = gatewayPayment.get("amount");
+        return isAmountMatching(subscription, gatewayPayment.get("amount"));
+    }
+
+    /** Số tiền cổng báo đã thu có đúng bằng số tiền của đơn không (Stripe tính USD bằng cent). */
+    private boolean isAmountMatching(UserSubscription subscription, Object receivedAmount) {
         if (receivedAmount == null || subscription.getPaymentAmount() == null) return false;
         try {
             BigDecimal expected = subscription.getPaymentAmount();
@@ -680,19 +733,6 @@ public class UserSubscriptionService {
             return "Số lần sửa slide trong ngày";
         }
         return featureKey;
-    }
-
-    public Map<String, Object> getSubscriptionStats() {
-        log.info("[subscription-service] Đang tính toán dữ liệu thống kê subscription...");
-        long activeCount = subscriptionRepository.countActiveSubscriptions();
-        BigDecimal revVnd = subscriptionRepository.sumTotalRevenueVnd();
-        BigDecimal revUsd = subscriptionRepository.sumTotalRevenueUsd();
-
-        Map<String, Object> stats = new HashMap<>();
-        stats.put("activeSubscriptionsCount", activeCount);
-        stats.put("totalRevenueVnd", revVnd != null ? revVnd.doubleValue() : 0.0);
-        stats.put("totalRevenueUsd", revUsd != null ? revUsd.doubleValue() : 0.0);
-        return stats;
     }
 
     public Map<String, Object> getSubscriptionStatsInRange(Instant start, Instant end) {

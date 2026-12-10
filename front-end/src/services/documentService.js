@@ -1,4 +1,7 @@
 import apiClient from './apiClient';
+import { createRequestQueue } from '../utils/requestQueue';
+
+const imageDownloads = createRequestQueue();
 
 // Bóc lớp bọc {code, message, data} của backend: lỗi thì ném Error có thông báo, thành công thì trả phần data.
 const normalizeApiResponse = (response) => {
@@ -73,8 +76,7 @@ export const projectService = {
     return normalizeApiResponse(response.data);
   },
 
-  // Creates a project straight from an already-parsed file (see templateService.importSlides),
-  // with no AI generation step — its slides are filled right after via syncSlidePages.
+  // Tạo bài rỗng không qua AI (dùng khi nhân bản); các trang được gửi ngay sau đó qua syncSlidePages.
   async createImported(name, templateId) {
     const response = await apiClient.post('/document/projects/import', { name, templateId });
     return normalizeApiResponse(response.data);
@@ -133,20 +135,11 @@ export const projectService = {
   },
 
   async getProjectImage(projectId, url) {
-    const response = await apiClient.get(`/document/projects/${projectId}/image-proxy`, {
+    const response = await imageDownloads(() => apiClient.get(`/document/projects/${projectId}/image-proxy`, {
       params: { url },
       responseType: 'blob',
-    });
+    }));
     return response.data;
-  },
-
-  // Cập nhật 1 slide page
-  async updateSlidePage(projectId, pageId, updates) {
-    const response = await apiClient.post(
-      `/document/projects/${projectId}/pages/${pageId}`,
-      updates
-    );
-    return normalizeApiResponse(response.data);
   },
 
   // Sync batch slide pages (cập nhật nhiều slides cùng lúc)
