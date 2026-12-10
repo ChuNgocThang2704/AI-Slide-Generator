@@ -12,7 +12,6 @@ Mỗi task phải có `ContentExtractor` riêng vì nó giữ trạng thái củ
 | File | Dùng để làm gì |
 |---|---|
 | `chunking.py` | Các hàm bổ trợ để phân mảnh (chunking), tóm tắt (summarization) và xử lý ở giai đoạn gộp (reduce-stage). |
-| `errors.py` | Các ngoại lệ dùng chung cho quá trình trích xuất nội dung. |
 | `extractor.py` | Trích xuất và cấu trúc hóa nội dung sử dụng LLM |
 | `factory.py` | Tạo ContentExtractor cho từng bài. |
 | `image_extraction.py` | Trích xuất bối cảnh ảnh / ngữ nghĩa / biểu đồ / bảng biểu từ slide. |

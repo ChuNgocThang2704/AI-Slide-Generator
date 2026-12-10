@@ -112,6 +112,11 @@ class RevisionLimitReached(AppError):
     code = ErrorCode.REVISION_LIMIT_REACHED
 
 
+class TaskCancelledError(Exception):
+    """Người dùng đã huỷ task đang chạy. Không phải AppError: chỉ là tín hiệu giữa các tầng, không đi ra HTTP;
+    job bắt nó rồi ghi trạng thái `cancelled` vào hàng đợi."""
+
+
 class DeckMismatch(AppError, ValueError):
     """Các dòng kịch bản trỏ tới slide mà bộ slide tải lên không có."""
 

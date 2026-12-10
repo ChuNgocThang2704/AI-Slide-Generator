@@ -5,7 +5,7 @@ ghi trạng thái (processing, completed, cancelled, error) và kết quả vào
 """
 from typing import Any, Dict
 
-from services.content.extractor import TaskCancelledError
+from core.errors import TaskCancelledError
 from services.tasks.queue import RedisQueue, exc_to_error_message
 from services.revision.revise_deck import build_revised_slide_spec_payload
 from services.source.plan_limits import form_wants_slide_images
