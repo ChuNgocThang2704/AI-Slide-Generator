@@ -28,7 +28,7 @@ sudo docker rm -f vllm >/dev/null 2>&1 || true
 #   --gpus all --ipc=host          cho container dùng GPU và bộ nhớ chia sẻ của máy (PyTorch cần)
 #   -p BIND_ADDR:PORT:8000         mở cổng API; BIND_ADDR=127.0.0.1 thì chỉ vào được qua đường hầm SSH
 #   -v ~/.cache/huggingface:...    giữ mô hình đã tải trên ổ của máy, chạy lại không phải tải lại
-#   --model                        mô hình trên Hugging Face (bản FP8 cho GPU 16 GB)
+#   --model                        mô hình trên Hugging Face (bản FP8, khoảng 12,7 GB VRAM)
 #   --served-model-name            tên hệ thống gửi trong lời gọi (trùng LLM_PRIMARY_MODEL của AI service)
 #   --max-model-len                độ dài ngữ cảnh tối đa (token) của một lời gọi
 #   --gpu-memory-utilization       tỉ lệ VRAM vLLM được dùng (trọng số + KV cache)
