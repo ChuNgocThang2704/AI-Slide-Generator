@@ -22,13 +22,18 @@ AI service tự chuyển thẳng sang Gemini API, nên máy chỉ cần bật kh
 git clone <repo> && cd <repo>/deploy/gpu-host
 sed -i 's/\r$//' *.sh vllm.env.example  # bỏ xuống dòng kiểu Windows nếu chép file từ Windows
 apt-mark hold $(dpkg -l | awk '/^ii  (nvidia|libnvidia)/{print $2}')  # giữ nguyên driver, tránh tự nâng giữa chừng
-bash setup.sh                      # kiểm driver, cài Docker, NVIDIA Container Toolkit
+bash setup.sh                      # cài driver nếu chưa có, Docker, NVIDIA Container Toolkit
 cp vllm.env.example vllm.env       # điền API_KEY (openssl rand -hex 24), chỉnh MODEL nếu GPU từ 24 GB
 bash run-vllm.sh                   # chạy vLLM, tự khởi động lại khi lỗi hoặc khi máy khởi động lại
 sudo docker logs -f vllm           # chờ dòng "Application startup complete"
 curl -s -H "Authorization: Bearer $API_KEY" http://localhost:8000/v1/models
 nvidia-smi                         # ghi lại VRAM đã dùng cho báo cáo
 ```
+
+Máy Ubuntu 22.04 trắng (chưa có driver NVIDIA): lần chạy `setup.sh` đầu tiên cài driver khuyến nghị rồi dừng; khởi động
+lại máy (`sudo reboot`) và chạy lại `bash setup.sh` để cài tiếp. GPU RTX 50xx cần driver từ 570 trở lên; nếu bản
+khuyến nghị cũ hơn thì chỉ định: `NVIDIA_DRIVER=nvidia-driver-570-open bash setup.sh`. Không cần cài sẵn Python,
+PyTorch hay CUDA: vLLM chạy trong image Docker đã có đủ.
 
 ## Nối hệ thống với máy này
 
@@ -71,14 +76,13 @@ cùng loại GPU, đủ RAM để giữ trọng số.
 ## Không có Docker (máy dạng container)
 
 ```bash
-python3 -m venv ~/vllm && source ~/vllm/bin/activate
-pip install -U vllm
-vllm serve RedHatAI/Qwen3.5-9B-FP8-dynamic --served-model-name Qwen3.5-9B --max-model-len 32768 \
-  --gpu-memory-utilization 0.90 --enable-prefix-caching --limit-mm-per-prompt '{"image": 2, "video": 0}' \
-  --reasoning-parser qwen3 --api-key "$API_KEY" --port 8000
+cp vllm.env.example vllm.env       # điền API_KEY như trên
+bash run-vllm-venv.sh              # lần đầu tự cài uv, Python 3.12, vLLM 0.32.0 và PyTorch, rồi chạy vLLM
 ```
 
-Để tự chạy lại khi lỗi, dùng `supervisord` (thường có sẵn trên các máy này) với lệnh trên.
+Script dùng chung `vllm.env` và cùng tham số với `run-vllm.sh`, chỉ cần driver NVIDIA (máy không cần có sẵn Python hay
+PyTorch). Lệnh chạy ở tiền cảnh; để chạy nền dùng `nohup bash run-vllm-venv.sh > vllm.log 2>&1 &`, để tự chạy lại khi
+lỗi thì gọi script này từ `supervisord` (thường có sẵn trên các máy container). Ổ nhỏ thì đặt `UV_NO_CACHE=1`.
 
 ## Lỗi hay gặp khi thuê máy mới
 

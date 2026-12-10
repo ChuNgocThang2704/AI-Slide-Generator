@@ -3,15 +3,19 @@
 #   bash run-vllm.sh          # chạy / chạy lại (đổi vllm.env xong thì chạy lại lệnh này)
 #   sudo docker logs -f vllm  # xem log; nạp xong khi thấy "Application startup complete"
 
-# Dừng ngay khi có lệnh lỗi, khi dùng biến chưa đặt, hoặc khi một vế của "a | b" lỗi.
+# -e: dừng ngay khi có lệnh lỗi; -u: dừng khi dùng biến chưa đặt; -o pipefail: một vế của "a | b" lỗi thì cả chuỗi lỗi.
 set -euo pipefail
-# Chuyển vào thư mục chứa script, để đọc đúng file vllm.env nằm cạnh nó dù gọi script từ đâu.
+# Chuyển vào thư mục chứa script ($0 là đường dẫn script, dirname lấy phần thư mục), để đọc đúng file vllm.env nằm cạnh
+# nó dù gọi script từ đâu.
 cd "$(dirname "$0")"
-# Đọc mọi biến trong vllm.env (MODEL, MAX_MODEL_LEN, API_KEY...) và xuất ra cho các lệnh bên dưới dùng.
+# Đọc mọi biến trong vllm.env (MODEL, MAX_MODEL_LEN, API_KEY...) và xuất ra cho các lệnh bên dưới dùng:
+# set -a bật chế độ tự export mọi biến được gán, source nạp file, set +a tắt lại.
 set -a; source vllm.env; set +a
 
 # Không có khoá thì không chạy: máy thuê có địa chỉ công khai, ai biết địa chỉ cũng gọi được mô hình.
+# -z: đúng khi chuỗi rỗng; ${API_KEY:-} cho chuỗi rỗng khi biến chưa đặt (tránh set -u dừng với lỗi khó hiểu).
 if [ -z "${API_KEY:-}" ]; then
+  # >&2 in ra luồng lỗi; exit 1 = thoát với mã thất bại.
   echo "Chưa đặt API_KEY trong vllm.env (máy có địa chỉ công khai, không được mở không khoá)." >&2
   exit 1
 fi
@@ -20,7 +24,8 @@ fi
 # và để dành VRAM cho ngữ cảnh. Mỗi lời gọi nhận tối đa 2 ảnh, không nhận video.
 DEFAULT_LIMIT_MM='{"image": {"count": 2, "width": 1024, "height": 1024}, "video": 0}'
 
-# Xoá container vLLM cũ (nếu có) để chạy lại với cấu hình mới; chưa có thì bỏ qua lỗi.
+# Xoá container vLLM cũ (nếu có) để chạy lại với cấu hình mới. -f: dừng rồi xoá kể cả khi đang chạy;
+# >/dev/null 2>&1 giấu mọi thông báo; "|| true": chưa có container thì lệnh lỗi nhưng không làm set -e dừng script.
 sudo docker rm -f vllm >/dev/null 2>&1 || true
 # Chạy container mới. Từng dòng:
 #   -d --name vllm                 chạy nền, đặt tên "vllm" (để xem log: docker logs vllm)

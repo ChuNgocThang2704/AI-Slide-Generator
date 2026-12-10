@@ -8,6 +8,7 @@ service gọi máy này qua `IMAGE_GEN_API_BASE_URL`; máy không phản hồi t
 | `flux_api_server.py` | Máy chủ HTTP sinh ảnh bằng FLUX.1-schnell và chấm ảnh bằng CLIP |
 | `requirements-flux-server.txt` | Thư viện Python cần cài trên máy GPU (không gồm PyTorch) |
 | `flux-server.env.example` | Mẫu biến môi trường của máy chủ ảnh (chép thành `/root/flux-server.env`, không commit file thật) |
+| `setup-flux.sh` | Cài máy chủ ảnh trên máy Ubuntu 22.04 trở lên (gói hệ thống, môi trường Python, PyTorch, supervisor) |
 | `flux-api-supervisor.conf`, `flux-api-supervisor.sh` | Chạy máy chủ ảnh bằng supervisor, tự khởi động lại khi lỗi |
 | `flux_static/` | Tệp tĩnh của trang kiểm tra máy chủ ảnh |
 
@@ -18,16 +19,24 @@ và được nạp dần lên GPU), ổ trống từ 50 GB. Không chạy chung 
 
 ## Cài đặt
 
-Chép `flux_api_server.py`, `requirements-flux-server.txt` và `flux_static/` lên máy GPU, rồi trên máy đó:
+Máy cần driver NVIDIA (`nvidia-smi` chạy được); máy trắng thì cài bằng `deploy/gpu-host/setup.sh` (bước 1) hoặc
+`sudo apt-get install -y ubuntu-drivers-common && sudo ubuntu-drivers install && sudo reboot`. Không cần có sẵn Python
+hay PyTorch.
+
+Chép `flux_api_server.py`, `requirements-flux-server.txt`, `flux_static/`, `flux-server.env.example`,
+`flux-api-supervisor.sh` và `setup-flux.sh` lên máy GPU, rồi trên máy đó:
 
 ```bash
 cd /root/ai-service/scripts
-python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
-pip install -r requirements-flux-server.txt
-# PyTorch cài riêng cho khớp GPU, ví dụ RTX 50xx (Blackwell). Máy có sẵn PyTorch từ CUDA 12.8 thì bỏ qua.
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+sed -i 's/\r$//' *.sh flux-server.env.example   # bỏ xuống dòng kiểu Windows nếu chép file từ Windows
+cp flux-server.env.example flux-server.env      # điền HF_TOKEN
+bash setup-flux.sh   # cài python3-venv, pip, supervisor; tạo .venv; cài thư viện và PyTorch (CUDA 12.8); bật supervisor
+sudo tail -f /var/log/flux-api.log
 ```
+
+Cài tay thay cho `setup-flux.sh`: `sudo apt-get install -y python3-venv python3-pip`, rồi `python3 -m venv .venv`,
+`source .venv/bin/activate`, `pip install -r requirements-flux-server.txt` và
+`pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128`.
 
 `black-forest-labs/FLUX.1-schnell` là repo có giới hạn truy cập trên Hugging Face: cần tài khoản đã chấp nhận điều
 khoản và `HF_TOKEN`. Tải model một lần (`snapshot_download`, bỏ `flux1-schnell.safetensors` và `ae.safetensors` vì định
@@ -35,7 +44,8 @@ dạng diffusers đã đủ, khoảng 32 GB), rồi chạy với `HF_HUB_OFFLINE
 
 ## Chạy
 
-Chạy lâu dài bằng supervisor (`flux-api-supervisor.conf`; script khởi động nạp `/root/flux-server.env`). Chạy tay:
+Chạy lâu dài bằng supervisor: `setup-flux.sh` tự đăng ký trên máy Ubuntu thường; máy vast.ai dùng `flux-api-supervisor.conf`.
+Script khởi động nạp `flux-server.env` cạnh server, không có thì `/root/flux-server.env`. Chạy tay:
 `export` các biến trong `flux-server.env.example` rồi `python flux_api_server.py`. Đặt `CLIP_DEVICE=cpu` để CLIP không
 chiếm VRAM của FLUX. Dừng bằng PID (`kill $(pgrep -f '^python flux_api_server.py')`): `pkill -f` trong một lệnh `ssh`
 sẽ khớp luôn dòng lệnh của chính phiên SSH đó.
