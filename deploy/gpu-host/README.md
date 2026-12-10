@@ -7,12 +7,12 @@ AI service tự chuyển thẳng sang Gemini API, nên máy chỉ cần bật kh
 
 - Phải là **máy ảo Ubuntu đầy đủ** (có `sudo`, cài được Docker). Nhiều chợ GPU (vast.ai, RunPod) mặc định giao một
   *container*, trong container không chạy được Docker; khi đó chọn loại "VM" hoặc xem mục "Không có Docker" bên dưới.
-- GPU NVIDIA từ **16 GB** VRAM (đã chạy: RTX 5060 Ti 16 GB và RTX 5070 Ti 16 GB, bản FP8). GPU 24 GB trở lên chạy được bản BF16 gốc.
-- Tốc độ phụ thuộc chủ yếu vào băng thông bộ nhớ của GPU: 5070 Ti (~896 GB/s) và 4090 (~1008 GB/s) sinh chữ nhanh gần gấp
-  đôi 5060 Ti (~448 GB/s); hai máy đầu gần như bằng nhau.
+- GPU NVIDIA từ **24 GB** VRAM (đã đo: RTX 3090, RTX 4090, RTX 5090, bản FP8). GPU 16 GB (RTX 5060 Ti, RTX 5070 Ti) cũng chạy
+  được với cấu hình giảm, xem cuối khối tham số trong `vllm.env.example`.
+- Tốc độ phụ thuộc chủ yếu vào băng thông bộ nhớ của GPU: RTX 5090 (~1792 GB/s) sinh chữ nhanh gần gấp đôi RTX 4090
+  (~1008 GB/s) và RTX 3090 (~936 GB/s); hai máy sau gần như bằng nhau.
 - Máy chạy FLUX cần thêm **RAM hệ thống từ 48 GB**: FLUX khoảng 33 GB, lớn hơn VRAM, nên trọng số nằm trong RAM và được
-  nạp dần lên GPU. Một máy RTX 4090 thuê trước đó chỉ có 24 GB RAM nên không chạy được FLUX dù VRAM 24 GB; số đo FLUX
-  trên 4090 trong bảng dưới lấy từ một máy 4090 khác có 62 GB RAM.
+  nạp dần lên GPU. Máy có VRAM lớn mà RAM ít (ví dụ 24 GB RAM) không chạy được FLUX.
 - Không chạy vLLM và FLUX trên cùng một GPU: dùng hai máy, đặt `LLM_PRIMARY_BASE_URL` và `IMAGE_GEN_API_BASE_URL` trỏ tới từng máy.
 - RAM từ 32 GB, ổ trống từ 50 GB, mở được một cổng TCP ra ngoài.
 
@@ -52,19 +52,21 @@ python bench.py --base http://<IP>:<cổng> --model Qwen3.5-9B --key $API_KEY --
 
 Chạy thêm một lần với Gemini API (cùng lệnh, đổi `--base`, `--model`, `--key`) nếu cần cột so sánh.
 
-Kết quả đã đo (Qwen3.5-9B FP8, vLLM 0.34.0, cùng tham số `vllm.env.example`):
+Kết quả đã đo (Qwen3.5-9B FP8, Bảng 3.10 trong báo cáo). RTX 4090 và RTX 5090 chạy đúng `vllm.env.example` với vLLM 0.32.0
+(RTX 5090 dùng `GPU_MEMORY_UTILIZATION=0.90`); RTX 3090 chạy với cấu hình có sẵn của máy thuê. FLUX đo trên máy riêng
+cùng loại GPU, đủ RAM để giữ trọng số.
 
-| Chỉ số | RTX 5060 Ti 16 GB | RTX 5070 Ti 16 GB | RTX 4090 24 GB |
+| Chỉ số | RTX 3090 24 GB | RTX 4090 24 GB | RTX 5090 32 GB |
 |---|---|---|---|
-| Thời gian ra token đầu (trung vị) | 0,37 s | 0,16 s | 0,24 s |
-| Tốc độ sinh (trung bình) | 38,2 token/s | 71,7 token/s | 72,1 token/s |
-| 1 lời gọi: độ trễ p50 | 6,3 s | 3,2 s | 3,3 s |
-| 5 lời gọi cùng lúc: p50 / p95 | 8,4 / 13,0 s | 3,9 / 7,3 s | 4,3 / 7,5 s |
-| 10 lời gọi cùng lúc: p50 / p95 | 14,2 / 23,1 s | 7,5 / 12,0 s | 7,4 / 12,0 s |
+| Thời gian ra token đầu (trung vị) | 0,32 s | 0,41 s | 0,10 s |
+| Tốc độ sinh (trung bình) | 65,8 token/s | 69,3 token/s | 129,7 token/s |
+| 1 lời gọi: độ trễ p50 | 3,6 s | 3,3 s | 1,7 s |
+| 5 lời gọi cùng lúc: p50 / p95 | 4,7 / 5,6 s | 5,1 / 5,5 s | 2,5 / 2,6 s |
+| 10 lời gọi cùng lúc: p50 / p95 | 5,5 / 6,0 s | 5,2 / 5,7 s | 2,5 / 2,9 s |
 | JSON không hợp lệ (không ràng buộc / có lược đồ) | 0% / 0% | 0% / 0% | 0% / 0% |
-| Chấm một ảnh (trung vị) | 5,89 s | 3,15 s | 2,40 s |
-| Tạo bài giảng 7 slide, 2 bài chạy cùng lúc (lập lịch CPU / RSA) | 751 s / 856 s | 586 s / 451 s | 436 s / 406 s |
-| Vẽ một ảnh FLUX.1-schnell, 4 bước | ~21,4 s (1024×1024, ảnh đầu 31,3 s) | ~15,4 s (1024×1024, ảnh đầu 22,7 s) | ~13,9 s (1024×1024, ảnh đầu 27,1 s) |
+| Chấm một ảnh (trung vị) | 1,82 s | 2,16 s | 1,16 s |
+| Tạo bộ 7 slide (chế độ giảng dạy), 2 bộ chạy cùng lúc | 242 / 262 s | 233 / 278 s | 151 / 156 s |
+| Vẽ một ảnh FLUX.1-schnell, 4 bước, 1024×1024 | 22,6 s (ảnh đầu 110,8 s) | 13,9 s (ảnh đầu 27,1 s) | 14,8 s (ảnh đầu 41,8 s) |
 
 ## Không có Docker (máy dạng container)
 
@@ -85,10 +87,9 @@ vllm serve RedHatAI/Qwen3.5-9B-FP8-dynamic --served-model-name Qwen3.5-9B --max-
 | `apt` báo "Could not get lock ... unattended-upgr" khi chạy `setup.sh` | Ubuntu đang tự cập nhật lúc mới bật máy | Chờ vài phút rồi chạy lại, không tắt tiến trình đó |
 | `nvidia-smi` báo "Driver/library version mismatch", vLLM dừng | Hệ thống tự nâng driver NVIDIA giữa chừng, module nhân còn bản cũ | Chờ cập nhật xong, rồi `rmmod nvidia_uvm nvidia_drm nvidia_modeset nvidia && modprobe nvidia` (hoặc khởi động lại máy). Để khỏi lặp lại: `apt-mark hold` các gói `nvidia-*` |
 | `set: pipefail: invalid option name` | Script chép từ Windows có xuống dòng CRLF | `sed -i 's/\r$//' *.sh vllm.env` |
-| vLLM báo "KV cache ... max seq len" | GPU 16 GB sát giới hạn | Hạ `MAX_MODEL_LEN`, nâng `GPU_MEMORY_UTILIZATION` (xem `vllm.env.example`) |
-| RTX 5070 Ti: vLLM báo thiếu KV cache (0,51 GB) dù còn trống ~2 GB | Bước FlashInfer autotune giữ lại ~0,7 GB khi KV cache cấp kiểu mở rộng dần | Đặt `EXTRA_ARGS=--kv-cache-memory=2041214976` trong `vllm.env`, giữ `GPU_MEMORY_UTILIZATION=0.98` |
+| vLLM báo "KV cache ... max seq len" | VRAM còn lại không đủ KV cache cho `MAX_MODEL_LEN` | Hạ `MAX_MODEL_LEN` hoặc `MAX_NUM_SEQS`, nâng `GPU_MEMORY_UTILIZATION` (xem `vllm.env.example`) |
 | Gọi API từ máy chạy Docker bị 404 | Đường hầm SSH chiếm cổng 8000, trùng cổng AI service | Mở đường hầm vào cổng khác: `-L 18000:localhost:8000`, rồi đặt `LLM_PRIMARY_BASE_URL=http://host.docker.internal:18000` |
 | Lệnh `ssh ... 'pkill -f flux_api_server.py; ...'` dừng giữa chừng, các lệnh sau không chạy | `pkill -f` khớp luôn dòng lệnh của chính phiên SSH đang chạy nó | Dừng bằng PID: `kill $(pgrep -f '^python flux_api_server.py')`, hoặc chạy `pkill` trong một lệnh `ssh` riêng |
 
-Một GPU 16 GB không chạy cùng lúc vLLM (khoảng 14 GB) và server ảnh. Chạy lần lượt: dừng vLLM
+Không chạy cùng lúc vLLM và server ảnh trên một GPU. Chạy lần lượt: dừng vLLM
 (`docker update --restart=no vllm && docker stop vllm`) trước khi bật server ảnh trong `ai-service/scripts/`.
