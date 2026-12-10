@@ -193,44 +193,6 @@ class InputProcessingMixin:
         s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
         return s.replace("đ", "d").replace("Đ", "D").lower().strip()
 
-    def _strip_meta_instruction_lines(self, content: str) -> str:
-        """Loại bỏ các dòng hướng dẫn ngắn của người dùng ở cấp cao nhất mà không nên trở thành nội dung slide."""
-        if not content:
-            return ""
-
-        def _fold(line: str) -> str:
-            """Bỏ dấu và viết thường một dòng để so khớp."""
-            s = unicodedata.normalize("NFD", str(line or ""))
-            s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
-            return s.replace("đ", "d").replace("Đ", "D").lower()
-
-        lines = str(content).replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        out: List[str] = []
-        for idx, line in enumerate(lines):
-            raw = line.strip()
-            folded = _fold(raw)
-            is_early = idx < 8
-            is_short = len(raw) <= 140
-            has_meta_verb = any(
-                key in folded
-                for key in (
-                    "yeu cau", "hay viet", "viet bang", "ngon ngu", "language",
-                    "output", "tra ve", "generate in", "write in",
-                )
-            )
-            has_lang = any(
-                key in folded
-                for key in (
-                    "tieng viet", "vietnamese", "viet nam", "tieng anh", "english",
-                )
-            )
-            if is_early and is_short and has_meta_verb and has_lang:
-                continue
-            out.append(line)
-        cleaned = "\n".join(out)
-        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-        return cleaned.strip()
-
     def _detect_heading_level(self, line: str) -> Optional[int]:
         """Phát hiện cấp độ tiêu đề (heading) từ markdown hoặc các mẫu tài liệu phổ biến.
 

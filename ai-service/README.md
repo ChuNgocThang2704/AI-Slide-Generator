@@ -1,6 +1,6 @@
 # PSlide AI Service
 
-Dịch vụ AI sinh slide của PSlide: nhận prompt hoặc tài liệu (PDF, DOCX, TXT) và trả về đặc tả
+Dịch vụ AI sinh slide của PSlide: nhận prompt hoặc tài liệu (PDF, DOCX) và trả về đặc tả
 slide dạng JSON (tiêu đề, gạch đầu dòng, ghi chú thuyết trình, layout, bảng, biểu đồ, ảnh). Đây là
 API nội bộ cho Document Service (Java); front-end không gọi trực tiếp.
 
@@ -92,7 +92,7 @@ giới hạn 77 token của CLIP.
 
 ### Tìm trang liên quan trong tài liệu dài
 
-Chỉ chạy với tài liệu dài hơn 30.000 ký tự. PDF chia theo trang; DOCX và TXT không có số trang nên được chia thành
+Chỉ chạy với tài liệu dài hơn 30.000 ký tự. PDF chia theo trang; DOCX không có số trang nên được chia thành
 các phần khoảng 400 từ. Đoạn liên quan được tìm bằng BM25 kết hợp vector của `BAAI/bge-m3` (bản int8 chạy trên
 CPU, nạp một lần cho mỗi tiến trình), gộp thứ hạng bằng Reciprocal Rank Fusion. Kết quả có độ tin cậy dưới
 `SOURCE_RETRIEVAL_MIN_CONFIDENCE` thì không dùng, hệ thống quay về bộ chọn bằng AI. Model được tải ở lần chạy đầu

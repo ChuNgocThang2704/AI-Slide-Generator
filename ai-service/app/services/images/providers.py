@@ -6,7 +6,7 @@ import base64
 import json
 import re
 import time
-from typing import Any, Dict, List, Optional, Callable, Awaitable
+from typing import Any, Dict, List, Optional, Set, Callable, Awaitable
 
 import httpx
 
@@ -328,6 +328,7 @@ async def _must_have_stock_photos(
     content_type: str,
     risk: Optional[str],
     accept_fn: Optional[Callable[[bytes], bool]] = None,
+    taken: Optional[Set[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Ảnh ứng viên cho bước cuối của ảnh kho (pipeline cho AI chấm rồi lấy ảnh điểm cao nhất, không ngưỡng loại):
     tối đa 3 ảnh theo từ khoá tiếng Anh AI đã viết cho slide, thêm 2 ảnh theo từ khoá chung của lĩnh vực.
@@ -343,12 +344,12 @@ async def _must_have_stock_photos(
     if english:
         found = await fetch_usable_images(
             client, queries=english[:3], providers=_stock_photo_providers(content_type, risk),
-            pexels_api_key=PEXELS_API_KEY, accept_fn=accept_fn, limit=3,
+            pexels_api_key=PEXELS_API_KEY, accept_fn=accept_fn, limit=3, taken=taken,
         )
     # Từ khoá chung luôn ra ảnh; Pexels có ảnh minh hoạ đời thường tốt hơn Wikimedia nên thử trước.
     found += await fetch_usable_images(
         client, queries=_domain_stock_queries(semantic) + ["books library", "education"],
-        providers=["pexels", "wikimedia"], pexels_api_key=PEXELS_API_KEY, accept_fn=accept_fn, limit=2,
+        providers=["pexels", "wikimedia"], pexels_api_key=PEXELS_API_KEY, accept_fn=accept_fn, limit=2, taken=taken,
     )
     return found
 
@@ -452,6 +453,7 @@ async def _try_stock_photo_fallback(
     content_type: str,
     risk: Optional[str],
     vlm_validate_fn: Optional[Callable[[bytes, Dict[str, Any]], Awaitable[bool]]] = None,
+    taken: Optional[Set[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Thử ảnh stock khi các cách tạo ảnh khác không đạt: tìm, tải, nhờ AI kiểm tra ảnh."""
     if not STOCK_PHOTO_ENABLE:
@@ -479,4 +481,5 @@ async def _try_stock_photo_fallback(
         providers=_stock_photo_providers(content_type, risk),
         pexels_api_key=PEXELS_API_KEY,
         vlm_validate_fn=vlm_validate_fn,
+        taken=taken,
     )

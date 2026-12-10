@@ -16,9 +16,6 @@ class RevisionPlannerExtractor(SlideEditsMixin):
     def _normalize_structured_content(self, structured):
         return structured
 
-    def _llm_system_prefix(self):
-        return ""
-
     async def _request_json_dict(self, messages, **kwargs):
         self.last_messages = messages
         if self.error:

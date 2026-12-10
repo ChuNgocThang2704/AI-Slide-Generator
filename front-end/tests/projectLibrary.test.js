@@ -12,8 +12,8 @@ import {
 
 const projects = [
   { id: 'a', name: 'Bài 10', status: 1, createdAt: '2026-01-02T00:00:00Z', updatedAt: '2026-04-02T00:00:00Z' },
-  { id: 'b', name: 'Bài 2', status: 'PROCESSING', createdAt: '2026-03-02T00:00:00Z', updatedAt: '2026-03-02T00:00:00Z' },
-  { id: 'c', name: 'Bài mở đầu', status: 'FAILED', createdAt: '2026-02-02T00:00:00Z', updatedAt: '2026-05-02T00:00:00Z' },
+  { id: 'b', name: 'Bài 2', status: 0, createdAt: '2026-03-02T00:00:00Z', updatedAt: '2026-03-02T00:00:00Z' },
+  { id: 'c', name: 'Bài mở đầu', status: 2, createdAt: '2026-02-02T00:00:00Z', updatedAt: '2026-05-02T00:00:00Z' },
 ];
 
 test('project status combines persisted state with live generation progress', () => {

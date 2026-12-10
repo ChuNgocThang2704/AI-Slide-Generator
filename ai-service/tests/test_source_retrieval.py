@@ -1,4 +1,4 @@
-"""Kiểm tra tìm đoạn tài liệu: chia phần cho DOCX/TXT, trích đều cả tài liệu, dùng chung một mô hình nhúng, BM25."""
+"""Kiểm tra tìm đoạn tài liệu: chia phần cho DOCX, trích đều cả tài liệu, dùng chung một mô hình nhúng, BM25."""
 
 import asyncio
 import unittest

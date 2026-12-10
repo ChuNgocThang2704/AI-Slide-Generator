@@ -10,70 +10,8 @@ import json
 import re
 from typing import Any, Dict, List
 
-from services.content.prompts import MAX_BULLETS_PER_SLIDE, MAX_WORDS_PER_BULLET
+from services.content.prompts import MAX_BULLETS_PER_SLIDE
 from services.quality.slide_text import visible_slide_characters
-
-
-# Các từ Hán-Việt liên kết KHÔNG BAO GIỜ kết thúc câu một cách hợp lệ khi đứng một mình.
-# Mỗi mục là âm tiết ĐẦU TIÊN của một từ ghép phổ biến mà bắt buộc phải có từ đi kèm
-# (ví dụ: "trung" → trung thành / trung tâm / trung thực).
-# Được phát hiện trong _repair_incomplete_tail và _is_truncated_bullet.
-_VN_BOUND_PREFIXES = frozenset({
-    "trung",   # trung thành, trung tâm, trung thực, trung bình, trung lập
-    "bất",     # bất kỳ, bất ngờ, bất hợp (pháp)
-    "vô",      # vô cùng, vô ích, vô lý, vô hiệu
-    "siêu",    # siêu thị, siêu tốc, siêu âm
-    "tiểu",    # tiểu thuyết, tiểu học, tiểu đường
-    "đại",     # đại học, đại diện, đại dương (đứng cuối câu rất hiếm)
-    "phi",     # phi lợi nhuận, phi tập trung
-    "hợp",     # hợp pháp, hợp lệ, hợp đồng (đứng độc lập ở cuối câu rất hiếm trong slide)
-    "tương",   # tương tác, tương lai, tương đương
-    "thực",    # thực tế, thực hành, thực hiện (kết thúc độc lập trông lạ trong slide)
-    "chính",   # chính sách, chính xác (chỉ khi rõ ràng là âm tiết đầu)
-})
-
-# Danh sách đầy đủ các hư từ (function words) tiếng Việt + tiếng Anh.
-# Các từ này không mang ý nghĩa độc lập khi đứng ở CUỐI câu: giới từ,
-# liên từ, từ hạn định, trợ từ. Dùng để phát hiện các đoạn cuối bị lơ lửng
-# mà không cần liệt kê từng mẫu cụm từ cụ thể.
-_VN_FUNCTION_WORDS = frozenset({
-    # Giới từ tiếng Việt (luôn cần cụm danh từ/cụm động từ phía sau)
-    "của", "cho", "với", "từ", "theo", "để", "nhằm", "gồm", "nhờ", "qua",
-    "về", "đến", "thành", "trong", "ngoài", "bởi", "sau", "trước", "giữa",
-    "đối", "tại", "vào", "ra", "lên", "xuống", "suốt", "trên", "dưới",
-    "cạnh", "ngang", "dọc", "tới", "cùng",
-    # Liên từ tiếng Việt (kết nối với phần đi sau)
-    "và", "hoặc", "hay", "mà", "nhưng", "song", "vừa",
-    "khi", "nếu", "tuy", "dù", "hễ", "miễn", "vì",
-    # Từ hạn định / từ chỉ số lượng tiếng Việt (yêu cầu danh từ đi sau)
-    "các", "những", "một", "mọi", "từng", "nhiều", "ít", "vài", "mấy",
-    # Các từ tương đương trong tiếng Anh
-    "the", "a", "an", "of", "and", "or", "for", "to", "in", "on", "at",
-    "by", "with", "from", "as", "but", "nor", "yet", "so", "when", "if",
-    "including", "through", "via", "based", "such", "than", "rather",
-    "which", "that", "this", "these", "those",
-})
-
-# Biện pháp dự phòng bổ sung: các từ nối lơ lửng gồm nhiều từ để tăng độ bao phủ.
-_DANGLING_TAIL_RE = re.compile(
-    r"[\s,]+"
-    r"(?:"
-    r"nhằm(?:\s+\S+)?"
-    r"|bao\s+gồm(?:\s+\S+)?"
-    r"|dựa\s+trên(?:\s+\S+)?"
-    r"|dựa\s+vào(?:\s+\S+)?"
-    r"|thông\s+qua(?:\s+\S+)?"
-    r"|hướng\s+tới(?:\s+\S+)?"
-    r"|nhờ\s+vào(?:\s+\S+)?"
-    r"|kết\s+hợp\s+với(?:\s+\S+)?"
-    r"|in\s+order\s+to(?:\s+\S+)?"
-    r"|based\s+on(?:\s+\S+)?"
-    r"|including(?:\s+\S+)?"
-    r"|such\s+as(?:\s+\S+)?"
-    r")"
-    r"\s*[.,]?\s*$",
-    re.IGNORECASE | re.UNICODE,
-)
 
 
 # Ký tự có dấu tiếng Việt (heuristic đoán input).
@@ -130,11 +68,6 @@ class SlideNormalizerMixin:
         "]",
         re.IGNORECASE,
     )
-    _EN_FUNCTION_SAFE_RE = re.compile(
-        r"\b(the|and|or|of|for|with|to|from|in|on|at|by|as|is|are|was|were|be|this|that|which|will|can|should|would|could)\b",
-        re.IGNORECASE,
-    )
-
 
     def _normalize_structured_content(self, structured_content: Dict[str, Any]) -> Dict[str, Any]:
         """Chuẩn hóa cấu trúc nội dung về định dạng JSON slide chuẩn.
@@ -204,10 +137,9 @@ class SlideNormalizerMixin:
                 } if structured_content.get("presentation_mode") else {}),
             }
 
-        def _clean_bullet(text: str, _max_words: int) -> str:
-            """Loại bỏ các ký tự thừa, sửa các câu bị cụt, cắt cứng tại _max_words để giữ bullet súc tích."""
+        def _clean_bullet(text: str) -> str:
+            """Loại bỏ ký tự thừa và sửa câu bị cụt. Không cắt độ dài: việc rút gọn do bước soát bằng AI làm."""
             t = (text or "").strip()
-            _max_words = 0  # Let the LLM quality pass shorten content semantically.
             # Provenance markers are pipeline metadata, never user-visible slide text.
             t = re.sub(r"\[\[SOURCE_PAGE:\s*\d+\s*\]\]", " ", t, flags=re.IGNORECASE)
             # Loại bỏ các ký tự markdown/tiêu đề vô tình xuất hiện trong bullet
@@ -220,58 +152,6 @@ class SlideNormalizerMixin:
             t = re.sub(r'[…\.]{2,}\s*$', '', t).strip()
             t = t.rstrip(',(').strip()
             t = re.sub(r'\s+', ' ', t)
-            # Giới hạn độ dài: tôn trọng ranh giới câu để tránh cắt giữa chừng.
-            if _max_words and _max_words > 0:
-                words = t.split()
-                if len(words) > _max_words:
-                    # Chiến lược A: ranh giới câu TRƯỚC giới hạn từ (lý tưởng).
-                    candidate = " ".join(words[:_max_words])
-                    cut = None
-                    for sep in (".", "!", "?", ";"):
-                        pos = candidate.rfind(sep)
-                        if pos > len(candidate) // 2:
-                            cut = candidate[: pos + 1].strip()
-                            break
-
-                    if cut is None:
-                        # Chiến lược B: không có ranh giới câu trước giới hạn từ — cố gắng mở rộng thêm tối đa
-                        # _max_words + 8 để tìm nơi câu hiện tại kết thúc một cách tự nhiên.
-                        # Điều này tránh hoàn toàn việc cắt ngang giữa câu.
-                        extended = " ".join(words[: _max_words + 8])
-                        ext_cut = None
-                        for sep in (".", "!", "?"):
-                            pos = extended.find(sep, len(candidate))
-                            if pos != -1:
-                                ext_cut = extended[: pos + 1].strip()
-                                break
-                        if ext_cut:
-                            cut = ext_cut
-                        else:
-                            # Chiến lược C: hoàn toàn không có ranh giới câu — cắt tại ranh giới mệnh đề cuối cùng
-                            # (dấu phẩy) để giữ lại ít nhất một mệnh đề hoàn chỉnh.
-                            pos = candidate.rfind(",")
-                            if pos > len(candidate) // 3:
-                                cut = candidate[:pos].strip()
-                            else:
-                                cut = candidate.rstrip(",").strip()
-
-                    t = cut
-                    # Sau khi cắt, nếu kết quả vẫn bị phát hiện là cụt bởi
-                    # _is_truncated_bullet, mở rộng thêm 1 từ mỗi lần cho đến khi
-                    # bullet trông hoàn chỉnh hoặc chạm giới hạn an toàn (+6 từ).
-                    # Cách này tổng quát: không cần liệt kê từng tiền tố cụ thể.
-                    wcut = t.split()
-                    MAX_EXTEND = 6
-                    extended_count = 0
-                    while (
-                        extended_count < MAX_EXTEND
-                        and len(wcut) < len(words)
-                        and self._is_truncated_bullet(" ".join(wcut))
-                    ):
-                        wcut.append(words[len(wcut)])
-                        extended_count += 1
-                    if extended_count:
-                        t = " ".join(wcut)
             t = self._repair_incomplete_tail(t)
             if t and not re.search(r'[\.!?]$', t):
                 t += '.'
@@ -314,51 +194,13 @@ class SlideNormalizerMixin:
                 t = t.strip(" \t\n\r\"'“”“”‘’.,;:!?-—–()[]{}")
                 return t
 
-            # Enforce spec: đủ bullet dài để slide có ý; bỏ bullet cụt ngay (không đưa vào deck).
+            # Ý ngắn hay dài đều giữ như đã ghi; chỉ làm sạch ký hiệu thừa.
             cleaned_bullets: List[str] = []
             for b in bullets_list:
-                if not b.strip():
-                    continue
-                cb = _clean_bullet(b.strip(), MAX_WORDS_PER_BULLET)
-                cb = self._sanitize_inline_markup(cb)
-                if not cb or self._is_truncated_bullet(cb):
-                    continue
-                cleaned_bullets.append(cb)
-            cleaned_bullets = cleaned_bullets[:MAX_BULLETS_PER_SLIDE]
-
-            def _bullet_ok(s: str) -> bool:
-                # Loại bullet kiểu vài chữ / không đủ ngữ cảnh (hay gặp khi model lười).
-                """Ý đủ dài và đủ từ để coi là một câu hoàn chỉnh."""
-                s = (s or "").strip()
-                w = len(s.split())
-                c = len(s)
-                # Ngưỡng strict: nếu bullet quá ngắn thì bỏ.
-                # Fix theo yêu cầu: nếu c < 25 hoặc w < 4 => reject.
-                # (Giảm nguy cơ "1 slide 1 dòng" do filter quá gắt.)
-                if c < 25:
-                    return False
-                if w < 4:
-                    return False
-                return True
-
-            strict_filtered = [b for b in cleaned_bullets if b and _bullet_ok(b)]
-
-            # Recovery: tránh tình trạng slide rơi xuống 1 bullet sau khi lọc strict.
-            # Mục tiêu là giữ mật độ chữ/ý ổn định; nếu strict không đủ 3 bullet,
-            # hãy nới ngưỡng để giữ lại bullet có ít nhất độ dài “tối thiểu”.
-            if len(strict_filtered) >= 3:
-                bullets_list = strict_filtered
-            else:
-                def _bullet_loose_ok(s: str) -> bool:
-                    """Điều kiện nới hơn: ý ngắn hơn một chút vẫn chấp nhận."""
-                    s = (s or "").strip()
-                    w = len(s.split())
-                    c = len(s)
-                    # Nới nhẹ thêm để tránh rơi vào trạng thái chỉ còn 1 bullet/slide.
-                    return (c >= 20 and w >= 4) or (c >= 25 and w >= 3)
-
-                recovered = [b for b in cleaned_bullets if b and _bullet_loose_ok(b)]
-                bullets_list = recovered if len(recovered) >= 3 else cleaned_bullets
+                cb = self._sanitize_inline_markup(_clean_bullet(b.strip()))
+                if cb:
+                    cleaned_bullets.append(cb)
+            bullets_list = cleaned_bullets[:MAX_BULLETS_PER_SLIDE]
 
             # Loại bỏ các bullet trùng lặp với tiêu đề slide (lỗi phổ biến).
             title_norm = _norm_compare(slide_title)
@@ -454,13 +296,6 @@ class SlideNormalizerMixin:
             title_counts[base_title] = title_counts.get(base_title, 0) + 1
             count = title_counts[base_title]
             s["title"] = base_title if count == 1 else f"{base_title} - Phần {count}"
-        final_seen_titles: set[str] = set()
-        for s in slides_out:
-            if not isinstance(s, dict):
-                continue
-            current_title = str(s.get("title") or "").strip()
-            key = re.sub(r"\W+", " ", current_title.lower()).strip()
-            final_seen_titles.add(key)
         normalized = {"title": self._sanitize_title(title.strip()), "slides": slides_out}
         if structured_content.get("presentation_mode"):
             normalized["presentation_mode"] = structured_content.get("presentation_mode")
@@ -559,33 +394,36 @@ class SlideNormalizerMixin:
         # 2. Bỏ các slide không có bullet nào
         slides = [s for s in slides if s["bullets"] or carries_visual(s)]
 
-        # 3. Rescue thin slides: đảm bảo mỗi slide có ít nhất 3 bullets (đúng spec),
-        #    bằng cách "cho mượn" bullet từ slide lân cận nếu chúng có dư > 3.
-        min_required = 3
-        changed = True
-        while changed:
-            changed = False
-            for i in range(len(slides)):
-                bs_i = slides[i].get("bullets") or []
-                if not isinstance(bs_i, list):
-                    continue
-                if len(bs_i) >= min_required or carries_visual(slides[i]):
-                    continue
-                # Lấy từ slide trước nếu slide trước có dư
-                if i - 1 >= 0:
-                    bs_prev = slides[i - 1].get("bullets") or []
-                    if isinstance(bs_prev, list) and len(bs_prev) > min_required:
-                        donated = bs_prev.pop()
-                        slides[i]["bullets"].insert(0, donated)
-                        changed = True
+        def borrow_bullets(items: List[Dict[str, Any]]) -> None:
+            """Slide có dưới 3 ý thì mượn một ý của slide kề đang có dư hơn 3 (sửa ngay trên danh sách)."""
+            min_required = 3
+            changed = True
+            while changed:
+                changed = False
+                for i in range(len(items)):
+                    bs_i = items[i].get("bullets") or []
+                    if not isinstance(bs_i, list):
                         continue
-                # Lấy từ slide sau nếu slide trước không đủ
-                if i + 1 < len(slides):
-                    bs_next = slides[i + 1].get("bullets") or []
-                    if isinstance(bs_next, list) and len(bs_next) > min_required:
-                        donated = bs_next.pop(0)
-                        slides[i]["bullets"].append(donated)
-                        changed = True
+                    if len(bs_i) >= min_required or carries_visual(items[i]):
+                        continue
+                    # Lấy từ slide trước nếu slide trước có dư
+                    if i - 1 >= 0:
+                        bs_prev = items[i - 1].get("bullets") or []
+                        if isinstance(bs_prev, list) and len(bs_prev) > min_required:
+                            donated = bs_prev.pop()
+                            items[i]["bullets"].insert(0, donated)
+                            changed = True
+                            continue
+                    # Lấy từ slide sau nếu slide trước không đủ
+                    if i + 1 < len(items):
+                        bs_next = items[i + 1].get("bullets") or []
+                        if isinstance(bs_next, list) and len(bs_next) > min_required:
+                            donated = bs_next.pop(0)
+                            items[i]["bullets"].append(donated)
+                            changed = True
+
+        # 3. Bù ý cho slide quá mỏng
+        borrow_bullets(slides)
 
         # 4. Gộp các cặp slide liên tiếp chỉ có 1 bullet thành một slide
         merged: List[Dict[str, Any]] = []
@@ -630,36 +468,13 @@ class SlideNormalizerMixin:
                     out_m.append(dict(s))
             merged = out_m
 
-        # FINAL SPEC: sau khi merge, chạy lại pass đảm bảo mỗi slide có >= 3 bullets.
-        min_required = 3
-        changed = True
-        while changed:
-            changed = False
-            for i in range(len(merged)):
-                bs_i = merged[i].get("bullets") or []
-                if not isinstance(bs_i, list):
-                    continue
-                if len(bs_i) >= min_required or carries_visual(merged[i]):
-                    continue
-                if i - 1 >= 0:
-                    bs_prev = merged[i - 1].get("bullets") or []
-                    if isinstance(bs_prev, list) and len(bs_prev) > min_required:
-                        donated = bs_prev.pop()
-                        merged[i]["bullets"].insert(0, donated)
-                        changed = True
-                        continue
-                if i + 1 < len(merged):
-                    bs_next = merged[i + 1].get("bullets") or []
-                    if isinstance(bs_next, list) and len(bs_next) > min_required:
-                        donated = bs_next.pop(0)
-                        merged[i]["bullets"].append(donated)
-                        changed = True
+        # Sau khi gộp có thể lại xuất hiện slide mỏng cạnh slide dư ý: bù thêm một lượt.
+        borrow_bullets(merged)
 
         return merged
 
     def _clean_result_text(self, text: str) -> str:
-        """Loại bỏ các khối suy nghĩ (thinking blocks) và các khối markdown trước khi phân tích JSON."""
-        text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+        """Bỏ khối markdown bao quanh trước khi phân tích JSON."""
         text = text.strip()
         if "```" in text:
             m = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, re.IGNORECASE)
@@ -667,152 +482,13 @@ class SlideNormalizerMixin:
                 text = m.group(1).strip()
         return text
 
-    def _has_balanced_delimiters(self, text: str) -> bool:
-        """Kiểm tra sự cân bằng của các dấu ngoặc/dấu nháy để phát hiện các cụm từ bị mở một nửa."""
-        if not text:
-            return True
-        stack: List[str] = []
-        pairs = {")": "(", "]": "[", "}": "{"}
-        for ch in text:
-            if ch in "([{":
-                stack.append(ch)
-            elif ch in ")]}":
-                if not stack or stack[-1] != pairs[ch]:
-                    return False
-                stack.pop()
-        if stack:
-            return False
-
-        # Cân bằng dấu nháy (bỏ qua dấu nháy đơn bên trong từ).
-        clean = re.sub(r"(?<=\w)'(?=\w)", "", text)
-        clean = re.sub(r'(?<=\w)"(?=\w)', "", clean)
-        if clean.count('"') % 2 != 0:
-            return False
-        if clean.count("'") % 2 != 0:
-            return False
-        return True
-
-    @staticmethod
-    def _count_content_words(phrase: str) -> int:
-        """Đếm các từ KHÔNG nằm trong tập hợp hư từ (mang ý nghĩa ngữ nghĩa thực sự)."""
-        return sum(
-            1 for w in phrase.split()
-            if re.sub(r"[^\w]+", "", w).lower() not in _VN_FUNCTION_WORDS
-        )
-
     def _repair_incomplete_tail(self, text: str) -> str:
-        """Cắt bỏ các mệnh đề lơ lửng ở cuối bằng mật độ từ mang ý nghĩa + các mẫu cụ thể.
-
-        Nguyên tắc chung: sau dấu , hoặc ; cuối cùng, phần đuôi còn lại phải chứa
-        ≥ 3 từ mang ý nghĩa (không phải hư từ) để được coi là có nghĩa.
-        Điều này phát hiện BẤT KỲ mẫu lơ lửng nào bất kể từ ngữ cụ thể được chọn.
-        """
+        """Gom khoảng trắng, bỏ dấu phân cách lơ lửng ở cuối và thêm dấu chấm. Không cắt chữ nào."""
         t = re.sub(r"\s+", " ", (text or "").strip())
-        if not t:
-            return t
-
-        # Loại bỏ các dấu phân cách lơ lửng trước tiên.
-        t = re.sub(r"[,;:\-——/]\s*$", "", t).strip()
-
-        # ── Kiểm tra từ mang ý nghĩa nói chung (không phụ thuộc ngôn ngữ) ────────
-        # Nếu mệnh đề cuối cùng (sau dấu , hoặc ;) có < 3 từ mang ý nghĩa thì nó là lơ lửng.
-        # Các ví dụ sẽ bị cắt bỏ:
-        #   "... kỹ thuật, thiết bị di động và."    → phần đuôi có 2 từ mang ý nghĩa → bỏ
-        #   "... tối ưu hóa thông qua các công cụ." → phần đuôi có >= 3 từ mang ý nghĩa → giữ
-        m = re.search(r"([,;])\s*(.+)$", t)
-        if m:
-            tail_raw = m.group(2).strip().rstrip(".!?")
-            content_count = self._count_content_words(tail_raw)
-            tail_word_count = len(tail_raw.split())
-            if content_count < 3 and tail_word_count <= 7:
-                head = t[: m.start()].strip()
-                if len(head.split()) >= 4:
-                    t = head
-
-        # ── Biện pháp dự phòng bổ sung: các từ nối lơ lửng gồm nhiều từ ────────
-        bare = t.rstrip(".!?").rstrip()
-        m2 = _DANGLING_TAIL_RE.search(bare)
-        if m2:
-            head = bare[: m2.start()].strip()
-            if len(head.split()) >= 4:
-                t = head
-
-        # ── Từ Hán-Việt ghép bị cụt ─────────────────────────────────────────────
-        # Ví dụ: "...xây dựng cộng đồng trung." → LLM viết "trung" nhưng ý là
-        # "trung thành"; từ ghép không thể đứng một mình → bỏ nó đi.
-        words = t.rstrip(".!?").split()
-        if words:
-            last = re.sub(r"[^\w]+", "", words[-1]).lower()
-            if last in _VN_BOUND_PREFIXES and len(words) >= 4:
-                t = " ".join(words[:-1]).strip()
-                words = t.rstrip(".!?").split()  # cập nhật lại để kiểm tra tiếp
-
-        # ── Kết thúc bằng một hư từ đơn độc ───────────────────────────────────────
-        if words:
-            last = re.sub(r"[^\w]+", "", words[-1]).lower()
-            if last in _VN_FUNCTION_WORDS and len(words) >= 5:
-                t = " ".join(words[:-1]).strip()
-
-        t = t.strip()
-        if t and not re.search(r"[.!?]$", t):
+        t = re.sub(r"[\s,;:\-—–/]+$", "", t)
+        if t and not re.search(r"[.!?…]$", t):
             t += "."
         return t
-
-    def _is_truncated_bullet(self, text: str) -> bool:
-        """Phát hiện câu bị cắt cụt dựa trên điểm số, phần lớn không phụ thuộc ngôn ngữ."""
-        raw = (text or "").strip()
-        if not raw:
-            return False
-        t = re.sub(r"\s+", " ", raw)
-        score = 0
-
-        # Tín hiệu mạnh.
-        if re.search(r"(?:\.\.\.|…)\s*$", t):
-            score += 3
-        if re.search(r"[,;:\-——/]\s*$", t):
-            score += 2
-        if len(t) >= 32 and not re.search(r"[\.!?]$", t):
-            score += 2
-        if not self._has_balanced_delimiters(t):
-            score += 2
-
-        # Tổng quát: mệnh đề cuối cùng (sau dấu , hoặc ;) có quá ít từ mang ý nghĩa → lơ lửng.
-        _mc = re.search(r"[,;]\s*(.+)$", t)
-        if _mc:
-            _tail = _mc.group(1).strip().rstrip(".!?")
-            _cc = self._count_content_words(_tail)
-            _tw = len(_tail.split())
-            if _cc < 3 and _tw <= 7:
-                score += 3
-
-        # Các cụm từ nối lơ lửng cụ thể ở cuối.
-        if _DANGLING_TAIL_RE.search(t.rstrip(".!?")):
-            score += 3
-
-        # Tiền tố Hán-Việt liên kết ở cuối câu (không bao giờ đứng độc lập).
-        _w = t.rstrip(".!?").split()
-        if _w:
-            _last = re.sub(r"[^\w]+", "", _w[-1]).lower()
-            if _last in _VN_BOUND_PREFIXES and len(_w) >= 4:
-                score += 4
-            elif _last in _VN_FUNCTION_WORDS and len(_w) >= 4:
-                score += 3
-
-        # Tín hiệu yếu: mệnh đề cuối sau dấu phân cách quá ngắn để tạo thành nghĩa.
-        m = re.search(r"[,;:]\s*([^,;:]+)$", t)
-        if m:
-            tail = m.group(1).strip().rstrip(".!?")
-            tail_words = tail.split()
-            if len(t) >= 18 and (len(tail_words) <= 3 or len(tail) <= 14):
-                score += 2
-
-        # Các bullet rất ngắn có xu hướng là nhãn (label), nhưng vẫn giữ không gian cho các sự thật ngắn thực sự.
-        words = t.rstrip(".!?").split()
-        if len(words) <= 2 and len(t) >= 12:
-            score += 1
-
-        return score >= 2
-
 
     async def _force_slide_count_exact(self, structured_content: Dict[str, Any], desired_slides: int) -> Dict[str, Any]:
         """Bắt buộc số lượng slide của deck phải chính xác bằng `desired_slides`.

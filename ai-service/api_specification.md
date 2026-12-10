@@ -58,7 +58,7 @@ Luon truyen `text`; `file` la tai lieu nguon tuy chon.
 | Field | Type | Required | Description |
 |---|---:|---:|---|
 | `text` | string | Yes | Prompt hoac noi dung dau vao. Neu gui kem `file`, phai neu ro muc dich va pham vi can khai thac. |
-| `file` | file | No | File nguon. Ho tro `.docx`, `.pdf`, `.txt`. |
+| `file` | file | No | File nguon. Ho tro `.docx`, `.pdf`. |
 | `plan` | string | No | Goi gioi han tai nguyen: `free`, `pro`, `ultra`. Mac dinh `pro`. |
 | `slide_count` | integer | No | So slide mong muon. Neu khong truyen, AI Service tu uoc luong theo noi dung/prompt. |
 | `generate_images` | string | No | Mac dinh la bat neu co image provider. Chi gui `"false"` khi chu dong tat anh. |

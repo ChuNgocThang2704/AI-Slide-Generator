@@ -74,7 +74,7 @@ Mỗi file kiểm một phần của hệ thống; khi sửa một lỗi, thêm 
 | `test_slide_symbols.py` | Kiểm tra ký hiệu toán học, logic và mã chương trình không bị mất khi làm sạch chữ AI viết trên slide. |
 | `test_source_data_sets.py` | Kiểm tra bộ số trong nguồn được đọc ra dù câu không nói "biểu đồ" (cùng dòng hay mỗi mục một dòng, số âm, phần trăm cùng một thang), biểu đồ cặp "nhãn: số" không trộn % với số thường, và một bộ số chỉ vẽ một lần (kể cả khi đảo thứ tự hay chỉ là một phần). |
 | `test_source_faithfulness.py` | Kiểm tra lượt bám nguồn: sửa khẳng định không có trong tài liệu, tối đa hai vòng, sửa riêng slide bị sót. |
-| `test_source_retrieval.py` | Kiểm tra tìm đoạn tài liệu: chia phần cho DOCX/TXT, trích đều cả tài liệu, dùng chung một mô hình nhúng, BM25. |
+| `test_source_retrieval.py` | Kiểm tra tìm đoạn tài liệu: chia phần cho DOCX, trích đều cả tài liệu, dùng chung một mô hình nhúng, BM25. |
 | `test_source_visuals.py` | Kiểm tra lấy hình trong tài liệu PDF theo trang và chú thích, kể cả chú thích khác ngôn ngữ. |
 | `test_speaker_notes.py` | Kiểm tra độ dài ghi chú: slide có đáp án được viết dài hơn để không cắt mất đáp án. |
 | `test_speaker_notes_quality.py` | Kiểm tra phát hiện ghi chú yếu (quá ngắn, còn chỗ trống chưa điền) và soát chúng theo lô. |

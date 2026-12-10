@@ -70,7 +70,7 @@ class ChunkingMixin:
         else:
             word_limit = 22
 
-        system_msg = self._llm_system_prefix() + (
+        system_msg = (
             "You extract key points from long documents for later slide generation.\n\n"
             + self._output_language_instruction()
             + self._user_instruction_block()

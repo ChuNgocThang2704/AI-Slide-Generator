@@ -15,7 +15,6 @@ from pathlib import Path
 import io
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 from core.config import (
-    IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN,
     IMAGE_VALIDATION_MAX_NEAR_BLACK_RATIO,
     IMAGE_VALIDATION_MAX_NEAR_WHITE_RATIO,
     IMAGE_VALIDATION_MIN_CONTRAST,
@@ -705,30 +704,6 @@ def _write_image_quality_report(task_id: str, records: List[Dict[str, Any]]) -> 
         print(f"[slide_images] quality report error: {e}")
 
 
-_HUMAN_HINTS = (
-    "person",
-    "people",
-    "man",
-    "woman",
-    "human",
-    "student",
-    "teacher",
-    "doctor",
-    "worker",
-    "engineer",
-    "child",
-    "children",
-    "portrait",
-    "face",
-)
-
-
-def _requires_human_subject(prompt_text: str) -> bool:
-    """Prompt có yêu cầu hình người không."""
-    t = (prompt_text or "").lower()
-    return any(k in t for k in _HUMAN_HINTS)
-
-
 def _estimate_symmetry_error(gray_128: Image.Image) -> float:
     """Trả về sai số tuyệt đối trung bình giữa hình ảnh và ảnh đối xứng gương của nó theo chiều ngang."""
     mirrored = gray_128.transpose(Image.FLIP_LEFT_RIGHT)
@@ -801,8 +776,6 @@ def _validate_output_image(raw: bytes, prompt_text: str = "", strict: bool = Tru
                     and edge_mean < max(IMAGE_VALIDATION_MIN_EDGE_MEAN, 9.0)
                 ):
                     result["reasons"].append("possible_distortion_or_artifact")
-                if _requires_human_subject(prompt_text) and edge_mean < IMAGE_VALIDATION_HUMAN_MIN_EDGE_MEAN:
-                    result["reasons"].append("human_subject_unclear")
 
             result["ok"] = not result["reasons"]
             return result

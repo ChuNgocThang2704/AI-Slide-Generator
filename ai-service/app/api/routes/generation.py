@@ -18,6 +18,8 @@ from schemas.response import ApiResponse, ok
 from schemas.generation import (
     AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest, OutlineRevision, ReviseOutlineRequest,
 )
+from services.content.factory import new_task_extractor
+from services.content.request_reading import read_requested_slide_count
 from services.deck.outline_review import approved_outline_for
 from services.deck.outline_revision import revise_outline_task
 from services.deck.spec_payload import (
@@ -30,7 +32,6 @@ from services.source.plan_limits import (
     form_wants_slide_images,
     plan_slide_maximum,
     resolve_plan_image_limit,
-    text_asks_for_images,
     validate_generation_instruction,
     validate_plan_limits,
 )
@@ -38,12 +39,7 @@ from services.tasks.runner import submit_task
 
 router = APIRouter(prefix="/api", tags=["generation"])
 
-_ACCEPTED_FILES = {".docx", ".pdf", ".txt"}
-
-
-def _flag(value: Optional[str]) -> bool:
-    """Đọc một ô bật/tắt của form ("true", "1", "yes", "on")."""
-    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+_ACCEPTED_FILES = {".docx", ".pdf"}
 
 
 @router.post("/generate-slide-spec", response_model=ApiResponse[TaskAccepted])
@@ -62,16 +58,15 @@ async def generate_slide_spec(
     """
     chosen_mode = str(form.mode or "").strip().lower()
     chosen_mode = chosen_mode if chosen_mode in {"lecture", "presentation"} else ""
-    outline_only_flag = _flag(form.outline_only)
+    outline_only_flag = form.outline_only
     task_id = str(uuid.uuid4())
-    plan_norm = (form.plan or "pro").strip().lower()
 
     # Dàn ý người dùng đã duyệt: đọc lại ngay để báo lỗi sớm nếu đã quá hạn (OutlineExpired, 410) hoặc không hợp lệ
     # / vượt số slide của gói (InvalidOutline, 422).
     approved_outline: Optional[dict] = None
     if form.outline_task_id and not outline_only_flag:
         approved_outline = await approved_outline_for(
-            queue, form.outline_task_id.strip(), form.outline, max_slides=plan_slide_maximum(plan_norm),
+            queue, form.outline_task_id.strip(), form.outline, max_slides=plan_slide_maximum(form.plan),
         )
 
     # Đọc file tải lên thành văn bản. File PDF được giữ lại để lấy hình trong tài liệu làm ảnh minh hoạ.
@@ -80,7 +75,7 @@ async def generate_slide_spec(
     if file:
         file_ext = Path(file.filename).suffix.lower()
         if file_ext not in _ACCEPTED_FILES:
-            raise AppError(ErrorCode.UNSUPPORTED_FILE, "Chỉ hỗ trợ file .docx, .pdf hoặc .txt.")
+            raise AppError(ErrorCode.UNSUPPORTED_FILE, "Chỉ hỗ trợ file .docx hoặc .pdf.")
         file_path = UPLOAD_DIR / f"{task_id}{file_ext}"
         file_path.write_bytes(await file.read())
         file_content = await file_processor.process_file(file_path)
@@ -98,10 +93,11 @@ async def generate_slide_spec(
     else:
         raise AppError(ErrorCode.MISSING_INPUT)
 
-    # Giới hạn của gói (số ký tự, số slide); số slide đọc từ lời nhắn trước, không có mới đọc từ nội dung.
-    target_slides, _ = validate_plan_limits(
-        plan_norm, form.slide_count, raw_content=raw_content, count_detection_content=form.text or raw_content,
-    )
+    # Giới hạn của gói (số ký tự, số slide). Form không gửi số slide thì AI đọc từ lời dặn.
+    requested_count = form.slide_count
+    if not requested_count and not approved_outline:
+        requested_count = await read_requested_slide_count(new_task_extractor(task_id), validated_instruction)
+    target_slides, _ = validate_plan_limits(form.plan, requested_count, raw_content=raw_content)
     slide_count_notice: Optional[str] = None
     if file_content and target_slides:
         # Tài liệu ít dữ kiện không đủ cho nhiều slide mà không lặp hay bịa thêm: giảm số slide và báo lý do.
@@ -117,17 +113,17 @@ async def generate_slide_spec(
         target_slides = len(approved_outline["plan"]["outline"])
         slide_count_notice = None
 
-    want_images = form_wants_slide_images(form.generate_images) or bool(form.text and text_asks_for_images(form.text))
+    want_images = form_wants_slide_images(form.generate_images)
     task_data = {
         "action": "generate_slide_spec",
         "raw_content": raw_content,
         "user_instruction": user_instruction,
         "content": None,
-        "plan": plan_norm,
+        "plan": form.plan,
         "slide_count": target_slides,
         "slide_theme": "modern",
-        "generate_images": "true" if want_images else "false",
-        "image_limit": resolve_plan_image_limit(plan_norm, target_slides, form.image_limit),
+        "generate_images": want_images,
+        "image_limit": resolve_plan_image_limit(form.plan, target_slides, form.image_limit),
         "source_file_path": source_file_path,
         "source_is_document": bool(file_content),
         "slide_count_notice": slide_count_notice,

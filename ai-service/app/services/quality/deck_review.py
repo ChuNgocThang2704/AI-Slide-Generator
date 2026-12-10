@@ -22,6 +22,7 @@ import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Set
 
+from core.config import DECK_REVIEW_MAX_TOKENS
 from services.llm.client import primary_host_ready
 from services.llm.json_utils import parse_json_response
 from services.quality.compute_runner import run_python
@@ -77,7 +78,8 @@ _REVIEW_RUBRIC = (
     "no new facts beyond what the correction needs. The same error in another field needs its own edit. "
     + _EDIT_FORMAT + "\n"
     "First go through each slide in plain text, title and terms included, asking of each statement whether a "
-    "subject expert would accept it; be brief about what is fine. Then end with one fenced ```json block: "
+    "subject expert would accept it; be brief about what is fine. Keep this reasoning short, under 150 words in "
+    "all: name only the statements you doubt and why. Then end with one fenced ```json block: "
     "{\"edits\":[{\"index\":number,\"field\":string,\"kind\":string,\"quote\":string,\"replacement\":string,"
     "\"reason\":string}]}"
 )
@@ -396,7 +398,7 @@ async def _reviewed_edits(
         """Soát một slide, trả về danh sách chỉnh sửa đề xuất."""
         async with gate:
             return await _edits_after_reasoning(
-                extractor, _LECTURE_REVIEW_RUBRIC if lecture else _REVIEW_RUBRIC, {**context, "slides": [view]}, max_tokens=4000
+                extractor, _LECTURE_REVIEW_RUBRIC if lecture else _REVIEW_RUBRIC, {**context, "slides": [view]}, max_tokens=DECK_REVIEW_MAX_TOKENS
             )
 
     replies = await asyncio.gather(*(review_slide(view) for view in views))

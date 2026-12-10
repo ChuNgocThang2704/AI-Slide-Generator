@@ -3,7 +3,9 @@
 import copy
 import json
 import unittest
+from unittest import mock
 
+import services.quality.deck_coherence as deck_coherence
 from services.quality.deck_coherence import improve_deck_coherence, improve_locked_outline_deck
 
 
@@ -49,6 +51,13 @@ def sample_deck():
 
 
 class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
+    """Các test này mô tả lượt soát khi bật chấm lại sau khi sửa (DECK_COHERENCE_VALIDATE_REFINES = True)."""
+
+    def setUp(self):
+        patcher = mock.patch.object(deck_coherence, "_VALIDATE_REFINES", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def test_locked_rubric_runs_one_bounded_second_repair_below_eight(self):
         deck = {
             "title": "Topic",
@@ -576,3 +585,40 @@ class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoRejudgeAfterRepairTest(unittest.IsolatedAsyncioTestCase):
+    """Mặc định không chấm lại điểm mạch bài sau khi sửa (đo 2026-12-09: bớt khoảng 12 giây mỗi bài, chất lượng
+    không kém đi), nhưng đáp án của slide luyện tập vẫn được kiểm lại."""
+
+    def setUp(self):
+        patcher = mock.patch.object(deck_coherence, "_VALIDATE_REFINES", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def test_repaired_answers_are_still_checked_but_the_deck_is_not_rejudged(self):
+        deck = {
+            "title": "Ohm",
+            "presentation_mode": "lecture",
+            "slides": [
+                {"title": "Ohm", "layout": "intro", "bullets": ["Lesson."], "pedagogical_role": "concept"},
+                {"title": "Law", "layout": "text_only", "bullets": ["I = U / R"], "pedagogical_role": "concept"},
+                {"title": "Check", "layout": "text_only", "bullets": ["U = 6 V, R = 12 ohm: find I?"],
+                 "notes": "Answers at the end of the lesson.", "pedagogical_role": "knowledge_check"},
+                {"title": "Summary", "layout": "thankyou", "bullets": ["I = U / R."], "pedagogical_role": "summary"},
+            ],
+        }
+        extractor = FakeExtractor([
+            {"score": 9.0, "issues": []},
+            {"tasks": [{"task": "find I", "answered_in_notes": False}]},
+            {"slides": [{"index": 2, "title": "Check", "bullets": ["U = 6 V, R = 12 ohm: find I?"],
+                         "notes": "I = 6 / 12 = 0.5 A."}]},
+            {"tasks": [{"task": "find I", "answered_in_notes": True}]},
+        ])
+
+        result = await improve_locked_outline_deck(extractor, deck)
+
+        self.assertEqual(result["slides"][2]["notes"], "I = 6 / 12 = 0.5 A.")
+        # judge, answer check, repair, answer check of the repaired slide: no second judge
+        self.assertEqual(extractor.calls, 4)
+        self.assertFalse(any("Judge the actual title and bullets" in m[0]["content"] for m in extractor.messages[3:]))

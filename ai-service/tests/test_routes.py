@@ -47,6 +47,14 @@ def test_a_request_over_the_plan_limit_is_a_400_with_the_reason(monkeypatch):
     assert response.json()["message"]
 
 
+def test_an_unknown_plan_name_is_refused_at_the_form():
+    queue = FakeQueue()
+    with client_with(queue) as client:
+        response = client.post("/api/generate-slide-spec", data={"text": "a", "plan": "Gold"})
+    assert response.status_code == 422
+    assert not queue.statuses
+
+
 def test_generating_hands_one_task_to_the_runner(monkeypatch):
     submitted = []
 
@@ -64,7 +72,7 @@ def test_generating_hands_one_task_to_the_runner(monkeypatch):
     assert response.json()["data"]["status"] == "processing"
     assert len(submitted) == 1
     task = submitted[0]
-    assert task["action"] == "generate_slide_spec" and task["generate_images"] == "false"
+    assert task["action"] == "generate_slide_spec" and task["generate_images"] is False
     assert "vòng lặp" in task["raw_content"]
 
 
@@ -111,7 +119,12 @@ def test_the_java_form_shapes_still_parse(monkeypatch):
         with_file = client.post(
             "/api/generate-slide-spec",
             data={"text": "Tóm tắt tài liệu cho lớp 6", "plan": "pro"},
-            files={"file": ("bai.txt", "Hệ Mặt Trời".encode("utf-8"), "text/plain")},
+            files={"file": ("bai.docx", "Hệ Mặt Trời".encode("utf-8"), "application/octet-stream")},
+        )
+        unsupported = client.post(
+            "/api/generate-slide-spec",
+            data={"text": "Tóm tắt tài liệu cho lớp 6", "plan": "pro"},
+            files={"file": ("bai.txt", b"x", "text/plain")},
         )
     assert plain.status_code == 200, plain.text
     assert set(plain.json()) == {"code", "message", "data"}
@@ -119,6 +132,7 @@ def test_the_java_form_shapes_still_parse(monkeypatch):
     assert submitted[0]["mode"] == "lecture" and "fast" not in submitted[0]
     assert with_file.status_code == 200, with_file.text
     assert submitted[1]["source_is_document"] is True
+    assert unsupported.status_code >= 400 and len(submitted) == 2
 
 
 def test_status_keeps_every_field_the_queue_wrote():

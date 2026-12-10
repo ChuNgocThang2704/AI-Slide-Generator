@@ -6,6 +6,7 @@ import com.backend.templateservice.dto.response.CategoryResponse;
 import com.backend.templateservice.dto.response.PageResponse;
 import com.backend.templateservice.service.CategoryService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,6 +20,7 @@ public class CategoryController {
     private final CategoryService categoryService;
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<CategoryResponse> saveCategory(@RequestBody CategoryRequest request) {
         return ApiResponse.<CategoryResponse>builder()
                 .data(categoryService.saveCategory(request))
@@ -44,6 +46,7 @@ public class CategoryController {
     }
 
     @DeleteMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> deleteCategories(@RequestBody List<UUID> ids) {
         categoryService.deleteCategories(ids);
         return ApiResponse.<Void>builder().build();

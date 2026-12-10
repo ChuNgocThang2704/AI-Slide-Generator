@@ -18,7 +18,6 @@ from services.revision.rules import parse_revision_target_indices
 from services.source.plan_limits import (
     form_wants_slide_images,
     resolve_plan_image_limit,
-    text_asks_for_images,
     validate_plan_limits,
 )
 from services.tasks.runner import submit_task
@@ -51,7 +50,6 @@ async def revise_slide_spec(
     except ValueError as error:
         raise AppError(ErrorCode.INVALID_SPEC, data={"reason": str(error)}) from error
     source_adopted = bool(source_result.get("adopted"))
-    plan_norm = (form.plan or "pro").strip().lower()
     source_slide_count = len(previous_structured.get("slides") or [])
     if form.context_slide_number is not None and not (1 <= form.context_slide_number <= source_slide_count):
         raise AppError(
@@ -76,10 +74,10 @@ async def revise_slide_spec(
 
     # Chỉ số slide người dùng yêu cầu rõ (ô form hoặc "N slide" trong lời nhắn) mới bị so với gói. Số slide hiện có
     # của bài không được chặn lần sửa: bài 11 slide ở gói FREE từng làm mọi lần sửa báo lỗi "11 > 10".
-    validate_plan_limits(plan_norm, form.slide_count, raw_content=prompt)
+    validate_plan_limits(form.plan, form.slide_count, raw_content=prompt)
 
     task_id = str(uuid.uuid4())
-    want_images = form_wants_slide_images(form.generate_images) or text_asks_for_images(prompt)
+    want_images = form_wants_slide_images(form.generate_images)
     task_data = {
         "action": "revise_slide_spec",
         "source_task_id": form.source_task_id,
@@ -87,10 +85,10 @@ async def revise_slide_spec(
         "revision_prompt": prompt,
         "target_slide_indices": target_indices,
         "context_slide_number": form.context_slide_number,
-        "plan": plan_norm,
+        "plan": form.plan,
         "slide_theme": str(source_result.get("slide_preset") or "modern"),
-        "generate_images": "true" if want_images else "false",
-        "image_limit": resolve_plan_image_limit(plan_norm, source_slide_count, form.image_limit),
+        "generate_images": want_images,
+        "image_limit": resolve_plan_image_limit(form.plan, source_slide_count, form.image_limit),
         "adopted": source_adopted,
     }
     where = await submit_task(queue, task_id, task_data, background_tasks.add_task)

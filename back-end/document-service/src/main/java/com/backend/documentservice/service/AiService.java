@@ -217,8 +217,6 @@ public class AiService {
                     contentType = "application/pdf";
                 } else if (nameToUse.toLowerCase().endsWith(".docx")) {
                     contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-                } else if (nameToUse.toLowerCase().endsWith(".txt")) {
-                    contentType = "text/plain";
                 }
 
                 HttpHeaders fileHeaders = new HttpHeaders();
@@ -400,7 +398,7 @@ public class AiService {
                 int progress = statusResponse.path("progress").asInt(-1);
                 log.info("[document-service] AI task {} status={}, progress={}", taskId, status, progress);
 
-                if ("completed".equalsIgnoreCase(status)) {
+                if ("completed".equals(status)) {
                     JsonNode result = statusResponse.path("result");
                     if (result.isMissingNode() || result.isNull() || !result.hasNonNull("deck")) {
                         throw new AppException(ErrorCode.AI_API_ERROR, "Tác vụ AI hoàn thành nhưng không có dữ liệu slide.");
@@ -408,12 +406,12 @@ public class AiService {
                     return result;
                 }
 
-                if ("error".equalsIgnoreCase(status) || "failed".equalsIgnoreCase(status)) {
+                if ("error".equals(status)) {
                     String message = statusResponse.path("result").path("error").asText(statusResponse.toString());
                     throw new AppException(ErrorCode.AI_API_ERROR, message);
                 }
 
-                if ("cancelled".equalsIgnoreCase(status) || "canceled".equalsIgnoreCase(status)) {
+                if ("cancelled".equals(status)) {
                     throw new AppException(ErrorCode.AI_API_ERROR, "Tác vụ tạo slide đã bị hủy.");
                 }
 
@@ -452,16 +450,15 @@ public class AiService {
         return base + path;
     }
 
-    /** Đổi vai trò gói (USER_FREE, USER_PRO, USER_ULTRA) sang tên gói ai-service hiểu: free, pro, ultra. */
-    private String resolveAiPlan(String userRole) {
-        if (userRole == null || userRole.isBlank()) {
-            return "free";
-        }
-        String normalizedRole = userRole.toLowerCase();
-        if (Constants.USER_ROLES.USER_ULTRA.equalsIgnoreCase(userRole) || normalizedRole.contains("extra") || normalizedRole.contains("ultra")) {
+    /**
+     * Đổi vai trò gói do subscription-service trả (USER_FREE, USER_PRO, USER_ULTRA) sang tên gói ai-service hiểu:
+     * free, pro, ultra. Vai trò khác (USER hay ADMIN trong JWT khi không hỏi được gói) tính là free.
+     */
+    static String resolveAiPlan(String userRole) {
+        if (Constants.USER_ROLES.USER_ULTRA.equalsIgnoreCase(userRole)) {
             return "ultra";
         }
-        if (Constants.USER_ROLES.USER_PRO.equalsIgnoreCase(userRole) || normalizedRole.contains("pro")) {
+        if (Constants.USER_ROLES.USER_PRO.equalsIgnoreCase(userRole)) {
             return "pro";
         }
         return "free";

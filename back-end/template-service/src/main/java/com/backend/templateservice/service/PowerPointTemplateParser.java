@@ -19,7 +19,6 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -40,18 +39,6 @@ public class PowerPointTemplateParser {
     }
 
     public ParsedTemplate parseWithAssets(byte[] fileBytes) {
-        return parseWithAssets(fileBytes, false);
-    }
-
-    /**
-     * @param keepContent false (the default, used when a file is uploaded purely as a visual
-     *                     template): each real slide's title/body text is blanked to an empty,
-     *                     reusable placeholder, and only one representative picture is kept.
-     *                     true (used to open a real deck for editing, see TemplateService#importSlides):
-     *                     every text box keeps its real words and every picture/shape is kept, so
-     *                     each returned "layout" is a faithful, 1-to-1 copy of that real slide.
-     */
-    public ParsedTemplate parseWithAssets(byte[] fileBytes, boolean keepContent) {
         Map<String, byte[]> assetsOut = new LinkedHashMap<>();
         try {
             Map<String, byte[]> entries = unzip(fileBytes);
@@ -62,9 +49,8 @@ public class PowerPointTemplateParser {
             long[] pageSize = readPageSize(entries.get("ppt/presentation.xml"));
             TemplateManifest.Theme theme = readTheme(entries);
             MasterData master = readMaster(entries, pageSize, theme);
-            PptxTextStyles textStyles = keepContent ? buildTextStyles(entries, theme) : null;
             List<TemplateManifest.Layout> sampleLayouts = readSampleLayouts(
-                    entries, pageSize, theme, assetsOut, keepContent, master, textStyles);
+                    entries, pageSize, theme, assetsOut);
             List<TemplateManifest.Layout> layouts = sampleLayouts.isEmpty()
                     ? readLayouts(entries, pageSize, theme, master)
                     : sampleLayouts;
@@ -250,12 +236,8 @@ public class PowerPointTemplateParser {
             Map<String, byte[]> entries,
             long[] pageSize,
             TemplateManifest.Theme theme,
-            Map<String, byte[]> assetsOut,
-            boolean keepContent,
-            MasterData master,
-            PptxTextStyles textStyles
+            Map<String, byte[]> assetsOut
     ) throws Exception {
-        Map<String, Element> trees = new HashMap<>();
         List<String> paths = entries.keySet().stream()
                 .filter(name -> name.startsWith("ppt/slides/slide") && name.endsWith(".xml"))
                 .sorted(Comparator.comparingInt(this::partNumber))
@@ -264,22 +246,15 @@ public class PowerPointTemplateParser {
         int index = 0;
         for (String path : paths) {
             Document document = parseXml(entries.get(path));
-            // A real deck's own words live in its placeholders, and most of those boxes carry no
-            // position of their own: they sit wherever the slide's layout puts them.
-            Map<String, TemplateManifest.Element> layoutPlaceholders = keepContent
-                    ? readLayoutPlaceholders(entries, path, pageSize, theme, master)
-                    : Map.of();
-            TextContext textContext = keepContent ? textContextFor(entries, path, pageSize, textStyles, trees) : null;
             List<TemplateManifest.Element> elements = normalizeSampleElements(parseShapeTree(
-                    document, pageSize, theme, layoutPlaceholders, keepContent, null, textContext
-            ), keepContent);
+                    document, pageSize, theme, Map.of()
+            ));
 
-            if (elements.isEmpty() && !keepContent) continue;
+            if (elements.isEmpty()) continue;
 
             String layoutType = layouts.isEmpty() ? "title" : classifyLayout("Sample slide", elements);
-            SlideVisuals visuals = extractVisuals(path, document, entries, pageSize, theme, assetsOut, keepContent);
-            List<TemplateManifest.Element> decorOut = keepContent ? visuals.decor()
-                    : withoutSamplePhotos(visuals.decor(), elements);
+            SlideVisuals visuals = extractVisuals(path, document, entries, pageSize, theme, assetsOut);
+            List<TemplateManifest.Element> decorOut = withoutSamplePhotos(visuals.decor(), elements);
             String pageColor = visuals.averageColor() != null ? visuals.averageColor()
                     : coveredPageColor(visuals.decor());
             layouts.add(TemplateManifest.Layout.builder()
@@ -295,7 +270,7 @@ public class PowerPointTemplateParser {
         return layouts;
     }
 
-    private List<TemplateManifest.Element> normalizeSampleElements(List<TemplateManifest.Element> source, boolean keepContent) {
+    private List<TemplateManifest.Element> normalizeSampleElements(List<TemplateManifest.Element> source) {
         List<TemplateManifest.Element> visibleElements = source.stream()
                 .filter(this::intersectsCanvas)
                 .toList();
@@ -309,34 +284,6 @@ public class PowerPointTemplateParser {
                         .thenComparingDouble(item -> item.getWidth() * item.getHeight())
                         .thenComparingDouble(item -> -item.getY()))
                 .orElse(null);
-
-        // Opening a real deck: keep every real word, in its real box. Its pictures and plain
-        // shapes are already captured faithfully as this layout's `decor` (extractVisuals /
-        // collectVisuals resolve every one of them, not just a single representative one), so
-        // they're dropped here rather than duplicated as a second, blanked copy.
-        if (keepContent) {
-            List<TemplateManifest.Element> tables = visibleElements.stream()
-                    .filter(item -> "table".equals(item.getType()) && item.getData() != null)
-                    .map(item -> {
-                        TemplateManifest.Element copy = copyElement(item);
-                        copy.setPlaceholder(false);
-                        copy.setLocked(false);
-                        return copy;
-                    })
-                    .toList();
-            List<TemplateManifest.Element> kept = textElements.stream()
-                    .filter(element -> !String.valueOf(element.getContent()).isBlank())
-                    .map(element -> {
-                        TemplateManifest.Element copy = copyElement(element);
-                        copy.setRole("pageNumber".equals(element.getRole()) ? "pageNumber"
-                                : element == title ? "title" : "body");
-                        copy.setPlaceholder(false);
-                        copy.setLocked(false);
-                        return copy;
-                    })
-                    .toList();
-            return Stream.concat(kept.stream(), tables.stream()).toList();
-        }
 
         TemplateManifest.Element imagePlaceholder = visibleElements.stream()
                 .filter(item -> "image".equals(item.getType()))
@@ -399,25 +346,6 @@ public class PowerPointTemplateParser {
             TemplateManifest.Theme theme,
             Map<String, TemplateManifest.Element> inheritedPlaceholders
     ) {
-        return parseShapeTree(document, pageSize, theme, inheritedPlaceholders, false, null, null);
-    }
-
-    /**
-     * @param keepText whether a placeholder's own text is read. A template wants its placeholders
-     *                 blank; a deck being opened wants every word in them, since PowerPoint puts
-     *                 titles and body text there.
-     * @param placeholdersOut when given, receives each placeholder by its key (type and index), so
-     *                        a slide can later find the layout placeholder it inherits from
-     */
-    private List<TemplateManifest.Element> parseShapeTree(
-            Document document,
-            long[] pageSize,
-            TemplateManifest.Theme theme,
-            Map<String, TemplateManifest.Element> inheritedPlaceholders,
-            boolean keepText,
-            Map<String, TemplateManifest.Element> placeholdersOut,
-            TextContext textContext
-    ) {
         Element shapeTree = firstDescendant(document.getDocumentElement(), "spTree");
         if (shapeTree == null) return List.of();
 
@@ -429,11 +357,8 @@ public class PowerPointTemplateParser {
 
             PlaceholderInfo placeholder = readPlaceholder(shape);
             String role = roleForPlaceholder(placeholder.type);
-            // A deck being opened keeps its slide numbers (as the editor's own page-number boxes);
-            // a template keeps none, and date, footer and header are never kept.
-            boolean slideNumber = "sldNum".equals(placeholder.type) && (keepText || placeholdersOut != null);
-            if (slideNumber) role = "pageNumber";
-            if (placeholder.ignore && !slideNumber) continue;
+            // Slide number, date, footer and header are never kept.
+            if (placeholder.ignore) continue;
             TemplateManifest.Element inherited = inheritedPlaceholders.getOrDefault(
                     placeholder.key(), inheritedPlaceholders.get(role)
             );
@@ -444,15 +369,12 @@ public class PowerPointTemplateParser {
             if (anchor == null) continue;
 
             String elementType = "text";
-            Map<String, Object> tableData = null;
             boolean hasImageFill = firstDescendant(shape, "blip") != null;
             if ("pic".equals(kind) || hasImageFill || "image".equals(role)) {
                 elementType = "image";
                 role = "image";
             } else if ("graphicFrame".equals(kind)) {
-                tableData = keepText ? readTable(shape, theme, pageSize) : null;
-                if (tableData != null) role = "table";
-                elementType = tableData != null ? "table" : switch (role) {
+                elementType = switch (role) {
                     case "chart" -> "chart";
                     case "table" -> "table";
                     default -> "shape";
@@ -470,15 +392,7 @@ public class PowerPointTemplateParser {
             }
             String fill = readShapeFill(shape, theme);
             String border = readLineColor(shape, theme);
-            // A table's words live in its cells (tableData), not in a text box of their own.
-            RichText rich = keepText && textContext != null && tableData == null && elementType.equals("text")
-                    ? readRichText(shape, role, placeholder, textContext) : null;
-            String content = tableData != null || (placeholder.present && !keepText) ? ""
-                    : rich != null ? rich.html() : readTextHtml(shape, role);
-            if (rich != null) style.putAll(rich.style());
-            if (keepText && textContext != null && tableData == null && elementType.equals("text")) {
-                style.putAll(boxLook(shape, placeholder.present, theme, pageSize));
-            }
+            String content = placeholder.present ? "" : readTextHtml(shape, role);
 
             TemplateManifest.Element built = TemplateManifest.Element.builder()
                     .id("tpl-" + sequence++ + "-" + UUID.randomUUID().toString().substring(0, 8))
@@ -495,561 +409,11 @@ public class PowerPointTemplateParser {
                     .content(content)
                     .fill(fill)
                     .borderColor(border)
-                    .data(tableData)
                     .style(style)
                     .build();
             result.add(built);
-            if (placeholdersOut != null && placeholder.present) {
-                placeholdersOut.put(placeholder.key(), built);
-                placeholdersOut.putIfAbsent(role, built);
-            }
         }
         return result;
-    }
-
-    /**
-     * The cells of a PowerPoint table, in the shape the editor's tables use: the first row as the
-     * headers, the rest as rows, and the columns' relative widths. Null when the frame holds no table.
-     */
-    private Map<String, Object> readTable(Element frame, TemplateManifest.Theme theme, long[] pageSize) {
-        Element table = firstDescendant(frame, "tbl");
-        if (table == null) return null;
-        List<List<String>> grid = new ArrayList<>();
-        List<List<Map<String, Object>>> looks = new ArrayList<>();
-        for (Element row : descendants(table, "tr")) {
-            List<String> cells = new ArrayList<>();
-            List<Map<String, Object>> rowLooks = new ArrayList<>();
-            for (Element cell : childElements(row)) {
-                if (!"tc".equals(cell.getLocalName())) continue;
-                cells.add(cellText(cell));
-                rowLooks.add(cellLook(cell, theme, pageSize));
-            }
-            if (!cells.isEmpty()) {
-                grid.add(cells);
-                looks.add(rowLooks);
-            }
-        }
-        if (grid.isEmpty()) return null;
-
-        int columns = grid.get(0).size();
-        List<List<String>> normalized = new ArrayList<>();
-        for (List<String> row : grid) {
-            List<String> padded = new ArrayList<>(row.subList(0, Math.min(columns, row.size())));
-            while (padded.size() < columns) padded.add("");
-            normalized.add(padded);
-        }
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("headers", normalized.get(0));
-        data.put("rows", new ArrayList<>(normalized.subList(1, normalized.size())));
-        List<Map<String, Object>> headerLooks = new ArrayList<>();
-        List<List<Map<String, Object>>> cellLooks = new ArrayList<>();
-        boolean styled = false;
-        for (int rowIndex = 0; rowIndex < looks.size(); rowIndex++) {
-            List<Map<String, Object>> padded = new ArrayList<>();
-            for (int column = 0; column < columns; column++) {
-                Map<String, Object> look = column < looks.get(rowIndex).size() ? looks.get(rowIndex).get(column) : new LinkedHashMap<>();
-                if (!look.isEmpty()) styled = true;
-                padded.add(look);
-            }
-            if (rowIndex == 0) headerLooks = padded;
-            else cellLooks.add(padded);
-        }
-        if (styled) {
-            data.put("headerStyles", headerLooks);
-            data.put("cellStyles", cellLooks);
-        }
-
-        List<Double> heights = new ArrayList<>();
-        for (Element row : descendants(table, "tr")) heights.add((double) longAttr(row, "h", 0));
-        if (heights.size() == normalized.size() && heights.stream().allMatch(height -> height > 0)) {
-            data.put("rowHeights", heights);
-        }
-
-        Element columnGrid = firstChild(table, "tblGrid");
-        if (columnGrid != null) {
-            List<Double> widths = new ArrayList<>();
-            for (Element column : childElements(columnGrid)) {
-                if ("gridCol".equals(column.getLocalName())) widths.add((double) longAttr(column, "w", 0));
-            }
-            if (widths.size() == columns && widths.stream().allMatch(width -> width > 0)) {
-                data.put("columnWidths", widths);
-            }
-        }
-        return data;
-    }
-
-    /**
-     * What a table cell looks like: its fill, the font its first run was set in (size, weight,
-     * slant, colour, family) and the alignment of its text; the editor keeps these per cell.
-     */
-    private Map<String, Object> cellLook(Element cell, TemplateManifest.Theme theme, long[] pageSize) {
-        Map<String, Object> look = new LinkedHashMap<>();
-        Element properties = firstChild(cell, "tcPr");
-        if (properties != null) {
-            Fill fill = fillOf(properties, theme);
-            if (fill != null && fill.css() != null) look.put("background", fill.css());
-            String anchor = properties.getAttribute("anchor");
-            if ("ctr".equals(anchor)) look.put("verticalAlign", "middle");
-            else if ("t".equals(anchor)) look.put("verticalAlign", "top");
-            else if ("b".equals(anchor)) look.put("verticalAlign", "bottom");
-        }
-        Element run = null;
-        for (Element candidate : descendants(cell, "r")) {
-            Element text = firstChild(candidate, "t");
-            if (text != null && !text.getTextContent().isBlank()) {
-                run = candidate;
-                break;
-            }
-        }
-        if (run != null) {
-            Element style = firstChild(run, "rPr");
-            if (style != null) {
-                if (!style.getAttribute("sz").isBlank()) {
-                    double size = longAttr(style, "sz", 1800) / 100d * 960d / (pageSize[0] / 12_700d);
-                    look.put("fontSize", Math.round(size * 10) / 10d);
-                }
-                if ("1".equals(style.getAttribute("b"))) look.put("fontWeight", 700);
-                if ("1".equals(style.getAttribute("i"))) look.put("fontStyle", "italic");
-                Element solid = firstChild(style, "solidFill");
-                String color = solid == null ? null : colorFromNode(solid, theme.getColors());
-                if (color != null) look.put("color", color);
-                Element latin = firstChild(style, "latin");
-                if (latin != null && !latin.getAttribute("typeface").isBlank() && !latin.getAttribute("typeface").startsWith("+")) {
-                    look.put("fontFamily", latin.getAttribute("typeface"));
-                }
-            }
-        }
-        for (Element paragraph : descendants(cell, "p")) {
-            Element paragraphProperties = firstChild(paragraph, "pPr");
-            if (paragraphProperties != null && !paragraphProperties.getAttribute("algn").isBlank()) {
-                look.put("textAlign", cssAlign(paragraphProperties.getAttribute("algn")));
-                break;
-            }
-        }
-        return look;
-    }
-
-    /** A table cell's text, its paragraphs on one line. */
-    private String cellText(Element cell) {
-        return descendants(cell, "p").stream()
-                .map(paragraph -> descendants(paragraph, "t").stream()
-                        .map(Element::getTextContent)
-                        .filter(value -> value != null && !value.isEmpty())
-                        .reduce("", String::concat)
-                        .trim())
-                .filter(text -> !text.isEmpty())
-                .collect(Collectors.joining(" "));
-    }
-
-    /** Everything a slide's text inherits from: the deck's styles and the slide's layout and master. */
-    private record TextContext(PptxTextStyles styles, Element layoutTree, Element masterTree, double pointToPixel) {}
-
-    private record RichText(String html, Map<String, Object> style) {}
-
-    private record Run(PptxTextStyles.Props props, String text) {}
-
-    private record Paragraph(int level, PptxTextStyles.Props props, List<Run> runs) {}
-
-    /** The deck's default text style and its master's text styles, as a cascade to resolve a paragraph against. */
-    private PptxTextStyles buildTextStyles(Map<String, byte[]> entries, TemplateManifest.Theme theme) {
-        PptxTextStyles styles = new PptxTextStyles(
-                fill -> colorFromNode(fill, theme.getColors()),
-                face -> switch (face) {
-                    case "+mj-lt", "+mj-ea", "+mj-cs" -> theme.getHeadingFont();
-                    case "+mn-lt", "+mn-ea", "+mn-cs" -> theme.getBodyFont();
-                    default -> face;
-                });
-        try {
-            Document presentation = parseXml(entries.get("ppt/presentation.xml"));
-            styles.loadDefaults(firstDescendant(presentation.getDocumentElement(), "defaultTextStyle"));
-            String master = entries.keySet().stream()
-                    .filter(name -> name.startsWith("ppt/slideMasters/slideMaster") && name.endsWith(".xml"))
-                    .sorted().findFirst().orElse(null);
-            if (master != null) {
-                styles.loadMaster(firstDescendant(parseXml(entries.get(master)).getDocumentElement(), "txStyles"));
-            }
-        } catch (Exception exception) {
-            log.debug("Cannot read the deck's text styles: {}", exception.getMessage());
-        }
-        return styles;
-    }
-
-    private TextContext textContextFor(
-            Map<String, byte[]> entries, String slidePath, long[] pageSize, PptxTextStyles styles, Map<String, Element> trees
-    ) {
-        Element layoutTree = null;
-        Element masterTree = null;
-        try {
-            String layoutPath = readRelationships(entries, slidePath).values().stream()
-                    .filter(target -> target.startsWith("ppt/slideLayouts/")).findFirst().orElse(null);
-            layoutTree = shapeTreeOf(layoutPath, entries, trees);
-            if (layoutPath != null) {
-                String masterPath = readRelationships(entries, layoutPath).values().stream()
-                        .filter(target -> target.startsWith("ppt/slideMasters/")).findFirst().orElse(null);
-                masterTree = shapeTreeOf(masterPath, entries, trees);
-            }
-        } catch (Exception exception) {
-            log.debug("Cannot read the layout of {}: {}", slidePath, exception.getMessage());
-        }
-        return new TextContext(styles, layoutTree, masterTree, 960d / (pageSize[0] / 12_700d));
-    }
-
-    private Element shapeTreeOf(String part, Map<String, byte[]> entries, Map<String, Element> cache) throws Exception {
-        if (part == null || !entries.containsKey(part)) return null;
-        if (!cache.containsKey(part)) {
-            cache.put(part, firstDescendant(parseXml(entries.get(part)).getDocumentElement(), "spTree"));
-        }
-        return cache.get(part);
-    }
-
-    /** The placeholder of a layout or master that a slide's placeholder takes its text style from. */
-    private Element findPlaceholderShape(Element tree, String type, String index) {
-        if (tree == null) return null;
-        Element byType = null;
-        for (Element shape : childElements(tree)) {
-            if (!"sp".equals(shape.getLocalName())) continue;
-            Element ph = firstDescendant(shape, "ph");
-            if (ph == null) continue;
-            String shapeType = ph.getAttribute("type").isBlank() ? "obj" : ph.getAttribute("type");
-            if (!index.isBlank() && index.equals(ph.getAttribute("idx"))) return shape;
-            if (byType == null && type.equals(shapeType)) byType = shape;
-        }
-        return byType;
-    }
-
-    private static String masterPlaceholderType(String type) {
-        return switch (type) {
-            case "title", "ctrTitle" -> "title";
-            case "sldNum", "dt", "ftr", "hdr" -> type;
-            default -> "body";
-        };
-    }
-
-    /**
-     * The text of a shape as editor HTML, with the style it really has.
-     *
-     * <p>Paragraphs keep their indent level (nested lists), bullet character, alignment and run
-     * formatting (bold, italic, underline, colour, size, font). The box's own style is that of its
-     * first run, so only runs that differ from it need an inline style.
-     */
-    private RichText readRichText(Element shape, String role, PlaceholderInfo placeholder, TextContext context) {
-        PptxTextStyles styles = context.styles();
-        String type = placeholder.type();
-        String kind;
-        if ("title".equals(role) || "ctrTitle".equals(type)) {
-            kind = "title";
-        } else if (placeholder.present && !"pageNumber".equals(role) && !List.of("sldNum", "dt", "ftr", "hdr").contains(type)) {
-            kind = "body";
-        } else {
-            kind = "other";
-        }
-        Element masterShape = placeholder.present
-                ? findPlaceholderShape(context.masterTree(), masterPlaceholderType(type), "") : null;
-        // A placeholder that names no layout shape (index 4294967295, an orphan) inherits from the master only.
-        Element layoutShape = placeholder.present && !"4294967295".equals(placeholder.index())
-                ? findPlaceholderShape(context.layoutTree(), type, placeholder.index()) : null;
-        Element masterList = masterShape == null ? null : firstDescendant(masterShape, "lstStyle");
-        Element layoutList = layoutShape == null ? null : firstDescendant(layoutShape, "lstStyle");
-        Element ownList = firstDescendant(shape, "lstStyle");
-
-        List<Paragraph> paragraphs = new ArrayList<>();
-        for (Element paragraph : descendants(shape, "p")) {
-            Element pPr = firstChild(paragraph, "pPr");
-            int level = pPr == null ? 0 : (int) longAttr(pPr, "lvl", 0);
-            PptxTextStyles.Props base = new PptxTextStyles.Props();
-            base.over(styles.defaultLevel(level))
-                    .over(styles.masterLevel(kind, level))
-                    .over(styles.listLevel(masterList, level))
-                    .over(styles.listLevel(layoutList, level))
-                    .over(styles.listLevel(ownList, level));
-            if (pPr != null) base.over(styles.paragraph(pPr));
-            // A deck whose master says nothing about body text still shows a body placeholder as a list.
-            if ("body".equals(kind) && base.bulletMode == null && styles.masterLevel("body", 0) == null) {
-                base.bulletMode = "char";
-            }
-            List<Run> runs = new ArrayList<>();
-            for (Element part : childElements(paragraph)) {
-                String name = part.getLocalName();
-                if ("br".equals(name)) {
-                    runs.add(new Run(base, null));
-                    continue;
-                }
-                if (!"r".equals(name) && !"fld".equals(name)) continue;
-                Element textNode = firstChild(part, "t");
-                String text = textNode == null ? "" : textNode.getTextContent();
-                if (text == null || text.isEmpty()) continue;
-                runs.add(new Run(base.copy().over(styles.run(firstChild(part, "rPr"))), text));
-            }
-            paragraphs.add(new Paragraph(level, base, runs));
-        }
-        // Blank paragraphs inside the text are PowerPoint's vertical gaps and stay; those around it go.
-        while (!paragraphs.isEmpty() && !hasText(paragraphs.get(0))) paragraphs.remove(0);
-        while (!paragraphs.isEmpty() && !hasText(paragraphs.get(paragraphs.size() - 1))) paragraphs.remove(paragraphs.size() - 1);
-        if (paragraphs.isEmpty()) return null;
-
-        // The box's own style is the one most of its text has, so a bold or coloured word stands out
-        // as a run, not the other way round; its alignment is that of its first paragraph.
-        PptxTextStyles.Props box = dominantProps(paragraphs).copy();
-        box.align = paragraphs.get(0).props().align;
-        Element bodyProperties = firstDescendant(shape, "bodyPr");
-        Element autofit = bodyProperties == null ? null : firstChild(bodyProperties, "normAutofit");
-        double shrink = 1;
-        if (autofit != null && !autofit.getAttribute("fontScale").isBlank()) {
-            shrink = Math.max(0.2, longAttr(autofit, "fontScale", 100_000) / 100_000d);
-        }
-        double toPixel = context.pointToPixel() * shrink;
-        Map<String, Object> boxStyle = new LinkedHashMap<>();
-        if (box.size != null) boxStyle.put("fontSize", Math.round(box.size * toPixel * 10) / 10d);
-        if (box.font != null) boxStyle.put("fontFamily", box.font);
-        if (box.color != null) boxStyle.put("color", box.color);
-        if (box.letterSpacing != null) boxStyle.put("letterSpacing", px(box.letterSpacing * toPixel) + "px");
-        boxStyle.put("fontWeight", Boolean.TRUE.equals(box.bold) ? 700 : 400);
-        if (Boolean.TRUE.equals(box.italic)) boxStyle.put("fontStyle", "italic");
-        boxStyle.put("textAlign", cssAlign(box.align));
-        if (box.lineSpacing != null) boxStyle.put("lineHeight", Math.round(1.2 * box.lineSpacing * 100) / 100d);
-        return new RichText(richHtml(paragraphs, box, toPixel), boxStyle);
-    }
-
-    /** The run style that covers the most characters of the shape (the first one wins a tie). */
-    private PptxTextStyles.Props dominantProps(List<Paragraph> paragraphs) {
-        Map<String, Integer> weight = new LinkedHashMap<>();
-        Map<String, PptxTextStyles.Props> sample = new HashMap<>();
-        for (Paragraph paragraph : paragraphs) {
-            for (Run run : paragraph.runs()) {
-                if (run.text() == null || run.text().isBlank()) continue;
-                PptxTextStyles.Props props = run.props();
-                String key = props.size + "|" + props.font + "|" + props.color + "|"
-                        + props.bold + "|" + props.italic + "|" + props.underline;
-                weight.merge(key, run.text().length(), Integer::sum);
-                sample.putIfAbsent(key, props);
-            }
-        }
-        String best = null;
-        for (Map.Entry<String, Integer> entry : weight.entrySet()) {
-            if (best == null || entry.getValue() > weight.get(best)) best = entry.getKey();
-        }
-        return sample.get(best);
-    }
-
-    /** A pixel length without a needless ".0". */
-    private static String px(double value) {
-        double rounded = Math.round(value * 10) / 10d;
-        return rounded == Math.rint(rounded) ? String.valueOf((long) rounded) : String.valueOf(rounded);
-    }
-
-    private static String cssAlign(String align) {
-        return switch (align == null ? "l" : align) {
-            case "ctr" -> "center";
-            case "r" -> "right";
-            case "just", "dist" -> "justify";
-            default -> "left";
-        };
-    }
-
-    /** Paragraphs as editor HTML: plain paragraphs, and bulleted ones as nested lists by indent level. */
-    private String richHtml(List<Paragraph> paragraphs, PptxTextStyles.Props box, double toPixel) {
-        StringBuilder html = new StringBuilder();
-        List<String> openLists = new ArrayList<>();
-        List<Boolean> openItems = new ArrayList<>();
-        String boxAlign = cssAlign(box.align);
-        for (Paragraph paragraph : paragraphs) {
-            PptxTextStyles.Props props = paragraph.props();
-            String align = cssAlign(props.align);
-            boolean blank = !hasText(paragraph);
-            boolean bulleted = !blank && ("char".equals(props.bulletMode) || "auto".equals(props.bulletMode));
-            // Only a paragraph aligned or spaced differently from its box needs a <p> of its own inside a list item.
-            String open = blockStyle(props, !align.equals(boxAlign), bulleted, toPixel);
-            String inner = runsHtml(paragraph.runs(), box, toPixel);
-            if (!bulleted) {
-                closeLists(html, openLists, openItems, 0);
-                html.append(open == null ? "<p>" : open).append(inner).append("</p>");
-                continue;
-            }
-            int target = Math.min(paragraph.level() + 1, openLists.size() + 1);
-            closeLists(html, openLists, openItems, target);
-            if (openLists.size() == target) {
-                if (openItems.get(target - 1)) html.append("</li>");
-                openItems.set(target - 1, false);
-            } else {
-                String tag = "auto".equals(props.bulletMode) ? "ol" : "ul";
-                String style = "ol".equals(tag) ? null : PptxTextStyles.bulletStyle(props.bulletChar, props.bulletFont);
-                html.append('<').append(tag).append(style == null ? "" : " class=\"" + style + "\"").append('>');
-                openLists.add(tag);
-                openItems.add(false);
-            }
-            html.append("<li>").append(open == null ? inner : open + inner + "</p>");
-            openItems.set(openLists.size() - 1, true);
-        }
-        closeLists(html, openLists, openItems, 0);
-        return html.toString();
-    }
-
-    private static boolean hasText(Paragraph paragraph) {
-        return paragraph.runs().stream().anyMatch(run -> run.text() != null && !run.text().isBlank());
-    }
-
-    /** The CSS a paragraph needs beyond its box's: its alignment, indent and the space around it. */
-    private String blockStyle(PptxTextStyles.Props props, boolean differentAlign, boolean bulleted, double toPixel) {
-        StringBuilder css = new StringBuilder();
-        if (differentAlign) css.append("text-align:").append(cssAlign(props.align)).append(';');
-        if (!bulleted) {
-            if (props.marginLeft != null && props.marginLeft > 0.5) css.append("margin-left:").append(px(props.marginLeft * toPixel)).append("px;");
-            if (props.indent != null && Math.abs(props.indent) > 0.5) css.append("text-indent:").append(px(props.indent * toPixel)).append("px;");
-        }
-        if (props.spaceBefore != null && props.spaceBefore > 0.5) css.append("margin-top:").append(px(props.spaceBefore * toPixel)).append("px;");
-        if (props.spaceAfter != null && props.spaceAfter > 0.5) css.append("margin-bottom:").append(px(props.spaceAfter * toPixel)).append("px;");
-        return css.length() == 0 ? null : "<p style=\"" + css + "\">";
-    }
-
-    /** Closes lists (and their open items) until only {@code depth} remain. */
-    private void closeLists(StringBuilder html, List<String> openLists, List<Boolean> openItems, int depth) {
-        while (openLists.size() > depth) {
-            int last = openLists.size() - 1;
-            if (openItems.get(last)) html.append("</li>");
-            html.append("</").append(openLists.get(last)).append('>');
-            openLists.remove(last);
-            openItems.remove(last);
-        }
-    }
-
-    /** The runs of one paragraph, each styled only where it differs from the box's own style. */
-    private String runsHtml(List<Run> runs, PptxTextStyles.Props box, double toPixel) {
-        StringBuilder html = new StringBuilder();
-        String pending = null;
-        StringBuilder text = new StringBuilder();
-        PptxTextStyles.Props pendingProps = null;
-        for (Run run : runs) {
-            if (run.text() == null) {
-                flushRun(html, pendingProps, text, box, toPixel);
-                text.setLength(0);
-                pending = null;
-                pendingProps = null;
-                html.append("<br>");
-                continue;
-            }
-            String key = runKey(run.props(), box);
-            if (pending != null && !pending.equals(key)) {
-                flushRun(html, pendingProps, text, box, toPixel);
-                text.setLength(0);
-            }
-            pending = key;
-            pendingProps = run.props();
-            text.append(escapeHtml(run.text()));
-        }
-        flushRun(html, pendingProps, text, box, toPixel);
-        return html.toString();
-    }
-
-    private String runKey(PptxTextStyles.Props run, PptxTextStyles.Props box) {
-        return String.join("|",
-                String.valueOf(Boolean.TRUE.equals(run.bold) != Boolean.TRUE.equals(box.bold)),
-                String.valueOf(Boolean.TRUE.equals(run.italic) != Boolean.TRUE.equals(box.italic)),
-                String.valueOf(Boolean.TRUE.equals(run.underline) != Boolean.TRUE.equals(box.underline)),
-                String.valueOf(run.color != null && !run.color.equals(box.color) ? run.color : ""),
-                String.valueOf(run.size != null && !run.size.equals(box.size) ? run.size : ""),
-                String.valueOf(run.font != null && !run.font.equals(box.font) ? run.font : ""),
-                String.valueOf(run.letterSpacing != null && !run.letterSpacing.equals(box.letterSpacing) ? run.letterSpacing : ""));
-    }
-
-    private void flushRun(StringBuilder html, PptxTextStyles.Props run, StringBuilder text,
-                          PptxTextStyles.Props box, double toPixel) {
-        if (run == null || text.length() == 0) return;
-        StringBuilder style = new StringBuilder();
-        if (run.color != null && !run.color.equals(box.color)) style.append("color:").append(run.color).append(';');
-        if (run.size != null && !run.size.equals(box.size)) {
-            style.append("font-size:").append(px(run.size * toPixel)).append("px;");
-        }
-        if (run.font != null && !run.font.equals(box.font)) style.append("font-family:").append(run.font).append(';');
-        if (run.letterSpacing != null && !run.letterSpacing.equals(box.letterSpacing)) {
-            style.append("letter-spacing:").append(px(run.letterSpacing * toPixel)).append("px;");
-        }
-        boolean bold = Boolean.TRUE.equals(run.bold) != Boolean.TRUE.equals(box.bold);
-        boolean italic = Boolean.TRUE.equals(run.italic) != Boolean.TRUE.equals(box.italic);
-        boolean underline = Boolean.TRUE.equals(run.underline) != Boolean.TRUE.equals(box.underline);
-        // A run that turns off what the box has on needs a style; one that adds it uses the mark.
-        if (bold && Boolean.TRUE.equals(box.bold)) style.append("font-weight:400;");
-        if (italic && Boolean.TRUE.equals(box.italic)) style.append("font-style:normal;");
-        String open = "";
-        String close = "";
-        if (style.length() > 0) {
-            open += "<span style=\"" + style + "\">";
-            close = "</span>" + close;
-        }
-        if (bold && !Boolean.TRUE.equals(box.bold)) { open += "<strong>"; close = "</strong>" + close; }
-        if (italic && !Boolean.TRUE.equals(box.italic)) { open += "<em>"; close = "</em>" + close; }
-        if (underline && !Boolean.TRUE.equals(box.underline)) { open += "<u>"; close = "</u>" + close; }
-        html.append(open).append(text).append(close);
-    }
-
-    /**
-     * What a text box looks like around its text: the fill and outline of the shape it is (a yellow
-     * label, a framed note, an ellipse with a name in it), its rounded corners, and the inset
-     * PowerPoint keeps between the edge and the text. The editor applies these as CSS.
-     */
-    private Map<String, Object> boxLook(Element shape, boolean placeholder, TemplateManifest.Theme theme, long[] pageSize) {
-        Map<String, Object> look = new LinkedHashMap<>();
-        double toPixel = 960d / pageSize[0];
-        Element body = firstDescendant(shape, "bodyPr");
-        double left = body == null || body.getAttribute("lIns").isBlank() ? 91_440 : longAttr(body, "lIns", 91_440);
-        double top = body == null || body.getAttribute("tIns").isBlank() ? 45_720 : longAttr(body, "tIns", 45_720);
-        double right = body == null || body.getAttribute("rIns").isBlank() ? 91_440 : longAttr(body, "rIns", 91_440);
-        double bottom = body == null || body.getAttribute("bIns").isBlank() ? 45_720 : longAttr(body, "bIns", 45_720);
-        look.put("padding", px(top * toPixel) + "px " + px(right * toPixel) + "px "
-                + px(bottom * toPixel) + "px " + px(left * toPixel) + "px");
-        // A box that does not wrap keeps its text on one line however narrow it is (a formula's parts).
-        if (body != null && "none".equals(body.getAttribute("wrap"))) look.put("whiteSpace", "nowrap");
-
-        Element properties = firstChild(shape, "spPr");
-        if (placeholder || properties == null) return look;
-        boolean statesFill = List.of("solidFill", "gradFill", "noFill", "blipFill", "pattFill").stream()
-                .anyMatch(name -> firstChild(properties, name) != null);
-        Fill fill = fillOf(properties, theme);
-        String background = fill != null ? fill.css() : (statesFill ? null : styleColor(shape, "fillRef", theme));
-        if (background != null) look.put("background", background);
-
-        Element line = firstChild(properties, "ln");
-        String lineColor;
-        double lineWidth;
-        boolean dashed = false;
-        if (line != null) {
-            Element solid = firstChild(line, "solidFill");
-            lineColor = firstChild(line, "noFill") != null || solid == null ? null : colorFromNode(solid, theme.getColors());
-            lineWidth = longAttr(line, "w", 12_700) * toPixel;
-            Element dash = firstChild(line, "prstDash");
-            dashed = dash != null && !"solid".equals(dash.getAttribute("val"));
-        } else {
-            lineColor = styleColor(shape, "lnRef", theme);
-            lineWidth = 12_700 * toPixel;
-        }
-        if (lineColor != null) {
-            look.put("border", px(Math.max(1, lineWidth)) + "px " + (dashed ? "dashed" : "solid") + " " + lineColor);
-        }
-        Element geometry = firstChild(properties, "prstGeom");
-        String preset = geometry == null ? "" : geometry.getAttribute("prst");
-        if ("ellipse".equals(preset)) look.put("borderRadius", "50%");
-        else if ("roundRect".equals(preset)) look.put("borderRadius", "12px");
-        return look;
-    }
-
-    /** The placeholders of the layout a slide uses, by key, for the slide to inherit position and style from. */
-    private Map<String, TemplateManifest.Element> readLayoutPlaceholders(
-            Map<String, byte[]> entries,
-            String slidePath,
-            long[] pageSize,
-            TemplateManifest.Theme theme,
-            MasterData master
-    ) {
-        Map<String, TemplateManifest.Element> placeholders = new HashMap<>();
-        String layoutPath = readRelationships(entries, slidePath).values().stream()
-                .filter(target -> target.startsWith("ppt/slideLayouts/"))
-                .findFirst().orElse(null);
-        if (layoutPath == null || !entries.containsKey(layoutPath)) return placeholders;
-        try {
-            parseShapeTree(parseXml(entries.get(layoutPath)), pageSize, theme, master.placeholders, false, placeholders, null);
-        } catch (Exception exception) {
-            log.debug("Cannot read layout placeholders of {}: {}", slidePath, exception.getMessage());
-        }
-        return placeholders;
     }
 
     private Map<String, Object> readTextStyle(
@@ -1151,9 +515,7 @@ public class PowerPointTemplateParser {
         if (normalized.contains("chart")) return "chart";
         if (normalized.contains("table")) return "table";
 
-        // Not gated on isPlaceholder(): a faithfully-imported slide's elements (see
-        // normalizeSampleElements' keepContent branch) are real, unlocked content, not
-        // reusable placeholders, but they still carry the same role classification did.
+        // Classified by role, whether or not the box is still a placeholder.
         long bodies = elements.stream().filter(item -> "body".equals(item.getRole())).count();
         boolean image = elements.stream().anyMatch(item -> "image".equals(item.getRole()));
         boolean chart = elements.stream().anyMatch(item -> "chart".equals(item.getRole()));
@@ -1221,7 +583,6 @@ public class PowerPointTemplateParser {
 
     private static final long MAX_ASSET_BYTES = 6L * 1024 * 1024;
     private static final int MAX_DECOR = 40;
-    private static final int MAX_DECOR_OPENED = 400;
     private static final String REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
     private static boolean fullBleed(TemplateManifest.Element item) {
@@ -1308,30 +669,20 @@ public class PowerPointTemplateParser {
             Map<String, byte[]> entries,
             long[] pageSize,
             TemplateManifest.Theme theme,
-            Map<String, byte[]> assetsOut,
-            boolean keepText
+            Map<String, byte[]> assetsOut
     ) {
         List<TemplateManifest.Element> decor = new ArrayList<>();
         try {
             Fill background = backgroundChain(slidePath, entries, theme, decor, assetsOut, 0);
-            // What the slide's layout and master draw (logo, rules, the slide-number mark) sits behind
-            // the slide's own shapes, just above its background picture.
-            if (keepText) {
-                int above = !decor.isEmpty() && String.valueOf(decor.get(0).getId()).startsWith("decor-bg") ? 1 : 0;
-                decor.addAll(above, inheritedDecor(slidePath, slide, entries, pageSize, theme, assetsOut));
-            }
             Element tree = firstDescendant(slide.getDocumentElement(), "spTree");
             if (tree != null) {
                 List<double[]> textRects = new ArrayList<>();
                 collectVisuals(tree, new double[]{1, 0, 1, 0}, readRelationships(entries, slidePath),
-                        pageSize, theme, entries, assetsOut, decor, textRects, keepText);
+                        pageSize, theme, entries, assetsOut, decor, textRects);
                 // A pill, label or button behind the sample's own text is meaningless once that text is gone.
-                // An opened deck keeps its own text, so a panel behind it is part of the slide.
-                if (!keepText) {
-                    decor.removeIf(art -> !"background".equals(art.getRole())
-                            && art.getWidth() * art.getHeight() < 0.12 * 960 * 540
-                            && textRects.stream().anyMatch(rect -> mostlyInside(rect, art)));
-                }
+                decor.removeIf(art -> !"background".equals(art.getRole())
+                        && art.getWidth() * art.getHeight() < 0.12 * 960 * 540
+                        && textRects.stream().anyMatch(rect -> mostlyInside(rect, art)));
             }
             return new SlideVisuals(
                     background == null ? null : background.css(),
@@ -1341,45 +692,6 @@ public class PowerPointTemplateParser {
             log.warn("Cannot read visuals of {}: {}", slidePath, exception.getMessage());
             return new SlideVisuals(null, null, List.of());
         }
-    }
-
-    /**
-     * The pictures, shapes and rules a slide shows from its layout and its master, bottom first.
-     * A slide that hides background graphics ({@code showMasterSp="0"}) shows none of them.
-     */
-    private List<TemplateManifest.Element> inheritedDecor(
-            String slidePath,
-            Document slide,
-            Map<String, byte[]> entries,
-            long[] pageSize,
-            TemplateManifest.Theme theme,
-            Map<String, byte[]> assetsOut
-    ) {
-        List<TemplateManifest.Element> out = new ArrayList<>();
-        try {
-            if ("0".equals(slide.getDocumentElement().getAttribute("showMasterSp"))) return out;
-            String layoutPath = readRelationships(entries, slidePath).values().stream()
-                    .filter(target -> target.startsWith("ppt/slideLayouts/")).findFirst().orElse(null);
-            if (layoutPath == null || !entries.containsKey(layoutPath)) return out;
-            Document layout = parseXml(entries.get(layoutPath));
-            List<String> parts = new ArrayList<>();
-            if (!"0".equals(layout.getDocumentElement().getAttribute("showMasterSp"))) {
-                readRelationships(entries, layoutPath).values().stream()
-                        .filter(target -> target.startsWith("ppt/slideMasters/")).findFirst().ifPresent(parts::add);
-            }
-            parts.add(layoutPath);
-            for (String part : parts) {
-                if (!entries.containsKey(part)) continue;
-                Element tree = firstDescendant(parseXml(entries.get(part)).getDocumentElement(), "spTree");
-                if (tree != null) {
-                    collectVisuals(tree, new double[]{1, 0, 1, 0}, readRelationships(entries, part),
-                            pageSize, theme, entries, assetsOut, out, new ArrayList<>(), true);
-                }
-            }
-        } catch (Exception exception) {
-            log.debug("Cannot read the layout and master decoration of {}: {}", slidePath, exception.getMessage());
-        }
-        return out;
     }
 
     /** Relationship id -> package path of the target, for one part. */
@@ -1573,15 +885,13 @@ public class PowerPointTemplateParser {
             Map<String, byte[]> entries,
             Map<String, byte[]> assetsOut,
             List<TemplateManifest.Element> out,
-            List<double[]> textRects,
-            boolean keepSmallMarks
+            List<double[]> textRects
     ) {
         for (Element node : childElements(container)) {
-            if (out.size() >= (keepSmallMarks ? MAX_DECOR_OPENED : MAX_DECOR)) return;
+            if (out.size() >= MAX_DECOR) return;
             String kind = node.getLocalName();
             if ("grpSp".equals(kind)) {
-                collectVisuals(node, groupTransform(node, tf), rels, pageSize, theme, entries, assetsOut, out, textRects,
-                        keepSmallMarks);
+                collectVisuals(node, groupTransform(node, tf), rels, pageSize, theme, entries, assetsOut, out, textRects);
                 continue;
             }
             if ("cxnSp".equals(kind)) {
@@ -1616,10 +926,9 @@ public class PowerPointTemplateParser {
             }
             if (firstDescendant(node, "ph") != null) continue; // picture placeholders are filled by the app
             // Small marks away from the slide edge (logos, brand stamps) would land on top of the text.
-            // (A template's own slides only; in an opened deck a small bar or mark is part of the slide.)
             boolean smallMark = width * height < 4_500;
             boolean nearEdge = x < 48 || y < 48 || x + width > 960 - 48 || y + height > 540 - 48;
-            if (!keepSmallMarks && smallMark && !nearEdge) continue;
+            if (smallMark && !nearEdge) continue;
 
             Element geometry = firstChild(properties, "prstGeom");
             String preset = geometry == null ? "rect" : geometry.getAttribute("prst");
