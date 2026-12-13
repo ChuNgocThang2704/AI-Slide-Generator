@@ -1205,6 +1205,8 @@ const ENGLISH = {
   'Đã sao chép mã gói': 'Plan code copied',
   'Không thể sao chép mã gói': 'Could not copy the plan code',
   'Tải lại danh sách': 'Reload list',
+  'Mở menu': 'Open menu',
+  'Đóng menu': 'Close menu',
 };
 
 const readInitialLanguage = () => {
