@@ -14,6 +14,23 @@ import { chartValueFormat, formatChartValue, normalizeChartUnits } from '../../u
 // Bảng màu chia cho các chuỗi dữ liệu của biểu đồ, theo thứ tự.
 const COLORS = ['#14b8a6', '#6366f1', '#f59e0b', '#ec4899', '#22c55e', '#38bdf8', '#f97316', '#a855f7'];
 
+// Nhãn trục danh mục: hiện đủ mọi nhãn (không để thư viện tự ẩn bớt), nhãn dài xuống tối đa 2 dòng theo từ.
+function WrappedTick({ x, y, payload, fill, fontSize = 11, maxChars = 12 }) {
+  const words = String(payload?.value ?? '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  for (const word of words) {
+    const last = lines[lines.length - 1];
+    if (last && `${last} ${word}`.length <= maxChars) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  const shown = lines.length > 2 ? [lines[0], `${lines.slice(1).join(' ').slice(0, maxChars - 1)}…`] : lines;
+  return (
+    <text x={x} y={y + 4} textAnchor="middle" fill={fill} fontSize={fontSize}>
+      {shown.map((line, index) => <tspan key={index} x={x} dy={index === 0 ? '0.8em' : '1.15em'}>{line}</tspan>)}
+    </text>
+  );
+}
+
 // Thanh nút thao tác (sửa dữ liệu, thêm hàng/cột...) nổi trên bảng hoặc biểu đồ; kéo được để khỏi che nội dung.
 function DraggableActions({ children, className = '' }) {
   const { tr } = useI18n();
@@ -785,7 +802,7 @@ export function ChartVisual({ chart: storedChart, theme, onChange }) {
   const common = (
     <>
       <CartesianGrid stroke={gridColor} strokeDasharray="3 4" vertical={false} />
-      <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: chartFontSize }} axisLine={{ stroke: gridColor }} tickLine={false} />
+      <XAxis dataKey="label" interval={0} height={labels.some((label) => String(label).length > 12) ? 40 : 26} tick={<WrappedTick fill={axisColor} fontSize={chartFontSize} />} axisLine={{ stroke: gridColor }} tickLine={false} />
       <YAxis tick={{ fill: axisColor, fontSize: 9 }} axisLine={false} tickLine={false} width={38}
         tickFormatter={(value) => (valueFormat.percent ? showValue(value) : value)} />
       <Tooltip contentStyle={tooltipStyle} formatter={(value) => showValue(value)} />
@@ -839,11 +856,11 @@ export function ChartVisual({ chart: storedChart, theme, onChange }) {
         {horizontal ? (
           <>
             <XAxis type="number" tick={{ fill: axisColor, fontSize: 9 }} axisLine={{ stroke: gridColor }} tickLine={false} />
-            <YAxis type="category" dataKey="label" tick={{ fill: axisColor, fontSize: chartFontSize }} axisLine={false} tickLine={false} width={70} />
+            <YAxis type="category" dataKey="label" interval={0} tick={{ fill: axisColor, fontSize: chartFontSize }} axisLine={false} tickLine={false} width={70} />
           </>
         ) : (
           <>
-            <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: chartFontSize }} axisLine={{ stroke: gridColor }} tickLine={false} />
+            <XAxis dataKey="label" interval={0} height={labels.some((label) => String(label).length > 12) ? 40 : 26} tick={<WrappedTick fill={axisColor} fontSize={chartFontSize} />} axisLine={{ stroke: gridColor }} tickLine={false} />
             <YAxis tick={{ fill: axisColor, fontSize: 9 }} axisLine={false} tickLine={false} width={38} />
           </>
         )}

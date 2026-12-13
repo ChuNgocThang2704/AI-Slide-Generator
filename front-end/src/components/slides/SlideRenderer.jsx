@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { renderMathInHtml } from '../../utils/mathHtml';
 import './SlideRenderer.css';
 import { ChartVisual, TableVisual } from './StructuredVisual';
 import './StructuredVisual.css';
@@ -1091,7 +1092,7 @@ export default function SlideRenderer({ slide, theme = 'clean-white', index = 0,
                   : <div style={{ width:'100%', height:'100%', background:'rgba(148,163,184,.08)', border:'1px dashed #94a3b8' }}/>)
               : element.type === 'shape'
                 ? <div style={{ width:'100%', height:'100%', background:element.fill || 'transparent', border:`1px solid ${element.borderColor || 'transparent'}`, opacity:element.opacity ?? 1 }}/>
-              : <div style={{ width:'100%', height:'100%', ...element.style }} dangerouslySetInnerHTML={{ __html: element.content || '' }}/>
+              : <div style={{ width:'100%', height:'100%', ...element.style }} dangerouslySetInnerHTML={{ __html: renderMathInHtml(element.content || '') }}/>
             }
           </div>
         ))}

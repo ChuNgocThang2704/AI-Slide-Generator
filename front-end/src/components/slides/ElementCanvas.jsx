@@ -10,7 +10,7 @@ import {
 import SelectionTools from './SelectionTools';
 import { getClipboard, setClipboard } from '../../utils/elementClipboard';
 import { useContextMenu } from '../common/useContextMenu';
-import { createElementsFromSlide, createTextElement } from '../../utils/slideElements';
+import { createElementsFromSlide, createTextElement, panoramaLayout } from '../../utils/slideElements';
 import { normalizeBoundaryElements, normalizeTableElements } from '../../utils/templateLayouts';
 import { resolveAssetUrl } from '../../utils/assetUrl';
 import { isBackdrop, isDarkColor } from '../../utils/templateArt';
@@ -489,7 +489,18 @@ export default function ElementCanvas({
     const naturalHeight = Number(image.naturalHeight || 0);
     if (!naturalWidth || !naturalHeight) return;
     const ratio = naturalWidth / naturalHeight;
-    const shouldContain = ratio >= 1.8 || ratio <= 0.62;
+    // An uploaded template keeps its own geometry.
+    if (!readonly && !preserveTemplate) {
+      const wide = panoramaLayout(latest.current.slide, latest.current.elements, theme, ratio);
+      if (wide) {
+        commit(wide.elements, { richText: wide.richText });
+        return;
+      }
+    }
+    // Shown whole only when the picture is far from its box's shape: a wide picture in a box made to its shape
+    // fills the box exactly.
+    const boxRatio = Number(element.width) / Math.max(1, Number(element.height)) || 1;
+    const shouldContain = (ratio >= 1.8 || ratio <= 0.62) && Math.abs(Math.log(ratio / boxRatio)) > Math.log(1.25);
     const currentFit = element.objectFit || 'cover';
     const nextFit = element.fitExplicit
       ? currentFit
@@ -1086,7 +1097,7 @@ export default function ElementCanvas({
               className={`canvas-text${element.decor ? ` decor-${element.decor}` : ''}`}
               value={element.content}
               autoFit={false}
-              autoResizeHeight={!readonly && resizingId !== element.id}
+              autoResizeHeight={!readonly && resizingId !== element.id && element.decor !== 'panel'}
               minHeight={element.role === 'title' ? 40 : element.role === 'pageNumber' ? 20 : 60}
               onHeightChange={readonly ? undefined : (height) => syncElementLayout(element.id, { height })}
               autoFitBaseFontSize={adaptiveCanvasFontSize(element)}

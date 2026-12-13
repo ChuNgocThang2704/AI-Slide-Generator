@@ -64,7 +64,7 @@ const PLANS = [
         'Tối đa 50 bài trình chiếu / ngày',
         'Tối đa 50 slide mỗi bài',
         'Tối đa 35 hình ảnh mỗi bài',
-        'Giới hạn 350.000 ký tự nội dung',
+        'Giới hạn 700.000 ký tự nội dung',
         '30 lượt chỉnh sửa bằng AI mỗi ngày',
         'Toàn bộ 12 template thiết kế',
         'Tải template riêng từ PowerPoint',

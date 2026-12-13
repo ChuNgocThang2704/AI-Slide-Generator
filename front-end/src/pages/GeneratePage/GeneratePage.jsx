@@ -378,7 +378,11 @@ export default function GeneratePage() {
             setPollingIntervalId(null);
             setShowProgress(false);
             setLoading(false);
-            setOutlineDraft({ taskId, deckTitle: res.deckTitle || '', slides: toOutlineSlides(res.outline) });
+            setOutlineDraft({
+              taskId, deckTitle: res.deckTitle || '', slides: toOutlineSlides(res.outline),
+              reducedFromSlides: res.reducedFromSlides || 0,
+              assistantMessage: res.assistantMessage || null,
+            });
             setSearchParams({ buoc: 'dan-y' });
           } else if (res.status === 'failed' || res.status === 'cancelled') {
             clearInterval(intervalId);
