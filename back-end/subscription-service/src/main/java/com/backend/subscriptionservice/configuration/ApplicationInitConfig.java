@@ -26,6 +26,10 @@ public class ApplicationInitConfig {
 
     private static final String FREE_DESCRIPTION = "Dành cho trải nghiệm cơ bản (tổng cộng 5 bài trình chiếu)";
     private static final int ULTRA_DECKS_PER_DAY = 50;
+    // Ký tự tài liệu tối đa mỗi bài của gói cao nhất. AI service chỉ đưa vào mô hình khoảng 30.000-50.000 ký tự sau khi
+    // chọn trang liên quan, nên hạn mức này chỉ quyết định tài liệu nào được nhận, không làm bài nào tốn thêm.
+    // 700.000 nhận được giáo trình khoảng 440 trang (cuốn đại số 276 trang có 438.798 ký tự).
+    private static final int ULTRA_CHARS_PER_DECK = 700000;
     private static final int PRO_DECKS_PER_DAY = 10;
     private static final String PRO_DESCRIPTION = "Tính năng nâng cao (10 bài trình chiếu/ngày, tối đa 30 slide mỗi bài)";
     private static final String ULTRA_DESCRIPTION = "Đầy đủ quyền năng (50 bài trình chiếu/ngày, tải template riêng)";
@@ -119,7 +123,8 @@ public class ApplicationInitConfig {
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 35);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 30);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DECK, 50);
-            initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 350000);
+            initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, ULTRA_CHARS_PER_DECK);
+            updateFeatureIfValue(ultraPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 350000, ULTRA_CHARS_PER_DECK);
             initFeatureIfNotExist(ultraPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 1);
 
             SubscriptionPackage ultraYearlyPack = packageRepository.findByCodeAndBillingCycle(Constants.PACKAGE_CODE.ULTRA, Constants.BILLING_CYCLE.YEARLY).orElseGet(() ->
@@ -138,7 +143,8 @@ public class ApplicationInitConfig {
             initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_IMAGES_PER_SLIDE, 35);
             initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_REVISIONS_PER_DAY, 30);
             initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_SLIDES_PER_DECK, 50);
-            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 350000);
+            initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, ULTRA_CHARS_PER_DECK);
+            updateFeatureIfValue(ultraYearlyPack.getId(), Constants.FEATURE_KEY.MAX_CHARS_PER_DECK, 350000, ULTRA_CHARS_PER_DECK);
             initFeatureIfNotExist(ultraYearlyPack.getId(), Constants.FEATURE_KEY.ALLOW_CUSTOM_TEMPLATE, 1);
 
             log.info("Subscription-service database initialization completed successfully.");
