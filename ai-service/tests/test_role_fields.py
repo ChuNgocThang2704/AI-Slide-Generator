@@ -19,6 +19,16 @@ def _deck():
     ]}
 
 
+class NoneShown:
+    """The AI finds no result already stated in other words."""
+    async def _llm_completion_plain_text(self, messages, **_):
+        return json.dumps({"shown": []})
+
+
+def show(deck, language, model=None):
+    asyncio.run(_show_role_fields(model or NoneShown(), deck, language))
+
+
 class Filler:
     def __init__(self):
         self.asked = []
@@ -44,7 +54,7 @@ def test_only_slides_still_missing_a_field_are_asked_and_the_fields_are_shown():
     model = Filler()
     deck = asyncio.run(_fill_role_fields(model, deck, "vi"))
     assert model.asked == ["Ví dụ FCFS"]
-    _show_role_fields(deck, "vi")
+    show(deck, "vi")
     assert deck["slides"][1]["bullets"][-1] == "Kết quả: thời gian chờ trung bình = (0 + 24 + 27)/3 = 17 ms"
     assert deck["slides"][2]["notes"].endswith("Đáp án: 1) P2 2) 3 ms")
     assert "result" not in deck["slides"][1] and "answers" not in deck["slides"][2]
@@ -56,7 +66,7 @@ def test_a_result_already_on_the_slide_is_not_repeated():
     deck["slides"][1]["result"] = "17 ms"
     deck["slides"][2]["answers"] = ["P2"]
     deck["slides"][2]["notes"] = "Câu 1: P2 chạy trước vì ngắn nhất."
-    _show_role_fields(deck, "vi")
+    show(deck, "vi")
     assert deck["slides"][1]["bullets"].count("Kết quả: 17 ms") == 1
     assert deck["slides"][2]["notes"] == "Câu 1: P2 chạy trước vì ngắn nhất."
 
@@ -65,7 +75,7 @@ def test_english_decks_use_english_labels():
     deck = _deck()
     deck["slides"][1]["result"] = "17 ms"
     deck["slides"][2]["answers"] = ["P2", "3 ms"]
-    _show_role_fields(deck, "en")
+    show(deck, "en")
     assert deck["slides"][1]["bullets"][-1] == "Result: 17 ms"
     assert "Answers: 1) P2 2) 3 ms" in deck["slides"][2]["notes"]
 
@@ -98,7 +108,7 @@ def test_a_result_a_later_pass_removed_is_put_back_and_a_reworded_one_is_left_al
     deck = _deck()
     deck["slides"][1]["result"] = "thời gian chờ trung bình = (0 + 24 + 27)/3 = 17 ms"
     deck["slides"][2]["answers"] = ["P2", "3 ms"]
-    _show_role_fields(deck, "vi")
+    show(deck, "vi")
     assert deck["slides"][1]["bullets"][-1].startswith("Kết quả:")
 
     # a review pass drops "Kết quả: ..." as a repeated heading, and rewrites the notes without the answers
@@ -120,7 +130,52 @@ def test_an_old_result_is_not_put_back_on_an_example_rewritten_with_other_givens
     deck = _deck()
     deck["slides"][1]["bullets"] = ["Danh sách điểm: 7, 8, 6"]
     deck["slides"][1]["result"] = "trung bình 7,0"
-    _show_role_fields(deck, "vi")
+    show(deck, "vi")
     deck["slides"][1]["bullets"] = ["Danh sách điểm: 9, 5, 4", "Trung bình là 6"]
     restore_role_fields(deck)
     assert deck["slides"][1]["bullets"] == ["Danh sách điểm: 9, 5, 4", "Trung bình là 6"]
+
+
+def test_a_result_reworded_or_corrected_under_its_label_is_not_added_again():
+    from services.deck.outline_first import restore_role_fields
+
+    deck = _deck()
+    deck["slides"][1]["result"] = "giọt nước đi hết vòng: bốc hơi + ngưng tụ -> mưa"
+    show(deck, "vi")
+    # a later pass rewords the text result
+    deck["slides"][1]["bullets"][-1] = "Kết quả: giọt nước đi hết vòng: bốc hơi -> ngưng tụ -> mưa"
+    restore_role_fields(deck)
+    assert sum(b.startswith("Kết quả:") for b in deck["slides"][1]["bullets"]) == 1
+
+    deck = _deck()
+    deck["slides"][1]["result"] = "thời gian chờ trung bình = (0 + 24 + 27)/3 = 18 ms"
+    show(deck, "vi")
+    # the recompute check corrects the value: the stored wrong one must not come back
+    deck["slides"][1]["bullets"][-1] = "Kết quả: thời gian chờ trung bình = (0 + 24 + 27)/3 = 17 ms"
+    restore_role_fields(deck)
+    assert [b for b in deck["slides"][1]["bullets"] if b.startswith("Kết quả:")] == [
+        "Kết quả: thời gian chờ trung bình = (0 + 24 + 27)/3 = 17 ms"]
+
+
+def test_a_result_stated_in_other_words_is_not_added_again():
+    """A Python example shows "Output:" and the printed lines; the stored result says the same in other words."""
+    from services.deck.outline_first import restore_role_fields
+
+    class Shown:
+        def __init__(self):
+            self.asked = []
+
+        async def _llm_completion_plain_text(self, messages, **_):
+            self.asked = json.loads(messages[1]["content"])
+            return json.dumps({"shown": [item["index"] for item in self.asked]})
+
+    deck = _deck()
+    deck["slides"][1]["bullets"] = ['names = ["Alice", "Bob"]', "for name in names:\n    print(name)",
+                                    "Output:\nAlice\nBob"]
+    deck["slides"][1]["result"] = "Prints: Alice, Bob"
+    model = Shown()
+    show(deck, "en", model)
+    assert [item["index"] for item in model.asked] == [1]
+    assert not any(b.startswith("Result:") for b in deck["slides"][1]["bullets"])
+    restore_role_fields(deck)          # the bullets the AI read are still there: nothing comes back
+    assert not any(b.startswith("Result:") for b in deck["slides"][1]["bullets"])

@@ -8,7 +8,6 @@ Hàm này được gọi từ job sửa bài (services/tasks/revision_job.py), k
 """
 from typing import Any, Dict, List, Optional
 import json
-import re
 
 from core.errors import TaskCancelledError
 from services.content.extractor import ContentExtractor
@@ -20,6 +19,7 @@ from services.deck.finalize import (
     paths_by_slide_id,
     specs_by_slide_id,
 )
+from services.llm.json_utils import parse_json_response
 from services.deck.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
 from services.deck.presentation_mode import lock_presentation_mode
 from services.deck.spec_payload import build_slide_spec_payload, complete_bullets_from_previous
@@ -33,12 +33,11 @@ from services.revision.intent import added_indices, read_revision_request
 from services.revision.rules import (
     apply_explicit_chart_type_targets,
     explicit_slide_instruction_from_prompt,
-    fold_revision_text as _fold_revision_text,
     internal_slide_to_spec_row as _internal_slide_to_spec_row,
 )
 from services.source.plan_limits import plan_slide_maximum
 from services.visuals.charts import build_chart_specs_for_slides
-from services.visuals.tables import build_table_specs_for_slides, normalize_table_spec
+from services.visuals.tables import _table_spec_has_text_evidence, build_table_specs_for_slides, normalize_table_spec
 from services.visuals.translate import restore_dropped_bullets, translate_deck_text, translate_visual_text
 from services.visuals.visual_plan import build_visual_plan
 
@@ -51,7 +50,6 @@ def review_revised_spec_payload(
     plan_targets: List[int],
     wants_deck_restructure: bool,
     forced_table_targets: set[int],
-    fallback_table: Optional[Dict[str, Any]],
     chart_type_targets: Dict[int, str],
     wants_image_revision: bool,
     image_instruction_targets: List[int],
@@ -117,42 +115,6 @@ def review_revised_spec_payload(
         if not (0 <= idx < len(slides)) or not isinstance(slides[idx], dict):
             continue
         table = slides[idx].get("table")
-        folded_prompt = _fold_revision_text(revision_prompt)
-        has_explicit_table_shape = bool(
-            re.search(r"\b(?:cot|column|header)s?\b", folded_prompt)
-            and re.search(r"\b(?:hang|row)s?\b", folded_prompt)
-        )
-        if fallback_table and has_explicit_table_shape and isinstance(table, dict):
-            expected_headers = {
-                _fold_revision_text(value).strip()
-                for value in (fallback_table.get("headers") or [])
-                if str(value or "").strip()
-            }
-            actual_headers = {
-                _fold_revision_text(value).strip()
-                for value in (table.get("headers") or [])
-                if str(value or "").strip()
-            }
-            expected_rows = {
-                _fold_revision_text(row[0]).strip()
-                for row in (fallback_table.get("rows") or [])
-                if isinstance(row, list) and row and str(row[0] or "").strip()
-            }
-            actual_rows = {
-                _fold_revision_text(row[0]).strip()
-                for row in (table.get("rows") or [])
-                if isinstance(row, list) and row and str(row[0] or "").strip()
-            }
-            if not expected_headers.issubset(actual_headers) or not expected_rows.issubset(actual_rows):
-                slides[idx]["table"] = fallback_table
-                table = fallback_table
-                fixes.append({"type": "enforced_explicit_table_shape", "slide": idx + 1})
-        if fallback_table and not (
-            isinstance(table, dict) and table.get("headers") and table.get("rows")
-        ):
-            slides[idx]["table"] = fallback_table
-            table = fallback_table
-            fixes.append({"type": "enforced_table_from_prompt", "slide": idx + 1})
         if (
             not isinstance(table, dict)
             or not table.get("headers")
@@ -350,6 +312,7 @@ class RevisionJob:
             raise TaskCancelledError()
         await self.polish()                       # 11. trau chuốt tiêu đề, ghi chú, mạch bài; dịch bảng và biểu đồ
         await self.review_facts()                 # 12. soát kiến thức phần vừa viết
+        self.keep_bullet_count()                  #     trau chuốt và soát không được làm lệch số ý đã xin
         self.lock_structure()                     # 13. tiêu đề người dùng gõ là cuối cùng; khoá số slide và thứ tự
         await self.plan_visuals()                 # 14. chọn hình cho từng slide
         await self.build_tables()                 # 15. dựng bảng
@@ -378,6 +341,7 @@ class RevisionJob:
                 "Hệ thống chưa đọc được yêu cầu chỉnh sửa lúc này (AI tạm thời không phản hồi). "
                 "Bài được giữ nguyên, bạn vui lòng thử lại sau ít phút."
             )
+        await self._ask_visual_when_layout_changes()
         await self._resize_if_asked()
         intent = self.intent
         self.add_count = intent.add_count
@@ -390,6 +354,43 @@ class RevisionJob:
                 "Chưa hiểu yêu cầu chỉnh sửa. Hãy mô tả rõ hơn, ví dụ: \"Rút gọn slide 3\" hoặc \"Thêm 1 slide về ...\"."
             )
         self.targets = self._target_slides()
+
+    async def _ask_visual_when_layout_changes(self) -> None:
+        """The plan says the request changes the layout of some slides but names no visual for them (seen in lecture
+        decks: "show slide 9 as a table" planned as change_layout with no visual). One short question reads which
+        visual the request asks for on those slides, in the planner's own format."""
+        operations = self.revision_plan.get("operations") or []
+        if self.intent.visuals or not any(isinstance(op, dict) and op.get("type") == "change_layout" for op in operations):
+            return
+        slides = sorted({index + 1 for index in (self.intent.edit or [])}
+                        or {number for number in (self.revision_plan.get("target_slide_numbers") or []) if isinstance(number, int)})
+        if not slides:
+            return
+        question = (
+            "A user asked to edit slides of a deck. Say which visual the request asks for on each of the slides "
+            f"{slides}: \"table\", \"chart\" (with chart_type \"bar\", \"line\" or \"pie\" when the kind is named), "
+            "\"image\", or \"none\" to remove the visual. Leave out a slide whose visual the request does not ask to "
+            "change. keep_text is true when the visual is added beside the slide's text, false when the slide is "
+            "turned into it. Return strict JSON only: {\"visuals\":[{\"slide\":number,\"visual\":string,"
+            "\"chart_type\":string|null,\"keep_text\":boolean}]}"
+        )
+        try:
+            raw = await self.extractor._llm_completion_plain_text(
+                [{"role": "system", "content": question}, {"role": "user", "content": self.prompt}],
+                max_tokens=300, temperature=0.0, json_mode=True,
+            )
+            parsed = parse_json_response(raw)
+        except Exception as error:
+            print(f"[revise-spec] visual question failed: {error!r}")
+            return
+        if not isinstance(parsed, dict):
+            return
+        wanted = [item for item in parsed.get("visuals") or [] if isinstance(item, dict) and item.get("slide") in slides]
+        read = read_revision_request({"visuals": wanted}, planner_succeeded=True, slide_count=len(self.old_slides),
+                                     context_slide_number=self.context_slide_number)
+        self.intent.visuals.update(read.visuals)
+        self.intent.chart_types.update(read.chart_types)
+        self.intent.keep_text.update({index: read.keep_text[index] for index in read.visuals if index in read.keep_text})
 
     def _bind_context(self) -> None:
         """Gắn ngữ cảnh sửa bài vào extractor; giữ nguyên chế độ (bài giảng, thuyết trình) của bài đang sửa."""
@@ -761,6 +762,13 @@ class RevisionJob:
         except Exception as error:
             print(f"[revise-spec] exact bullet-count retry failed: {error!r}")
 
+    def keep_bullet_count(self) -> None:
+        """Polishing and the fact review run after step 9 and can merge or condense bullets (seen: "keep exactly 3"
+        came out with 1); the requested count is applied again to what they return."""
+        expected = self.intent.bullet_count
+        if expected is not None and self.count_targets and self.wants_text:
+            self._trim_or_fill_bullets(expected)
+
     def _trim_or_fill_bullets(self, expected: int) -> None:
         """Không slide nào vượt số ý được xin; thiếu thì bù bằng ý cũ (trừ khi lời nhắn xin bỏ bớt nội dung)."""
         slides = self.revised.get("slides") or []
@@ -771,8 +779,10 @@ class RevisionJob:
             if len(bullets) > expected:
                 slides[index]["bullets"] = bullets[:expected]
             elif len(bullets) < expected:
+                # An explicit count is what the user asked for, also with "shorten" (read as removing content): the
+                # model writing 2 bullets for "keep exactly 3" is topped up from the slide's own earlier bullets.
                 old = self.old_slides[index] if index < len(self.old_slides) else None
-                if not self.intent.removes_content and isinstance(old, dict):
+                if isinstance(old, dict):
                     slides[index]["bullets"] = complete_bullets_from_previous(bullets, old.get("bullets") or [], expected)
 
     # ---- 10. Slide cần làm lại ảnh --------------------------------------------------------------------------
@@ -921,6 +931,10 @@ class RevisionJob:
         old = self.old_slides[index] if index < len(self.old_slides) and isinstance(self.old_slides[index], dict) else {}
         old_table = old.get("table")
         slide = self.revised["slides"][index]
+        # A slide being turned into a table has had its points cleared by now; the table is built from the points
+        # it had (given none, the model wrote "No bullet text provided" or invented another subject).
+        if not [b for b in (slide.get("bullets") or []) if str(b).strip()] and old.get("bullets"):
+            slide = {**slide, "bullets": old.get("bullets"), "notes": slide.get("notes") or old.get("notes") or ""}
         if isinstance(old_table, dict):
             context = (
                 "Revise the existing table according to the user request. Preserve every existing header and row "
@@ -930,11 +944,13 @@ class RevisionJob:
             )
             raw = await self.extractor.extract_table_spec({"slide": slide, "context": context})
         else:
+            # Asked for a "comparison table", the model invented one about another subject (survey methods on a
+            # climate-impacts slide). The table is built from what the slide itself says.
             context = (
-                "Create a new comparison table for this slide according to the user request. "
-                "Use the exact column headers and row criteria specified in the request. "
-                "Fill each cell with concise, factual content relevant to the slide topic. "
-                "Return the complete table JSON, never leave cells empty.\n\n"
+                "Build a table for this slide as the user requests, from the slide's own content: its bullets and "
+                "notes. Use the column headers and row criteria the request names; otherwise choose them so the "
+                "slide's points fit as rows. Every cell states only what the slide says; never add a fact, figure or "
+                "topic the slide does not contain. Return the complete table JSON, never leave cells empty.\n\n"
                 f"User request:\n{self.prompt}"
             )
             raw = await self.extractor.create_table_spec({"slide": slide, "context": context})
@@ -943,6 +959,18 @@ class RevisionJob:
             isinstance(row, list) and len(row) == len(spec.get("headers") or []) and all(str(cell or "").strip() for cell in row)
             for row in (spec.get("rows") or [])
         )
+        slide_text = " ".join([str(slide.get("title") or ""), *map(str, slide.get("bullets") or []),
+                               str(slide.get("notes") or "")])
+        if complete and not isinstance(old_table, dict) and not _table_spec_has_text_evidence(spec, slide_text):
+            print(f"[revise-spec] requested table for slide {index + 1} not drawn from the slide: {json.dumps(spec, ensure_ascii=False)[:300]}")
+            # Once more as extraction, which reads the table out of the slide's own points.
+            spec = normalize_table_spec(await self.extractor.extract_table_spec({"slide": slide, "context": context}))
+            complete = bool(spec) and all(
+                isinstance(row, list) and len(row) == len(spec.get("headers") or []) and all(str(cell or "").strip() for cell in row)
+                for row in (spec.get("rows") or [])
+            ) and _table_spec_has_text_evidence(spec, slide_text)
+            if not complete:
+                print(f"[revise-spec] requested table for slide {index + 1} dropped: {json.dumps(spec, ensure_ascii=False)[:300]}")
         if complete:
             self.table_specs[index] = spec
         else:
@@ -1047,7 +1075,6 @@ class RevisionJob:
             plan_targets=self.count_targets or self.targets,
             wants_deck_restructure=self.wants_restructure,
             forced_table_targets=self.forced_tables,
-            fallback_table=None,
             chart_type_targets=self.chart_type_requests,
             wants_image_revision=self.wants_image,
             image_instruction_targets=self.image_targets if self.wants_image else [],
@@ -1059,11 +1086,9 @@ class RevisionJob:
             if isinstance(issue, dict) and issue.get("type") == "bullet_count_mismatch"
         ]
         if mismatches:
-            raise RuntimeError(
-                "AI could not satisfy the requested exact bullet count "
-                f"for slide {mismatches[0].get('slide')}: expected {mismatches[0].get('expected')}, "
-                f"got {mismatches[0].get('actual')}."
-            )
+            # Fewer bullets than asked (the slide had too few to top up from) is still the revision the user
+            # asked for; failing it threw the whole edit away. The count stays in post_review for the log.
+            print(f"[revise-spec] WARNING: bullet count not met: {mismatches}")
         payload["revision_plan"] = self.revision_plan
         payload["revision_scope"] = "deck" if self.wants_restructure else (
             "slide" if self.targets else str(self.revision_plan.get("scope") or "deck")

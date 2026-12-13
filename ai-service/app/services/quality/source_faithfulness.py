@@ -7,17 +7,21 @@ mất bài vì một lượt soát), trong khi mọi lượt soát khác đều 
 
 from __future__ import annotations
 
+from services.source.condense import SOURCE_BUDGET_MAX
+
 import copy
 import json
 from typing import Any
 
 from services.llm.json_utils import parse_json_response
+from services.quality.repair_target import is_an_edit, targets_in_order
 from services.quality.grounding_policy import policy_for_extractor
+from services.quality.math_text import MATH_RULE
 
 # The source may be in another language than the deck (an English document for a Vietnamese lesson): a repair that
 # copies the source's sentences leaves foreign text on the slide.
 _SAME_LANGUAGE = (
-    "Write the title, bullets and notes in the language the slide is written in, even when the source is in another "
+    "Write the bullets and notes in the language the slide is written in, even when the source is in another "
     "language: restate the source's facts in that language, keeping numbers, units, formulas and names exactly, and "
     "never copy a source sentence in another language. "
 )
@@ -39,7 +43,7 @@ def _slide_text(deck: dict[str, Any]) -> list[dict[str, Any]]:
 
 async def _audit(extractor: Any, deck: dict[str, Any], source: str) -> list[dict[str, Any]]:
     """Nhờ AI kiểm tra nghiêm: slide nào khẳng định điều tài liệu nguồn không nói thì báo lỗi."""
-    payload = {"source": source[:30000], "slides": _slide_text(deck)}
+    payload = {"source": source[:SOURCE_BUDGET_MAX], "slides": _slide_text(deck)}
     messages = [{"role": "system", "content": (
         "You are a strict source-faithfulness auditor. The source is the ONLY factual authority. "
         "For each slide, inspect title, every bullet, notes, table cells and chart claims. "
@@ -84,7 +88,7 @@ async def enforce_source_faithfulness(
     """
     if not policy_for_extractor(extractor, source).source_is_authoritative:
         return deck
-    if len(source) > 30000:
+    if len(source) > SOURCE_BUDGET_MAX:
         # A truncated source cannot establish that a claim is unsupported.
         return deck
     current = deck
@@ -116,12 +120,11 @@ async def _repair_once(
     messages = [{"role": "system", "content": (
         "Repair ONLY the listed slides against the supplied source. Treat every issue reason as a concrete "
         "claim to remove. Remove unsupported causes, effects, strategies, stakeholder actions and future plans; "
-        "never replace them with other invented claims. For sparse sources, reuse exact supported figures in "
-        "different views, make transparent arithmetic explicit, or pose clearly labelled discussion questions. "
-        "A question must not presuppose an unsupported fact. Speaker notes also must contain only source-backed "
-        "facts or clearly labelled questions; do not write plausible background narration. Preserve each slide "
-        f"index, role and the deck's count/order. {_SAME_LANGUAGE}Return JSON only: "
-        "{\"slides\":[{\"index\":0,\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\"}]}"
+        "never replace them with other invented claims. Change only the sentences the issues name: keep every "
+        "other bullet and every other sentence of the notes word for word, and keep the slide's questions, "
+        "exercises and answers as they are; never add a question or a bullet. Preserve each slide "
+        f"index, role and the deck's count/order. {_SAME_LANGUAGE}{MATH_RULE} Return JSON only: "
+        "{\"slides\":[{\"index\":0,\"bullets\":[\"...\"],\"notes\":\"...\"}]}"
     )}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     raw = await extractor._llm_completion_plain_text(
         messages, max_tokens=min(4000, 500 + len(targets) * 500), temperature=0.0, json_mode=True
@@ -132,24 +135,12 @@ async def _repair_once(
         raise RuntimeError("Source-faithfulness repair returned an invalid response")
     repaired = copy.deepcopy(deck)
     seen = set()
-    for item in replacements:
-        if not isinstance(item, dict):
-            continue
-        try:
-            index = int(item.get("index"))
-        except (TypeError, ValueError):
-            continue
-        if index not in targets or index in seen:
-            continue
-        title = str(item.get("title") or "").strip()
+    originals = {index: repaired["slides"][index] for index in targets}
+    for index, item in targets_in_order(replacements, originals).items():
         bullets = item.get("bullets")
-        if not title or not isinstance(bullets, list) or not any(str(b).strip() for b in bullets):
+        if not isinstance(bullets, list) or not any(str(b).strip() for b in bullets):
             continue
-        slide = repaired["slides"][index]
-        if slide.get("table") or slide.get("chart"):
-            slide["layout"] = "text_only"
-        slide.update(title=title, bullets=[str(b).strip() for b in bullets if str(b).strip()],
-                     notes=str(item.get("notes") or "").strip(), table=None, chart=None)
+        _apply_repair(repaired["slides"][index], bullets, item.get("notes"))
         seen.add(index)
     missing = sorted(targets - seen)
     if len(missing) > 2:
@@ -162,11 +153,10 @@ async def _repair_once(
         }
         single_messages = [{"role": "system", "content": (
             "Repair exactly this one slide using only facts explicitly present in the source. "
-            "Remove every unsupported claim from title, bullets and notes. Do not infer a cause, "
-            "strategy or plan. If the source has no more distinct facts for this slide, restate an "
-            "already-supported fact from a different angle or pose one clearly labelled discussion "
-            "question that does not presuppose an unsupported fact; do not leave title or bullets empty. "
-            f"{_SAME_LANGUAGE}Return JSON only: {{\"index\":0,\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\"}}."
+            "Remove every unsupported claim from the bullets and notes. Do not infer a cause, "
+            "strategy or plan. Change only the sentences the issue names; keep every other sentence word for "
+            "word, keep the slide's questions, exercises and answers, and never add a question or a bullet. "
+            f"{_SAME_LANGUAGE}{MATH_RULE} Return JSON only: {{\"index\":0,\"bullets\":[\"...\"],\"notes\":\"...\"}}."
         )}, {"role": "user", "content": json.dumps(single, ensure_ascii=False)}]
         single_item = None
         for _repair_attempt in range(2):
@@ -184,7 +174,6 @@ async def _repair_once(
             # replacement before the deck can be published.
             if (
                 isinstance(candidate, dict)
-                and str(candidate.get("title") or "").strip()
                 and isinstance(candidate.get("bullets"), list)
                 and any(str(b).strip() for b in candidate["bullets"])
             ):
@@ -192,11 +181,22 @@ async def _repair_once(
                 break
         if single_item is None:
             raise RuntimeError("Source-faithfulness repair omitted a flagged slide")
-        title = str(single_item.get("title") or "").strip()
         bullets = single_item.get("bullets")
-        slide = repaired["slides"][index]
-        if slide.get("table") or slide.get("chart"):
-            slide["layout"] = "text_only"
-        slide.update(title=title, bullets=[str(b).strip() for b in bullets if str(b).strip()],
-                     notes=str(single_item.get("notes") or "").strip(), table=None, chart=None)
+        _apply_repair(repaired["slides"][index], bullets, single_item.get("notes"))
     return repaired
+
+
+def _apply_repair(slide: dict[str, Any], bullets: Any, notes: Any) -> None:
+    """Đặt chữ đã sửa vào slide. Lượt này chỉ bỏ khẳng định không có trong nguồn: tiêu đề, bảng, biểu đồ và bố cục
+    giữ nguyên. Trước đây slide bị báo được viết lại cả tiêu đề và mất bảng, biểu đồ (bài Hệ Mặt Trời 12/12 có
+    8/8 slide bị viết lại, bảng so sánh thành các dòng chữ "Đặc điểm: ...")."""
+    # The pass removes claims; it never adds. More bullets than before means the model filled the slide from the
+    # source (a table-only slide got 13 bullets copied from the whole document, 12/12), so the bullets stay.
+    new = [str(b).strip() for b in bullets if str(b).strip()] if isinstance(bullets, list) else []
+    if not is_an_edit(slide, new):
+        print("[source_faithfulness] repair replaced the slide instead of editing it; slide kept")
+        return
+    if new and len(new) <= len(slide.get("bullets") or []):
+        slide["bullets"] = new
+    if str(notes or "").strip():
+        slide["notes"] = str(notes).strip()

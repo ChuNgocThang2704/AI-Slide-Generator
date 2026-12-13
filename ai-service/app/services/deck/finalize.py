@@ -11,9 +11,11 @@ Cả hai kết thúc ở `_lock_final_deck`: ghi "chữ ký" cấu trúc (id, th
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Set
 
@@ -43,9 +45,10 @@ from services.quality.text_review import (
 )
 from services.deck.presentation_mode import lock_presentation_mode
 from services.quality.technical import repair_technical_content, validate_technical_content
-from services.quality.deck_review import review_deck
+from services.quality.deck_review import review_deck, top_up_thin_slides
 from services.quality.grounding_policy import policy_for_extractor
 from services.quality.pass_telemetry import run_measured_deck_pass
+from services.quality.foreign_script import fix_foreign_script, foreign_script_slots
 
 
 @dataclass(frozen=True)
@@ -194,12 +197,23 @@ def _flatten_boundary_visuals(deck: Dict[str, Any]) -> Dict[str, Any]:
     return deck
 
 
-def _collect_precomputed_quality_issues(deck: Dict[str, Any]) -> tuple[Dict[str, Any], list[Dict[str, Any]]]:
-    """Gom trước các lỗi phát hiện bằng quy tắc (code kỹ thuật, bìa hoặc kết có hình, số liệu không có trong nguồn, nội dung trùng) để đưa cho lượt AI soát cùng sửa."""
+def _pages_source(content_extractor, raw_content: Optional[str]) -> str:
+    """Văn bản để ghi trang nguồn cho slide: phần tài liệu AI thật sự đã đọc (đã thu hẹp theo yêu cầu), không phải cả
+    tài liệu. Slide về một chương mà ghi trang 271 và 349 của cuốn sách vì chữ trùng nhau là trích dẫn sai."""
+    read = str(getattr(content_extractor, "_focused_source_content", "") or "")
+    return read if read and "[[SOURCE_PAGE:" in read else (raw_content or "")
+
+
+async def _collect_precomputed_quality_issues(deck: Dict[str, Any]) -> tuple[Dict[str, Any], list[Dict[str, Any]]]:
+    """Gom trước các lỗi phát hiện bằng quy tắc (code kỹ thuật, bìa hoặc kết có hình, số liệu không có trong nguồn, nội dung trùng) để đưa cho lượt AI soát cùng sửa.
+
+    Tìm nội dung trùng chạy mô hình nhúng trên CPU, nên chạy ở luồng phụ: chạy trên vòng lặp chính thì mọi bài khác
+    của worker đứng im cho tới khi nó xong (đo được: một bài đứng hơn 15 phút khi bài khác đang nhúng một giáo trình)."""
     normalized, issues = validate_technical_content(deck)
     issues.extend(_boundary_visual_issues(normalized))
     issues.extend(normalized.get("_grounding_warnings") or [])
-    issues.extend(detect_duplicate_content(
+    issues.extend(await asyncio.to_thread(
+        detect_duplicate_content,
         normalized,
         model_name=SOURCE_EMBEDDING_MODEL,
         semantic_enabled=SOURCE_EMBEDDING_ENABLED,
@@ -217,7 +231,7 @@ async def _post_review_cleanup(
 ) -> Dict[str, Any]:
     """Dọn sau lượt AI soát: khoá lại chế độ, gắn lại trang nguồn, sửa code còn lỗi, gỡ bảng và biểu đồ ở bìa, kết."""
     deck = lock_presentation_mode(deck, mode_decision)
-    deck = attach_source_page_provenance(deck, raw_content or "")
+    deck = attach_source_page_provenance(deck, _pages_source(content_extractor, raw_content))
     deck, remaining = await repair_technical_content(
         content_extractor, deck, source_text=raw_content or ""
     )
@@ -248,6 +262,7 @@ async def _review_finished_deck(
             current,
             request=user_instruction or "",
             source=source if authoritative else "",
+            reference="" if authoritative else str(getattr(content_extractor, "_reference_text", "") or ""),
         ),
     )
 
@@ -266,6 +281,61 @@ def _restore_approved_titles(deck: Dict[str, Any]) -> Dict[str, Any]:
     return deck
 
 
+
+# Dấu trang [[SOURCE_PAGE:n]] là siêu dữ liệu của pipeline; model hay chép lại thành trích dẫn kiểu
+# "(Source Page 26)", "[Trang 12–13]". Không phần nào trong số đó được hiện trên slide.
+_SOURCE_REF = re.compile(
+    r"\s*\[\[\s*SOURCE_PAGE\s*:\s*\d+\s*\]\]"
+    r"|\s*[(\[]\s*(?:(?:source|nguồn|tài liệu)\s*[:,-]?\s*)?(?:source\s+)?(?:pages?|trang|tr\.|p\.|pp\.)\s*"
+    r"\d+(?:\s*[-–,]\s*\d+)*\s*[)\]]"
+    r"|\s*\bsource[ _]page\s*:?\s*\d+\b",
+    re.IGNORECASE,
+)
+
+
+def _without_source_refs(value: Any) -> Any:
+    """Bỏ dấu trang và trích dẫn trang nguồn khỏi một chuỗi (giá trị khác trả lại nguyên)."""
+    if not isinstance(value, str) or not re.search(r"(?i)page|trang|tr\.|p\.", value):
+        return value
+    return re.sub(r"\s+([.,;:!?])", r"\1", _SOURCE_REF.sub("", value)).strip().lstrip(":;,- ").strip()
+
+
+def strip_source_refs(deck: Dict[str, Any]) -> Dict[str, Any]:
+    """Gỡ trích dẫn trang nguồn khỏi mọi chữ hiện trên slide và ghi chú. Sửa tại chỗ, trả lại chính bài."""
+    for slide in (deck or {}).get("slides") or []:
+        if not isinstance(slide, dict):
+            continue
+        for key in ("title", "subtitle", "notes", "script"):
+            if key in slide:
+                slide[key] = _without_source_refs(slide[key])
+        for key in ("bullets", "content"):
+            if isinstance(slide.get(key), list):
+                slide[key] = [_without_source_refs(item) for item in slide[key]]
+        table = slide.get("table")
+        if isinstance(table, dict):
+            table["headers"] = [_without_source_refs(cell) for cell in table.get("headers") or []]
+            table["rows"] = [[_without_source_refs(cell) for cell in row] if isinstance(row, list) else row
+                             for row in table.get("rows") or []]
+    return deck
+
+
+def _without_repeated_bullets(deck: Dict[str, Any]) -> Dict[str, Any]:
+    """Bỏ ý lặp y hệt trên cùng một slide (hai lượt soát cùng thêm một câu kết luận, 12/12)."""
+    for slide in (deck or {}).get("slides") or []:
+        if isinstance(slide, dict) and isinstance(slide.get("bullets"), list):
+            seen = set()
+            kept = []
+            for bullet in slide["bullets"]:
+                key = " ".join(str(bullet).split()).casefold() if isinstance(bullet, str) else None
+                if key is not None and key in seen:
+                    continue
+                if key is not None:
+                    seen.add(key)
+                kept.append(bullet)
+            slide["bullets"] = kept
+    return deck
+
+
 def _lock_final_deck(
     deck: Dict[str, Any],
     *,
@@ -274,8 +344,10 @@ def _lock_final_deck(
 ) -> Dict[str, Any]:
     """Khoá cấu trúc bài: chuẩn hoá bìa, gán id slide, kiểm tra đúng số slide mong muốn rồi ghi chữ ký."""
     deck = normalize_cover(deck)
-    # Slide hiển thị chữ thuần: công thức LaTeX AI lỡ viết đổi thành ký hiệu Unicode.
+    # Công thức: gạch đầu dòng và ô bảng giữ LaTeX ($...$), tiêu đề và ghi chú thành chữ thuần.
     deck = plain_math_in_deck(deck)
+    deck = strip_source_refs(deck)
+    deck = _without_repeated_bullets(deck)
     deck = assign_stable_slide_ids(deck)
     signature = deck_structure_signature(deck)
     slides = deck.get("slides") or []
@@ -308,6 +380,21 @@ def _changed_slides(before: Dict[str, Any], after: Dict[str, Any]) -> Set[int]:
         if not isinstance(slide, dict) or index >= len(old) or not isinstance(old[index], dict)
         or any(slide.get(key) != old[index].get(key) for key in fields)
     }
+
+
+async def _fix_foreign_script(content_extractor, deck: Dict[str, Any], raw_content: str, user_instruction: str):
+    """Lượt cuối, sau mọi lượt AI viết chữ: sửa chữ thuộc hệ chữ khác mà nguồn và lời dặn không có."""
+    allowed = f"{raw_content or ''}{user_instruction or ''}"
+    return await run_measured_deck_pass(
+        content_extractor, "foreign_script", deck,
+        lambda current: fix_foreign_script(
+            content_extractor, current, allowed=allowed,
+            language=getattr(content_extractor, "_slide_lang_hint", "auto") or "auto",
+        ),
+        skip_reason="" if foreign_script_slots(
+            deck, allowed, getattr(content_extractor, "_slide_lang_hint", "auto") or "auto"
+        ) else "no_foreign_script",
+    )
 
 
 async def finalize_deck_for_visuals(
@@ -357,17 +444,40 @@ async def finalize_deck_for_visuals(
         )
         # Viết lại ghi chú có thể làm mất đáp án, lời giải; kiểm lại hợp đồng vai trò sau bước đó. Lượt soát mạch
         # lạc vừa hỏi mọi slide câu "hứa kết quả, ghi chú mâu thuẫn", nên chỉ hỏi lại slide bước ghi chú đã đổi.
-        deck = await enforce_role_contracts(content_extractor, deck, recheck_body=_changed_slides(before_notes, deck))
+        deck = await run_measured_deck_pass(
+            content_extractor, "role_contracts", deck,
+            lambda current: enforce_role_contracts(
+                content_extractor, current, recheck_body=_changed_slides(before_notes, current)
+            ),
+        )
         deck = await _review_finished_deck(content_extractor, deck, raw_content, user_instruction)
-        deck = await enforce_source_faithfulness(content_extractor, deck, raw_content or "")
+        deck = await run_measured_deck_pass(
+            content_extractor, "source_faithfulness", deck,
+            lambda current: enforce_source_faithfulness(content_extractor, current, raw_content or ""),
+        )
         if not policy_for_extractor(content_extractor, raw_content or "").source_is_authoritative:
             # No source document: the request is the only evidence about the requester's own project.
-            deck = await enforce_request_only_outcomes(
-                content_extractor, deck, user_instruction or raw_content or ""
+            deck = await run_measured_deck_pass(
+                content_extractor, "request_only_outcomes", deck,
+                lambda current: enforce_request_only_outcomes(
+                    content_extractor, current, user_instruction or raw_content or ""
+                ),
             )
         deck = await repair_final_duplicates(content_extractor, deck, model_name=SOURCE_EMBEDDING_MODEL)
         deck = _restore_approved_titles(deck)
         deck = await write_cover_subtitle(content_extractor, deck, user_instruction or "")
+        deck = await _fix_foreign_script(content_extractor, deck, raw_content, user_instruction)
+        # Last of the text passes: the review, the faithfulness checks and the duplicate repair all remove points,
+        # and a slide topped up before them was cut back to one point (bài khảo sát 13/12: slides 2-4 one point each).
+        authoritative = policy_for_extractor(content_extractor, raw_content or "").source_is_authoritative
+        deck = await run_measured_deck_pass(
+            content_extractor, "thin_slides", deck,
+            lambda current: top_up_thin_slides(
+                content_extractor, current, request=user_instruction or "",
+                source=(raw_content or "") if authoritative
+                else str(getattr(content_extractor, "_reference_text", "") or ""),
+            ),
+        )
         return _lock_final_deck(
             deck,
             desired_count=int(target_slides) if target_slides else len(deck.get("slides") or []),
@@ -390,10 +500,10 @@ async def finalize_deck_for_visuals(
     # provenance supplied by lecture enrichment. Running it afterwards also
     # lets the judge repair a weak concept/example sequence selectively.
     deck = lock_presentation_mode(deck, mode_decision)
-    deck = enrich_lecture_deck(deck, raw_content or "", locked_mode=locked_mode)
-    deck = attach_source_page_provenance(deck, raw_content or "")
+    deck = enrich_lecture_deck(deck, _pages_source(content_extractor, raw_content), locked_mode=locked_mode)
+    deck = attach_source_page_provenance(deck, _pages_source(content_extractor, raw_content))
     deck = enforce_plan_slide_limit(deck, plan)
-    deck, technical_issues = _collect_precomputed_quality_issues(deck)
+    deck, technical_issues = await _collect_precomputed_quality_issues(deck)
     deck = await run_measured_deck_pass(
         content_extractor,
         policy.coherence_pass,
@@ -408,15 +518,15 @@ async def finalize_deck_for_visuals(
     # A review pass may accidentally remove a requested practice/activity role.
     # Re-apply the pedagogical contract before locking the structure.
     deck = lock_presentation_mode(deck, mode_decision)
-    deck = enrich_lecture_deck(deck, raw_content or "", locked_mode=locked_mode)
-    deck = attach_source_page_provenance(deck, raw_content or "")
+    deck = enrich_lecture_deck(deck, _pages_source(content_extractor, raw_content), locked_mode=locked_mode)
+    deck = attach_source_page_provenance(deck, _pages_source(content_extractor, raw_content))
 
     # Ép đúng số slide yêu cầu và dựng lại bìa, slide kết nếu thiếu.
     desired_count = int(target_slides) if target_slides else original_count
     desired_count = max(2, desired_count)
     if len(deck.get("slides") or []) != desired_count:
         deck = await content_extractor._force_slide_count_exact(deck, desired_count)
-    deck = content_extractor._ensure_deck_boundaries(deck, desired_count)
+    deck = await content_extractor._ensure_deck_boundaries(deck, desired_count)
     if len(deck.get("slides") or []) != desired_count:
         deck = await content_extractor._force_slide_count_exact(deck, desired_count)
     deck = lock_presentation_mode(deck, mode_decision)
@@ -465,6 +575,7 @@ async def finalize_deck_for_visuals(
         deck = await enforce_request_only_outcomes(content_extractor, deck, user_instruction or raw_content or "")
     deck = await repair_final_duplicates(content_extractor, deck, model_name=SOURCE_EMBEDDING_MODEL)
     deck = await write_cover_subtitle(content_extractor, deck, user_instruction or "")
+    deck = await _fix_foreign_script(content_extractor, deck, raw_content, user_instruction)
     return _lock_final_deck(deck, desired_count=desired_count, policy=policy)
 
 
@@ -492,8 +603,8 @@ async def _finalize_locked_outline_deck(
     slides[0]["layout"] = "intro"
     slides[-1]["layout"] = "thankyou"
     deck = lock_presentation_mode(deck, mode_decision)
-    deck = attach_source_page_provenance(deck, raw_content or "")
-    deck, technical_issues = _collect_precomputed_quality_issues(deck)
+    deck = attach_source_page_provenance(deck, _pages_source(content_extractor, raw_content))
+    deck, technical_issues = await _collect_precomputed_quality_issues(deck)
     deck = await run_measured_deck_pass(
         content_extractor,
         policy.coherence_pass,

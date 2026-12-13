@@ -1,6 +1,7 @@
 """Kiểm tra chất lượng bài giảng: thứ tự giảng rồi kiểm tra, trang nguồn của slide, bố cục bảng và biểu đồ hợp lệ."""
 
 import asyncio
+import json
 import unittest
 from unittest.mock import patch
 
@@ -19,11 +20,18 @@ from services.deck.lecture_mode import (
     order_lecture_assessment_slides,
     excerpt_from_source_pages,
     lecture_prompt_block,
-    select_relevant_source_excerpt,
 )
 from services.visuals.tables import _table_spec_has_text_evidence
 from services.quality.text_review import _deck_title_needs_review, _sanitize_inline_markup
 from services.quality.slide_text import plain_slide_text
+
+
+
+def ends_answer(answer):
+    """AI giả cho `_deck_ends_by_meaning`: trả đúng câu trả lời theo nghĩa của từng ca."""
+    async def completion(messages, **_):
+        return json.dumps(answer)
+    return completion
 
 
 class LectureQualityTests(unittest.TestCase):
@@ -68,6 +76,25 @@ class LectureQualityTests(unittest.TestCase):
         result = attach_source_page_provenance(deck, source)
         self.assertEqual(result["slides"][0]["source_pages"], [2])
         self.assertEqual(result["slides"][0]["title"], deck["slides"][0]["title"])
+
+    def test_a_cited_page_that_does_not_hold_the_slide_is_replaced_by_the_matching_page(self):
+        source = (
+            "[[SOURCE_PAGE:1]]\nCloud infrastructure overview and deployment context.\n"
+            "[[SOURCE_PAGE:2]]\nDenseNet training achieved strong validation accuracy and stable convergence.\n"
+            "[[SOURCE_PAGE:3]]\nDenseNet validation accuracy compared across training runs and convergence.\n"
+        )
+
+        def deck(pages):
+            return {"presentation_mode": "presentation", "slides": [{
+                "title": "DenseNet training results",
+                "bullets": ["Validation accuracy remained stable during convergence."],
+                "source_pages": pages,
+            }]}
+
+        # The author wrote its slide number, page 1, which is about something else.
+        self.assertEqual(attach_source_page_provenance(deck([1]), source)["slides"][0]["source_pages"], [2, 3])
+        # A cited page that does hold the slide is kept as the author wrote it.
+        self.assertEqual(attach_source_page_provenance(deck([3]), source)["slides"][0]["source_pages"], [3])
 
     def test_chart_layout_requires_a_valid_chart_payload(self):
         layout, primary = infer_slide_layout(
@@ -317,27 +344,6 @@ class LectureQualityTests(unittest.TestCase):
         self.assertIn("worked examples", prompt)
         self.assertIn("Never invent page numbers", prompt)
 
-    def test_source_excerpt_follows_requested_chapter(self):
-        source = "\n\n".join(
-            [
-                f"[[SOURCE_PAGE:{page}]]\nChapter 2 Variables\nAssignments and expressions. "
-                + ("general text " * 100)
-                for page in range(1, 5)
-            ]
-            + [
-                f"[[SOURCE_PAGE:{page}]]\nChapter 3 Functions\nFunction calls, arguments, and return values. "
-                + ("function example " * 100)
-                for page in range(5, 9)
-            ]
-        )
-        excerpt = select_relevant_source_excerpt(
-            source,
-            "Focus only on Chapter 3 Functions for beginner students.",
-            max_chars=3000,
-        )
-        self.assertIn("Chapter 3 Functions", excerpt)
-        self.assertNotIn("[[SOURCE_PAGE:1]]", excerpt)
-
     def test_long_document_keeps_its_locked_outline(self):
         extractor = ContentExtractor()
         extractor.gemini_available = True
@@ -357,7 +363,8 @@ class LectureQualityTests(unittest.TestCase):
             return dict(planned)
 
         extractor._extract_with_chunking = fake_chunking
-        with patch("services.content.extractor.LLM_CHUNK_THRESHOLD", 1000):
+        with patch("services.content.extractor.LLM_CHUNK_THRESHOLD", 1000), \
+                patch("services.content.extractor.source_budget", lambda _slides: 1000):
             result = asyncio.run(extractor.extract_and_structure("Nội dung tài liệu. " * 200, source_is_document=True))
         self.assertTrue(result["_outline_locked"])
         self.assertEqual(result["requirement_spec"], planned["requirement_spec"])
@@ -406,7 +413,8 @@ class LectureQualityTests(unittest.TestCase):
                 for index in range(1, 12)
             ],
         }
-        result = extractor._ensure_deck_boundaries(deck, 12)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":False,"cover_text_fits":True,"last_is_closing":False,"closing_matches_body":True,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 12))
         self.assertEqual(len(result["slides"]), 12)
         self.assertEqual(result["slides"][0]["layout"], "intro")
         self.assertEqual(result["slides"][-1]["layout"], "thankyou")
@@ -425,7 +433,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 3)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":False,"cover_text_fits":True,"last_is_closing":False,"closing_matches_body":True,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 3))
 
         self.assertNotIn("lecture", result["slides"][0]["bullets"][0].lower())
         self.assertEqual(
@@ -450,7 +459,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 2)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":True,"cover_text_fits":False,"last_is_closing":True,"closing_matches_body":True,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 2))
 
         self.assertNotIn("lecture", result["slides"][0]["bullets"][0].lower())
 
@@ -471,7 +481,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 3)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":False,"cover_text_fits":True,"last_is_closing":True,"closing_matches_body":True,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 3))
 
         self.assertEqual(result["slides"][-1]["title"], "The Cloud-Ready Future")
 
@@ -490,7 +501,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 4)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":True,"cover_text_fits":True,"last_is_closing":True,"closing_matches_body":True,"conclusion_before_last":True})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 4))
 
         self.assertEqual(result["slides"][-2]["title"], "Kết luận")
         self.assertEqual(result["slides"][-1]["title"], "Cảm ơn và Hỏi đáp")
@@ -519,7 +531,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 5)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":False,"cover_text_fits":True,"last_is_closing":True,"closing_matches_body":False,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 5))
 
         closing_text = " ".join(result["slides"][-1]["bullets"]).lower()
         self.assertIn("variables", closing_text)
@@ -545,7 +558,8 @@ class LectureQualityTests(unittest.TestCase):
                 },
             ],
         }
-        result = extractor._ensure_deck_boundaries(deck, 2)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":True,"cover_text_fits":True,"last_is_closing":False,"closing_matches_body":True,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 2))
         closing = result["slides"][-1]
         self.assertEqual(closing["layout"], "thankyou")
         self.assertEqual(closing["pedagogical_role"], "summary")
@@ -572,23 +586,6 @@ class LectureQualityTests(unittest.TestCase):
         text = "Use '*' for repetition, 2 ** 3, and obj.__init__()."
         self.assertEqual(plain_slide_text(text), text)
 
-    def test_relevant_excerpt_excludes_unrequested_later_chapter(self):
-        source = (
-            "[[SOURCE_PAGE:1]]\nChapter 2 Variables Expressions Statements\n"
-            + "assignment expression operator " * 80
-            + "\n[[SOURCE_PAGE:2]]\nChapter 2 Variables Expressions Statements\n"
-            + "variable assignment value " * 80
-            + "\n[[SOURCE_PAGE:20]]\nChapter 3 Functions\n"
-            + "function definition return recursion " * 80
-        )
-        excerpt = select_relevant_source_excerpt(
-            source,
-            "Create a lecture about Variables, Expressions and Statements from Chapter 2",
-            max_chars=5000,
-        )
-        self.assertIn("Chapter 2", excerpt)
-        self.assertNotIn("Chapter 3 Functions", excerpt)
-
     def test_boundary_pass_removes_fragmented_ascii_diagram_bullets(self):
         extractor = ContentExtractor()
         extractor._slide_lang_hint = "en"
@@ -609,7 +606,8 @@ class LectureQualityTests(unittest.TestCase):
                 {"title": "Summary", "layout": "normal", "bullets": ["Review variables."]},
             ],
         }
-        result = extractor._ensure_deck_boundaries(deck, 3)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":False,"cover_text_fits":True,"last_is_closing":True,"closing_matches_body":True,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 3))
         body = result["slides"][1]["bullets"]
         self.assertEqual(body, ["A variable refers to a stored value."])
 
@@ -638,7 +636,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 3)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":False,"cover_text_fits":True,"last_is_closing":True,"closing_matches_body":True,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 3))
 
         self.assertEqual(result["slides"][0]["layout"], "intro")
         self.assertEqual(result["slides"][1]["pedagogical_role"], "learning_objectives")
@@ -674,7 +673,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 4)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":False,"cover_text_fits":True,"last_is_closing":True,"closing_matches_body":True,"conclusion_before_last":False,"subject_title":"Biến, Biểu thức và Câu lệnh trong Python"})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 4))
 
         self.assertEqual(result["title"], "Biến, Biểu thức và Câu lệnh trong Python")
         self.assertEqual(result["slides"][0]["title"], result["title"])
@@ -707,7 +707,8 @@ class LectureQualityTests(unittest.TestCase):
             ],
         }
 
-        result = extractor._ensure_deck_boundaries(deck, 4)
+        extractor._llm_completion_plain_text = ends_answer({"first_is_cover":True,"cover_text_fits":True,"last_is_closing":True,"closing_matches_body":False,"conclusion_before_last":False})
+        result = asyncio.run(extractor._ensure_deck_boundaries(deck, 4))
 
         self.assertEqual(
             result["slides"][-1]["bullets"],

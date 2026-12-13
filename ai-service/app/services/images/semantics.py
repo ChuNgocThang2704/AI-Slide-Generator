@@ -40,73 +40,6 @@ def _is_mostly_ascii(text: str) -> bool:
     return any(("a" <= ch.lower() <= "z") for ch in s)
 
 
-def _vlm_has_severe_failure(reasons: List[str]) -> bool:
-    """Trả về true đối với các lỗi nghiêm trọng làm bác bỏ cả những hình ảnh có độ liên quan cao.
-
-    VLM thường đánh giá điểm artifact cao cho các lỗi nhỏ như ngón tay
-    hoặc bàn phím ảo trong khi vẫn nhận định hình ảnh phù hợp. Những lỗi đó không nên ép
-    phải dùng ảnh dự phòng. Các trường hợp không khớp nội dung nghiêm trọng, hình ảnh quá nhiều chữ,
-    giải phẫu bị lỗi, và các kết quả đầu ra không thể đọc được/bị hỏng vẫn sẽ bị từ chối.
-    """
-    severe_terms = (
-        "unrelated",
-        "wrong subject",
-        "off topic",
-        "not related",
-        "does not match",
-        "irrelevant",
-        "text dominates",
-        "large text",
-        "prominent text",
-        "watermark",
-        "logo",
-        "caption",
-        "diagram",
-        "infographic",
-        "flowchart",
-        "screenshot",
-        "ui interface",
-        "severe",
-        "major artifact",
-        "significant artifact",
-        "heavily distorted",
-        "unusable",
-        "unreadable",
-        "corrupt",
-        "multiple faces distorted",
-        "repeated faces",
-        "duplicated faces",
-        "duplicate faces",
-        "cloned faces",
-        "cloned-looking people",
-        "same face repeated",
-        "synthetic collage",
-        "invented documentary",
-        "modern setting",
-        "contemporary setting",
-        "broad thematic proxy",
-        "generic proxy",
-        "doesn't specifically depict",
-        "does not specifically depict",
-        "not period-correct",
-        "crowded",
-        "visually cluttered",
-        "too many people",
-        "no clear focal subject",
-        "extra limbs",
-        "missing limb",
-    )
-    combined = " ".join(str(r) for r in reasons or []).lower()
-    for term in severe_terms:
-        # Khớp các mẫu phủ định đứng trước thuật ngữ (có thể có các từ tùy chọn ở giữa, ví dụ: "free of glitches or watermarks")
-        pattern = r"\b(?:no|not|without|free of|clear of|clean of|doesn't|does not|avoid|avoids)\b[a-zA-Z0-9\s,]*?\b" + re.escape(term) + r"s?\b"
-        combined = re.sub(pattern, " ", combined)
-        
-    return any(term in combined for term in severe_terms)
-
-
-# Định tuyến, xử lý rủi ro và bối cảnh lịch sử.
-
 def _classify_risk(semantic: Dict[str, Any]) -> Optional[str]:
     """Mức nhạy cảm do AI đánh giá từ nghĩa của slide (người thật cần bảo vệ, lịch sử...), không phải từ khoá; không có thì trả None."""
     risk = str(semantic.get("sensitivity") or "").strip().lower()
@@ -529,47 +462,6 @@ def _semantic_anchors(semantic: Dict[str, Any], slide: Dict[str, Any]) -> List[s
     return anchors[:6]
 
 
-def _scoreable_anchors(anchors: List[str]) -> List[str]:
-    """Kiểm tra độ bao phủ chỉ với các neo tiếng Anh/ASCII mà model ảnh đọc ổn định.
-
-    Các neo tiếng Việt được cố ý loại trừ khỏi việc chấm điểm prompt vì chúng không thể tồn tại
-    trong prompt (chúng tôi lọc bỏ các token tiếng Việt khỏi bản thân prompt) và sẽ tạo ra
-    các lỗi đánh giá độ bao phủ sai (false-negative).
-    """
-    ascii_anchors = [a for a in anchors if _is_mostly_ascii(str(a))]
-    return ascii_anchors if ascii_anchors else anchors
-
-
-def _score_prompt_quality(prompt: str, anchors: List[str]) -> float:
-    """Chấm prompt theo tỉ lệ các neo nội dung quan trọng của slide có xuất hiện trong prompt."""
-    scoreable = _scoreable_anchors(anchors)
-    if not scoreable:
-        return 1.0
-    prompt_l = (prompt or "").lower()
-    hits = 0
-    for anchor in scoreable:
-        terms = _meaningful_terms(anchor, limit=4) or [str(anchor).lower()]
-        if any(term in prompt_l for term in terms):
-            hits += 1
-    return round(hits / max(1, len(scoreable)), 3)
-
-
-def _coverage_threshold(content_type: str) -> float:
-    """Ngưỡng tỉ lệ neo phải có trong prompt, theo loại nội dung."""
-    return _COVERAGE_THRESHOLD.get(content_type, 0.5)
-
-
-def _missed_anchors(prompt: str, anchors: List[str]) -> List[str]:
-    """Các neo nội dung của slide còn thiếu trong prompt."""
-    prompt_l = (prompt or "").lower()
-    missed: List[str] = []
-    for anchor in _scoreable_anchors(anchors):
-        terms = _meaningful_terms(anchor, limit=4) or [str(anchor).lower()]
-        if not any(term in prompt_l for term in terms):
-            missed.append(anchor)
-    return missed
-
-
 # Pattern-based detector: nhóm đặc trưng thay vì liệt kê từng cụm.
 # Bắt được biến thể chưa xuất hiện mà không cần thêm tay.
 _METAPHOR_VISUAL_RE = re.compile(
@@ -771,14 +663,6 @@ _VISUAL_POLICIES: Dict[str, Dict[str, str]] = {
     },
 }
 
-_COVERAGE_THRESHOLD: Dict[str, float] = {
-    "historical": 0.6,
-    "comparison": 0.55,
-    "process": 0.55,
-    "definition": 0.5,
-    "normal": 0.5,
-    "data": 0.0,
-}
 
 _RISK_STYLE_OVERRIDES: Dict[str, str] = {
     "historical": "vintage watercolor illustration, soft brush strokes, archival hand-painted look, warm sepia tones",

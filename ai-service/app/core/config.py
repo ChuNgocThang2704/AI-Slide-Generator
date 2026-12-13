@@ -115,7 +115,7 @@ SOURCE_EMBEDDING_CACHE_DIR = _env("SOURCE_EMBEDDING_CACHE_DIR") or None
 # --- Worker và hàng đợi
 # Số bài một worker viết cùng lúc. Giảng viên bắt đầu cùng lúc không phải xếp hàng sau một bài dài; tăng thì tốn RAM
 # và tải máy AI hơn (mỗi bài gọi AI nhiều lần).
-WORKER_CONCURRENCY = 3
+WORKER_CONCURRENCY = max(1, int(os.getenv("WORKER_CONCURRENCY", "3")))
 # Bài đã xong giữ trong Redis bao lâu (giây): 30 ngày, để người dùng mở lại bài cũ vẫn nhờ AI sửa được.
 REDIS_TASK_TTL_SECONDS = 30 * 24 * 60 * 60
 # True: có worker đang sống thì mọi yêu cầu tạo bài đi qua worker (API không bị chậm). False: luôn chạy ngay trong tiến
@@ -176,7 +176,7 @@ ULTRA_IMAGE_LIMIT_MAX = 35
 # Số ký tự đầu vào tối đa ở từng gói (lời nhắn, hoặc nội dung đọc từ file). Vượt thì từ chối với lỗi 400.
 FREE_CHAR_LIMIT = 10_000
 PRO_CHAR_LIMIT = 100_000
-ULTRA_CHAR_LIMIT = 350_000
+ULTRA_CHAR_LIMIT = 700_000
 # Các số trên chỉ là dự phòng: số thật của mỗi gói đọc từ subscription-service (GET /packages, bảng package_features)
 # và giữ trong bộ nhớ PLAN_LIMITS_TTL_SECONDS giây. Để trống địa chỉ thì chỉ dùng số trên (chạy một mình, chạy test).
 SUBSCRIPTION_SERVICE_URL = _env("SUBSCRIPTION_SERVICE_URL", "")
@@ -203,7 +203,10 @@ IMAGE_GUIDANCE_SCALE = 0.0
 
 # --- Ảnh dự phòng khi máy FLUX không sẵn sàng: Imagen qua Gemini API (hoặc Vertex AI), rồi ảnh kho
 # Model Imagen dự phòng ("imagen-4.0-generate-001" đẹp hơn nhưng chậm và đắt hơn bản fast).
-IMAGE_FALLBACK_MODEL = "imagen-4.0-fast-generate-001"
+# The Imagen models are no longer served on the Gemini API key (404, 12/2026); the Gemini image models are.
+# gemini-3.1-flash-lite-image: ~$0.034 per 1K image, the cheapest of them.
+# IMAGE_FALLBACK_MODEL=off in .env turns this paid fallback off (the stock-photo step still runs).
+IMAGE_FALLBACK_MODEL = _env("IMAGE_FALLBACK_MODEL", "gemini-3.1-flash-lite-image")
 # Chờ Imagen tạo một ảnh tối đa bao lâu (giây).
 IMAGE_FALLBACK_TIMEOUT_SEC = 180.0
 # Bật ảnh kho thật (Wikimedia, Pexels) làm phương án cuối khi ảnh AI không đạt. Tắt thì slide đó không có ảnh.
@@ -247,8 +250,16 @@ DECK_COHERENCE_VALIDATE_REFINES = False
 # Số token tối đa cho một lượt soát từng slide (AI suy luận tự do rồi trả khối JSON sửa). Ít hơn thì nhanh hơn
 # nhưng AI có thể dừng trước khi ra khối sửa.
 DECK_REVIEW_MAX_TOKENS = 2000
+# Names of measured quality passes to skip, comma separated in .env (deck_review, locked_coherence_review,
+# locked_speaker_notes_quality, role_contracts, source_faithfulness, request_only_outcomes): to measure what a pass adds by running
+# the benchmark with and without it before removing it from the code.
+DISABLED_QUALITY_PASSES = frozenset(
+    name.strip() for name in _env("DISABLED_QUALITY_PASSES").split(",") if name.strip()
+)
 # Lời nhờ ngắn (chỉ có đề tài) thì cho AI viết một tài liệu nháp trước khi lập dàn ý.
 PREDRAFT_FROM_PROMPT = True
+# Bài không kèm tài liệu về kiến thức phổ thông: tra Wikipedia làm căn cứ cho tên, ngày, số liệu (source/reference_lookup.py).
+REFERENCE_LOOKUP_ENABLE = _env("REFERENCE_LOOKUP_ENABLE", "true").lower() not in ("0", "false", "no")
 # Số ký tự tối đa của nguồn đưa cho AI làm bằng chứng khi soát mạch lạc (cắt bớt nếu nguồn dài hơn).
 DECK_COHERENCE_SOURCE_MAX_CHARS = 30_000
 # Lượt soát văn bản bằng Gemini (chữ trong slide: lỗi diễn đạt, ghi chú, chính tả).

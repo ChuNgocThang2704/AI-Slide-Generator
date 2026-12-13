@@ -1,0 +1,8 @@
+[
+  {"id": "long30", "purpose": "teaching", "language": "vi", "slides": 30, "file": null,
+   "prompt": "Bài giảng 30 slide về cấu trúc dữ liệu và giải thuật cho sinh viên năm hai: mảng, danh sách liên kết, ngăn xếp, hàng đợi, cây nhị phân, cây tìm kiếm, đồ thị, sắp xếp, tìm kiếm và độ phức tạp, có ví dụ và bài tập",
+   "topics": ["mảng", "ngăn xếp", "hàng đợi", "cây", "đồ thị", "sắp xếp", "độ phức tạp"], "needs_code": false, "needs_questions": true},
+  {"id": "long50", "purpose": "teaching", "language": "vi", "slides": 50, "file": null,
+   "prompt": "Bài giảng 50 slide về lập trình hướng đối tượng với Java: lớp và đối tượng, đóng gói, kế thừa, đa hình, trừu tượng, giao diện, ngoại lệ, tập hợp, luồng nhập xuất, đa luồng và mẫu thiết kế, có ví dụ code và bài tập",
+   "topics": ["lớp", "kế thừa", "đa hình", "giao diện", "ngoại lệ", "đa luồng"], "needs_code": true, "needs_questions": true}
+]

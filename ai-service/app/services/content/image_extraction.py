@@ -53,7 +53,7 @@ def _build_slide_context_for_image(slide: Dict[str, Any], max_chars: int = 600) 
     if isinstance(bullets, str):
         points = [bullets.strip()]
     else:
-        points = [str(b).strip() for b in bullets[:5] if str(b).strip()]
+        points = [str(b).strip() for b in bullets[:8] if str(b).strip()]
     lines = []
     if title:
         lines.append(f"Title: {title}")
@@ -122,7 +122,14 @@ class ImageExtractionMixin:
         if isinstance(nested_slide, dict):
             slide = nested_slide
             ctx = wrapper.get("context")
-            context = ctx if isinstance(ctx, str) else _build_slide_context_for_image(slide)
+            # The caller's context is an instruction about the slide, not the slide: given alone, a requested
+            # table was made up with nothing to draw from ("No bullet text provided", another subject's rows).
+            # A context that already carries the slide (image semantics pass its own summary) is used as it is.
+            title = str(slide.get("title") or "").strip()
+            if isinstance(ctx, str) and ctx.strip():
+                context = ctx if title and title in ctx else f"{ctx}\n\n{_build_slide_context_for_image(slide, max_chars=1500)}"
+            else:
+                context = _build_slide_context_for_image(slide)
         else:
             slide = wrapper
             context = _build_slide_context_for_image(slide)

@@ -134,13 +134,18 @@ class PlainMathTest(unittest.TestCase):
         for text in ("Giá $5 và $10", "echo $HOME", "const s = `${name}`", "a\\nb\nc"):
             self.assertEqual(plain_math(text), text)
 
+    def test_bare_command_outside_dollars_in_a_bullet_is_still_plain(self):
+        deck = plain_math_in_deck({"slides": [{"bullets": [r"Nếu \Delta > 0 thì $x_1 \ne x_2$"]}]})
+        self.assertEqual(deck["slides"][0]["bullets"], [r"Nếu Δ > 0 thì $x_1 \ne x_2$"])
+
     def test_deck_fields_and_tables_are_cleaned(self):
         deck = {"slides": [{"title": r"Trường hợp $\Delta < 0$", "bullets": [r"$a \neq 0$"],
                             "table": {"title": "", "headers": [r"$\Delta$"], "rows": [[r"$\Delta > 0$"]]}}]}
         slide = plain_math_in_deck(deck)["slides"][0]
         self.assertEqual(slide["title"], "Trường hợp Δ < 0")
-        self.assertEqual(slide["bullets"], ["a ≠ 0"])
-        self.assertEqual(slide["table"]["rows"], [["Δ > 0"]])
+        # Bullets and table cells keep the LaTeX: the slide draws it with KaTeX.
+        self.assertEqual(slide["bullets"], [r"$a \neq 0$"])
+        self.assertEqual(slide["table"]["rows"], [[r"$\Delta > 0$"]])
         self.assertNotIn("notes", slide)
 
 

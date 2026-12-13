@@ -7,7 +7,9 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import Any, Awaitable, Callable, Dict
+from typing import Any, Awaitable, Callable, Dict, List
+
+from core.config import DISABLED_QUALITY_PASSES
 
 
 _TRACKED_FIELDS = (
@@ -46,6 +48,8 @@ async def run_measured_deck_pass(
     skip_reason: str = "",
 ) -> Dict[str, Any]:
     """Chạy một lượt xử lý như cũ và chỉ ghi lại số đo (thời gian, số lần gọi AI, slide nào đổi), không ghi nội dung."""
+    if not skip_reason and str(name) in DISABLED_QUALITY_PASSES:
+        skip_reason = "disabled by DISABLED_QUALITY_PASSES"
     started = time.perf_counter()
     llm_before = len(getattr(owner, "_llm_call_ledger", []) or [])
     result = deck if skip_reason else await operation(deck)
@@ -73,4 +77,26 @@ async def run_measured_deck_pass(
     if len(ledger) > 200:
         del ledger[:-200]
     print("[quality_pass] " + json.dumps(event, ensure_ascii=False, sort_keys=True))
+    if changed_indices:
+        _write_pass_debug(str(name), deck, result, changed_indices)
     return result
+
+
+def _write_pass_debug(name: str, before: Dict[str, Any], after: Dict[str, Any], indices: List[int]) -> None:
+    """Ghi chữ trước và sau của các slide một lượt đã đổi ra outputs/debug, để đánh giá lượt đó làm tốt hay tệ đi."""
+    try:
+        from pathlib import Path
+        folder = Path("outputs") / "debug"
+        folder.mkdir(parents=True, exist_ok=True)
+        old = before.get("slides") or []
+        new = after.get("slides") or []
+        keep = ("title", "bullets", "notes", "table", "pedagogical_role")
+        record = {"pass": name, "slides": [
+            {"index": i,
+             "before": {k: (old[i] or {}).get(k) for k in keep} if i < len(old) and isinstance(old[i], dict) else None,
+             "after": {k: (new[i] or {}).get(k) for k in keep} if i < len(new) and isinstance(new[i], dict) else None}
+            for i in indices]}
+        (folder / f"pass_{int(time.time() * 1000)}_{name}.json").write_text(
+            json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception as error:   # debug only: never break a pass
+        print(f"[quality_pass] debug not written: {error}")

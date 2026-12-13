@@ -32,13 +32,33 @@ def outline_view(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     return view
 
 
-async def finish_outline_task(queue: Any, task_id: str, ready: OutlineReady) -> None:
-    """Lưu dàn ý và nguồn đã chuẩn bị theo id task, rồi đánh dấu task xong với dàn ý để người dùng duyệt."""
+async def finish_outline_task(
+    queue: Any,
+    task_id: str,
+    ready: OutlineReady,
+    *,
+    reduced_from: Optional[int] = None,
+    extractor: Any = None,
+    raw_chars: Optional[int] = None,
+) -> None:
+    """Lưu dàn ý và nguồn đã chuẩn bị theo id task, rồi đánh dấu task xong với dàn ý để người dùng duyệt.
+
+    `reduced_from` là số slide người dùng xin khi tài liệu chỉ đủ dữ kiện cho ít slide hơn: trả kèm để giao diện báo
+    ngay lúc duyệt dàn ý, thay vì để người dùng thấy dàn ý ngắn hơn mà không biết vì sao."""
     await queue.save_outline_context(task_id, {**ready.context, "plan": ready.plan})
+    # Tin nhắn của AI kèm dàn ý (mạch bài, giới hạn của nguồn, gợi ý sửa); lỗi thì không có tin nhắn.
+    message = None
+    if extractor is not None:
+        from services.deck.outline_message import outline_message
+
+        message = await outline_message(extractor, ready.plan, ready.context, raw_chars=raw_chars,
+                                        reduced_from=reduced_from)
     await queue.update_task_status(task_id, "completed", progress=100, result={
+        "assistant_message": message,
         "outline": outline_view(ready.plan),
         "deck_title": str(ready.plan.get("deck_title") or ""),
         "presentation_mode": ready.context.get("presentation_mode") or "presentation",
+        "reduced_from_slides": int(reduced_from) if reduced_from else None,
     })
     print(f"[outline_review] outline ready for review: task={task_id} slides={len(ready.plan.get('outline') or [])}")
 

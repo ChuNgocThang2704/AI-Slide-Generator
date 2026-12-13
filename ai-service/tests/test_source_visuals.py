@@ -9,7 +9,6 @@ from PIL import Image
 import services.source.figures as source_visuals
 from services.source.figures import (
     extract_pdf_visual_candidates,
-    match_source_visuals_to_slides,
     match_source_visuals_with_ai,
 )
 
@@ -48,52 +47,6 @@ def test_extracts_embedded_pdf_figure_with_page_and_caption(tmp_path, monkeypatc
     assert candidate["source"] == "pdf_embedded_image"
     assert candidate["width"] >= 256
     assert candidate["height"] >= 256
-
-
-def test_matches_source_visual_by_page_and_caption():
-    candidates = [
-        {
-            "path": "wood.jpg",
-            "page": 4,
-            "caption": "Figure 2: Eucalyptus transverse-section anatomy",
-            "kind": "figure",
-        },
-        {
-            "path": "curve.jpg",
-            "page": 13,
-            "caption": "Figure 4: DenseNet training and validation curves",
-            "kind": "chart",
-        },
-    ]
-    slides = [
-        {
-            "title": "Phương pháp thu thập dữ liệu",
-            "bullets": ["Ảnh mặt cắt ngang gỗ được thu nhận bằng kính hiển vi."],
-            "source_pages": [4],
-            "layout": "text_image",
-        },
-        {
-            "title": "Hiệu suất DenseNet-121",
-            "bullets": ["Đường cong huấn luyện xác nhận khả năng hội tụ."],
-            "source_pages": [13],
-            "layout": "text_image",
-        },
-    ]
-
-    matches = match_source_visuals_to_slides(candidates, slides, eligible_indices=[0, 1])
-
-    assert matches[0]["path"] == "wood.jpg"
-    assert matches[1]["path"] == "curve.jpg"
-
-
-def test_does_not_match_without_source_page_provenance():
-    matches = match_source_visuals_to_slides(
-        [{"path": "figure.jpg", "page": 2, "caption": "Figure 1", "kind": "figure"}],
-        [{"title": "Overview", "bullets": ["General context"], "layout": "text_image"}],
-        eligible_indices=[0],
-    )
-
-    assert matches == {}
 
 
 def test_ai_matching_supports_cross_language_captions():

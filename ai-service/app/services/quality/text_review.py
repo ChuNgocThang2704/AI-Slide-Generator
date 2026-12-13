@@ -20,6 +20,7 @@ from services.llm.json_utils import parse_json_response
 from services.quality.slide_text import visible_slide_characters
 from services.quality.title_case import sentence_case_deck_titles
 from services.deck.writing_style import style_rule
+from services.quality.math_text import MATH_RULE
 
 _DEBUG_DIR = Path("outputs") / "debug"
 _GEMINI_REVIEW_ENABLE = TEXT_GEMINI_REVIEW_ENABLE
@@ -849,7 +850,15 @@ async def improve_speaker_notes_quality(
     )
     if changed:
         print(f"[slide_text_quality] downstream speaker notes refined slides: {changed}")
-    return _sanitize_structured_text(improved)
+    # This pass owns the speaker notes only. Sanitizing every field here joined the lines of a multi-line bullet
+    # (a code block or an Input/Trace/Output example became one line, 12/12) on decks whose notes it never changed.
+    for idx in changed:
+        slides = improved.get("slides") or []
+        if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
+            notes = _sanitize_inline_markup(slides[idx].get("notes") or "")
+            if notes:
+                slides[idx]["notes"] = notes
+    return improved
 
 
 def deck_needs_speaker_notes_review(structured: Dict[str, Any]) -> bool:
@@ -982,6 +991,7 @@ async def _review_slide_text(
                 "obvious table-like prose mistakes, and speaker script mismatch.\n"
                 f"{_language_instruction(source_language)}\n"
                 "All returned title, bullet, and script fields must be plain text only: no Markdown, no bold/italic markers, no list markers.\n"
+                f"{MATH_RULE}\n"
                 "Do not add new facts. Preserve the original meaning.\n"
                 "Return strict JSON only: {\"slides\":[{\"index\":number,\"title\":string,\"bullets\":[string],\"script\":string,\"issues\":[string]}]}."
             ),

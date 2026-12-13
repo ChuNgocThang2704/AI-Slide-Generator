@@ -7,6 +7,7 @@ nơi dưới dạng ảnh thật.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any, Dict, List
 
@@ -65,15 +66,25 @@ async def _primary_host_completion(
     key = llm_primary_api_key()
     started = monotonic_start()
     status, error = "error", None
+    finish, used = "", 0
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_sec, connect=5.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_sec, connect=15.0)) as client:
             async def _post(data: Dict[str, Any]) -> httpx.Response:
-                """Gửi một lời gọi chat tới máy AI tự host (API kiểu OpenAI), kèm khoá nếu có."""
-                return await client.post(
-                    f"{base}/v1/chat/completions",
-                    json=data,
-                    headers={"Authorization": f"Bearer {key}"} if key else {},
-                )
+                """Gửi một lời gọi chat tới máy AI tự host (API kiểu OpenAI), kèm khoá nếu có.
+
+                Không nối được thì thử lại một lần: một lần kết nối chậm lúc nhiều bài chạy cùng lúc không phải là máy
+                chết, mà nếu coi là chết thì mọi lời gọi (cả của các bài khác) bị chuyển sang Gemini ba phút."""
+                for attempt in (1, 2):
+                    try:
+                        return await client.post(
+                            f"{base}/v1/chat/completions",
+                            json=data,
+                            headers={"Authorization": f"Bearer {key}"} if key else {},
+                        )
+                    except (httpx.ConnectError, httpx.ConnectTimeout):
+                        if attempt == 2:
+                            raise
+                        await asyncio.sleep(1.0)
 
             resp = await _post(body)
             fmt = body.get("response_format") or {}
@@ -81,7 +92,13 @@ async def _primary_host_completion(
                 body["response_format"] = {"type": "json_object"}
                 resp = await _post(body)
             resp.raise_for_status()
-            text = ((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            data = resp.json()
+            choice = (data.get("choices") or [{}])[0]
+            # "length" means the reply was cut at max_tokens; it is logged (finish_reason) to measure, not retried:
+            # asking again with twice the budget made a deck take minutes longer with no measured gain (12/12).
+            text = (choice.get("message") or {}).get("content") or ""
+            finish = str(choice.get("finish_reason") or "")
+            used = int(((data.get("usage") or {}).get("completion_tokens")) or 0)
         _PRIMARY_HOST_FAILURES[0] = 0
         if text.strip():
             status = "success"
@@ -104,6 +121,7 @@ async def _primary_host_completion(
                 owner, purpose=purpose, provider="primary", model=str(body.get("model") or ""),
                 started_at=started, status=status, max_tokens=int(body.get("max_tokens") or 0),
                 json_mode=bool(body.get("response_format")), error=error,
+                finish_reason=finish, completion_tokens=used,
             )
     return None
 
@@ -141,6 +159,7 @@ class LLMClientMixin:
         json_mode: bool = False,
         provider: str = "auto",
         call_purpose: str | None = None,
+        json_schema: Dict[str, Any] | None = None,
     ) -> str:
         """Một lời gọi AI, trả về chữ.
 
@@ -162,7 +181,12 @@ class LLMClientMixin:
                 "stream": False,
             }
             if json_mode:
-                payload["response_format"] = {"type": "json_object"}
+                # A schema makes the self-hosted server generate only valid shapes (exact slide count, bullet limits);
+                # a host that rejects it is asked again as plain JSON, and Gemini never receives it.
+                payload["response_format"] = (
+                    {"type": "json_schema", "json_schema": {"name": "result", "schema": json_schema}}
+                    if json_schema else {"type": "json_object"}
+                )
             primary_text = await _primary_host_completion(payload, owner=self, purpose=purpose)
             if primary_text is not None:
                 return primary_text

@@ -74,7 +74,7 @@ class DeckCoherenceTest(unittest.IsolatedAsyncioTestCase):
             ],
         }
         extractor = FakeExtractor([
-            {"score": 6.0, "issues": [{"index": 1, "type": "weak_support", "severity": "high", "instruction": "Add evidence."}]},
+            {"score": 6.0, "issues": [{"index": 1, "type": "unsupported_claim", "severity": "high", "instruction": "Add evidence."}]},
             {"slides": [{"index": 1, "title": "Evidence", "bullets": ["First repair."], "notes": "Explain."}]},
             {"score": 7.0, "issues": [{"index": 1, "type": "incomplete_coverage", "severity": "medium", "instruction": "Complete the evidence chain."}]},
             {"slides": [{"index": 1, "title": "Evidence", "bullets": ["Complete evidence chain."], "notes": "Explain the result."}]},

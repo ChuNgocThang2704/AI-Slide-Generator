@@ -398,7 +398,9 @@ async def review_visual_data_specs(
         review_rule = (
             "PASS only if the chart spec is supported by explicit numeric data in the raw input or slide, "
             "and there is clear chart/data intent or a clearly comparable numeric set. Reject if values or labels are inferred from prose, "
-            "if there are fewer than two meaningful numeric points, or if a table would be more appropriate."
+            "if there are fewer than two meaningful numeric points, if a table would be more appropriate, if a label is "
+            "not one distinct measured item the input names, or if two labels repeat the same measurement under different "
+            "names (one figure shown as two bars)."
         )
     else:
         review_rule = (

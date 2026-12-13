@@ -74,6 +74,33 @@ def _structure_problems(plan: Any, max_slides: int, language: str) -> List[str]:
     return problems
 
 
+def _is_closing(item: Dict[str, Any]) -> bool:
+    return str(item.get("layout_hint") or "").strip().lower() in _CLOSING_LAYOUTS
+
+
+def _closing_moved_last(plan: Any) -> Any:
+    """Asked to add a slide "at the end", the model puts it after the closing slide; the outline is then refused
+    for a closing slide in the middle although the change itself is right. One closing slide before the last
+    position goes back to the end, and the slide numbers the requirements point to follow it."""
+    outline = plan.get("outline") if isinstance(plan, dict) else None
+    if not isinstance(outline, list) or len(outline) < 3 or not all(isinstance(item, dict) for item in outline):
+        return plan
+    closings = [position for position, item in enumerate(outline[1:], start=1) if _is_closing(item)]
+    if len(closings) != 1 or closings[0] == len(outline) - 1:
+        return plan
+    moved = closings[0]
+    order = [*range(moved), *range(moved + 1, len(outline)), moved]
+    renumber = {old + 1: new + 1 for new, old in enumerate(order)}
+    plan["outline"] = [outline[old] for old in order]
+    for requirement in plan.get("requirement_spec") or []:
+        if isinstance(requirement, dict) and isinstance(requirement.get("assigned_slide_indices"), list):
+            requirement["assigned_slide_indices"] = [
+                renumber.get(value, value) if isinstance(value, int) else value
+                for value in requirement["assigned_slide_indices"]
+            ]
+    return plan
+
+
 def _acceptable(plan: Any, max_slides: int) -> bool:
     """Dàn ý dùng được: có từ 2 đến `max_slides` mục và đúng khuôn dàn ý thuyết trình."""
     length = _length_of(plan)
@@ -131,7 +158,7 @@ async def revise_outline(
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     budget = min(9000, 1800 + max_slides * 300)
     raw = await content_extractor._llm_completion_plain_text(messages, max_tokens=budget, temperature=0.1, json_mode=True)
-    revised = parse_json_response(raw)
+    revised = _closing_moved_last(parse_json_response(raw))
     problems = _structure_problems(revised, max_slides, language)
     if problems:
         print(f"[outline_revision] revised outline problems: {problems}")
@@ -144,9 +171,9 @@ async def revise_outline(
                 f"change and keep every other slide. {_ROLE_CONTRACT}Return JSON only."
             )},
         ]
-        repaired = parse_json_response(
+        repaired = _closing_moved_last(parse_json_response(
             await content_extractor._llm_completion_plain_text(repair, max_tokens=budget, temperature=0.0, json_mode=True)
-        )
+        ))
         remaining = _structure_problems(repaired, max_slides, language)
         candidates = [
             (len(found), order, candidate)

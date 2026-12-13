@@ -225,6 +225,30 @@ def same_content_similarity(model_name: str) -> float:
     return 0.88 if "bge-m3" in str(model_name or "").lower() else 0.92
 
 
+# Most chunks given to the embedding model per search. The model runs on the worker's CPU at roughly one chunk per
+# second or slower, so embedding a whole textbook (621 chunks for the 406-page physics book) took more than 15 minutes and
+# held the CPU every other deck needed. The candidates are the best keyword matches plus an even sample of the rest,
+# so a page that matches the request only in meaning, not in words, can still be found.
+_SEMANTIC_CANDIDATES = 96
+_KEYWORD_SHARE = 2 / 3
+
+
+def _semantic_candidates(bm25: Sequence[float], limit: int = _SEMANTIC_CANDIDATES) -> List[int]:
+    """Chỉ số các đoạn đưa vào mô hình nhúng: tất cả khi tài liệu ngắn; còn lại là các đoạn khớp từ khoá nhất cộng
+    một mẫu rải đều toàn tài liệu, theo thứ tự trong tài liệu."""
+    total = len(bm25)
+    if total <= limit:
+        return list(range(total))
+    keyword = [index for index in sorted(range(total), key=lambda i: bm25[i], reverse=True) if bm25[index] > 0]
+    chosen = set(keyword[: int(limit * _KEYWORD_SHARE)])
+    rest = [index for index in range(total) if index not in chosen]
+    room = limit - len(chosen)
+    if room > 0 and rest:
+        step = len(rest) / room
+        chosen.update(rest[int(position * step)] for position in range(min(room, len(rest))))
+    return sorted(chosen)
+
+
 class HybridSourceRetriever:
     """Tìm các trang tài liệu liên quan tới yêu cầu bằng BM25 kết hợp vector nhúng (gộp thứ hạng bằng RRF)."""
     def __init__(
@@ -256,15 +280,21 @@ class HybridSourceRetriever:
         if self.semantic_enabled:
             try:
                 embed = self.embedder or _default_embedder(self.model_name)
+                candidates = _semantic_candidates(bm25)
                 if "e5" in self.model_name.lower() and self.embedder is None:
                     embedding_inputs = [f"query: {query}"] + [
-                        f"passage: {chunk.text}" for chunk in chunks
+                        f"passage: {chunks[index].text}" for index in candidates
                     ]
                 else:
-                    embedding_inputs = [query] + [chunk.text for chunk in chunks]
+                    embedding_inputs = [query] + [chunks[index].text for index in candidates]
                 vectors = list(embed(embedding_inputs))
-                if len(vectors) == len(chunks) + 1:
-                    semantic = [_cosine(vectors[0], vector) for vector in vectors[1:]]
+                if len(vectors) == len(candidates) + 1:
+                    # Chunks outside the candidates get no semantic score (0): they still rank by BM25.
+                    semantic = [0.0] * len(chunks)
+                    for index, vector in zip(candidates, vectors[1:]):
+                        semantic[index] = _cosine(vectors[0], vector)
+                    if len(candidates) < len(chunks):
+                        print(f"[source_retrieval] embedded {len(candidates)} of {len(chunks)} chunks")
             except Exception as exc:
                 print(f"[source_retrieval] embedding unavailable; BM25 only: {exc}")
 
@@ -301,7 +331,7 @@ class HybridSourceRetriever:
         if semantic is not None and len(semantic) > 1:
             # E5 cosine values are often all high. Relevance is trustworthy only
             # when the query separates the best chunks from the rest.
-            ordered_semantic = sorted(semantic, reverse=True)
+            ordered_semantic = sorted((value for value in semantic if value), reverse=True) or [0.0]
             baseline = ordered_semantic[min(len(ordered_semantic) - 1, max(1, len(ordered_semantic) // 2))]
             semantic_spread = ordered_semantic[0] - baseline
             semantic_signal = max(0.0, min(1.0, (semantic_spread - 0.015) / 0.08))
