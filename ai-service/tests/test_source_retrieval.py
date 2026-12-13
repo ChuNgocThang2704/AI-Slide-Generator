@@ -96,8 +96,11 @@ class SourceRetrievalTests(unittest.TestCase):
                 )
             )
 
+        # The AI sees the whole document's overview (so a wrong search cannot hide the right pages) and the search's
+        # pages as hints.
+        self.assertIn("PAGE 1:", seen_prompt["text"])
         self.assertIn("PAGE 15:", seen_prompt["text"])
-        self.assertNotIn("PAGE 1:", seen_prompt["text"])
+        self.assertIn("(hints only): 3, 7, 15, 16", seen_prompt["text"])
         self.assertIn("Parameters are local", excerpt)
         self.assertIn("Fruitful functions", excerpt)
         self.assertNotIn("Script mode", excerpt)

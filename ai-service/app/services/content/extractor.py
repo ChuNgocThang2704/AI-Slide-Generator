@@ -37,16 +37,17 @@ from services.deck.lecture_mode import (
     excerpt_across_document,
     excerpt_from_source_pages,
     has_source_pages,
-    select_relevant_source_excerpt,
     with_section_markers,
     without_section_markers,
 )
 from services.content.image_extraction import ImageExtractionMixin
 from services.deck.presentation_mode import classify_presentation_mode, lock_presentation_mode
 from services.source.retrieval import retrieve_source_pages
+from services.source.condense import condense_document, document_overview, source_budget
 from services.deck.outline_first import OutlineReady, generate_outline_first_deck
 from services.llm.telemetry import infer_call_purpose
 from services.content.request_reading import read_request
+from services.source.reference_lookup import wikipedia_reference
 from services.deck.generation_context import GenerationContext, GenerationMode, bind_legacy_extractor_state
 from services.deck.writing_style import style_rule
 
@@ -66,6 +67,9 @@ from core.config import (
     SOURCE_RETRIEVAL_MAX_PAGES,
     LLM_PRIMARY_GUIDED_JSON,
 )
+
+# A typed text longer than this is pasted material, not the user's request: it is not repeated as the instruction.
+_TYPED_REQUEST_MAX_CHARS = 3000
 
 _DECK_LANG_RULE = (
     "LANGUAGE: Match the source: English input → English slides; Vietnamese → Vietnamese. "
@@ -122,46 +126,11 @@ class ContentExtractor(
         self._lecture_mode: bool = False
         self._source_content: str = ""
         self._focused_source_content: str = ""
-        # Tiến độ extract (progress_cb): đếm mỗi lần vLLM trả JSON hợp lệ.
-        self._extract_progress: Optional[Dict[str, Any]] = None
         self._generation_context = GenerationContext()
 
     def _set_generation_context(self, context: GenerationContext) -> None:
         """Lưu thông tin của yêu cầu hiện tại và đồng bộ sang các thuộc tính cũ của extractor."""
         bind_legacy_extractor_state(self, context)
-
-    async def _progress_track_bump(self) -> None:
-        """Tăng tiến độ (done/total) sau mỗi lần gọi LLM thành công + parse JSON OK."""
-        st = self._extract_progress
-        if not st:
-            return
-        st["done"] = int(st["done"]) + 1
-        d = st["done"]
-        t = max(int(st["total"]), d + 1)
-        st["total"] = t
-        await st["cb"](d, t)
-
-    def _progress_track_begin(
-        self, cb: Callable[[int, int], Awaitable[None]]
-    ) -> None:
-        """Ước lượng ban đầu 18 bước; total tự giãn nếu pipeline gọi nhiều LLM hơn."""
-        self._extract_progress = {"cb": cb, "done": 0, "total": 18}
-
-    async def _progress_track_finalize(self) -> None:
-        """Chốt done=total trong đoạn [0,1] để callback map lên 100% của phase extract."""
-        st = self._extract_progress
-        if not st:
-            return
-        d = int(st["done"])
-        t = max(int(st["total"]), d)
-        if d == 0:
-            await st["cb"](1, 1)
-        else:
-            await st["cb"](t, t)
-
-    def _progress_track_clear(self) -> None:
-        """Xoá bộ đếm tiến độ."""
-        self._extract_progress = None
 
     def _detect_output_language_hint(self, text: str) -> str:
         """'vi' | 'en' | 'auto': đoạn chữ này được viết bằng tiếng gì, đoán theo dấu tiếng Việt.
@@ -200,11 +169,42 @@ class ContentExtractor(
                 return without_section_markers(await self._focus_document_pages(marked, instruction, max_chars=max_chars))
         return await self._focus_document_pages(source, instruction, max_chars=max_chars)
 
+    async def _covers_whole_document(self, source: str, instruction: str) -> bool:
+        """AI đọc lời dặn và mục lục rải đều cả tài liệu, rồi trả lời yêu cầu dùng cả tài liệu hay chỉ một phần.
+
+        Hỏi trước khi tìm trang: hỏi sau thì AI chỉ thấy mục lục của các trang đã tìm được và luôn chọn một phần."""
+        overview = document_overview(source)
+        if not overview:
+            return False
+        messages = [
+            {"role": "system", "content": (
+                "You decide how much of an attached document a presentation request uses. Understand the request "
+                "semantically even when it and the document use different languages. whole_document is true when the "
+                "topic of the request is the main subject of the document, for example a lecture, summary or "
+                "presentation based on the attached document, even when the request also asks to stress some points. "
+                "It is false only when the request asks for a part narrower than the document's main subject: one "
+                "chapter, period, event or sub-topic. Return JSON only: {\"whole_document\":true|false}."
+            )},
+            {"role": "user", "content": f"USER REQUEST:\n{instruction}\n\nDOCUMENT OVERVIEW (first words of pages):\n{overview}"},
+        ]
+        try:
+            reply = await self._llm_completion_plain_text(messages, max_tokens=60, temperature=0.0, json_mode=True)
+        except Exception as exc:
+            print(f"[pipeline] whole-document check failed: {exc}")
+            return False
+        decision = self._parse_json_response(reply) or {}
+        return decision.get("whole_document") is True
+
     async def _focus_document_pages(self, source: str, instruction: str, *, max_chars: int) -> str:
-        """Phần việc của `_focus_document_scope` trên văn bản đã có dấu trang: tìm trang liên quan, nhờ AI chọn, cắt."""
+        """Phần việc của `_focus_document_scope` trên văn bản đã có dấu trang: tìm trang liên quan, nhờ AI chọn, cắt.
+
+        Tài liệu dài hơn lượng được đọc mà yêu cầu dùng cả tài liệu thì không tìm trang mà tóm tắt từng phần."""
         retrieval = None
         retrieval_candidates = ""
         fits = len(source) <= max_chars
+        if not fits and self.llm_available and await self._covers_whole_document(source, instruction):
+            print("[pipeline] request covers the whole document; condensing every part")
+            return await condense_document(self, source, max_chars=max_chars)
         if SOURCE_RETRIEVAL_ENABLED and not fits:
             try:
                 retrieval = await asyncio.to_thread(
@@ -241,7 +241,16 @@ class ContentExtractor(
             except Exception as exc:
                 print(f"[pipeline] source retrieval failed: {exc}")
 
-        page_index = build_source_page_index(retrieval_candidates or source)
+        # The AI chooses from an overview of the whole document, with the search's pages as hints: choosing among the
+        # search's pages only kept a wrong search (the end of a 406-page book for its first chapter, 13/12).
+        if retrieval_candidates and retrieval is not None:
+            page_index = (
+                document_overview(source)
+                + "\n\nPAGES A KEYWORD AND MEANING SEARCH FOUND (hints only): "
+                + ", ".join(str(page) for page in retrieval.pages)
+            )
+        else:
+            page_index = build_source_page_index(source)
         if page_index and self.llm_available:
             messages = [
                 {
@@ -282,8 +291,8 @@ class ContentExtractor(
                 if decision.get("whole_document") is True:
                     # A lecture on the whole document keeps every part of it, each shortened to fit, instead of a
                     # few pages or only the beginning of the file.
-                    print("[pipeline] request covers the whole document; keeping every part, shortened to fit")
-                    return source if fits else excerpt_across_document(source, max_chars=max_chars)
+                    print("[pipeline] request covers the whole document; keeping every part")
+                    return source if fits else await condense_document(self, source, max_chars=max_chars)
                 raw_pages = decision.get("pages") or []
                 confidence = float(decision.get("confidence") or 0.0)
                 selected_pages = sorted(
@@ -294,6 +303,13 @@ class ContentExtractor(
                     }
                 )
                 if selected_pages and confidence >= 0.55:
+                    # The overview shows every second or third page of a long book, so the AI picks 6, 9, 11, 14: the
+                    # pages between two close picks belong to the same part and are kept too.
+                    filled = set(selected_pages)
+                    for low, high in zip(selected_pages, selected_pages[1:]):
+                        if high - low <= 4:
+                            filled.update(range(low, high))
+                    selected_pages = sorted(filled)
                     focused = excerpt_from_source_pages(
                         source,
                         selected_pages,
@@ -306,10 +322,7 @@ class ContentExtractor(
                             f"pages={selected_pages} confidence={confidence:.2f}"
                         )
                         return focused
-                print(
-                    "[pipeline] AI semantic scope was uncertain; "
-                    "using lexical fallback"
-                )
+                print("[pipeline] AI semantic scope was uncertain")
             except Exception as exc:
                 print(f"[pipeline] AI semantic scope failed: {exc}")
 
@@ -329,21 +342,9 @@ class ContentExtractor(
                 include_neighbors=True,
             )
 
-        return select_relevant_source_excerpt(
-            source,
-            instruction,
-            max_chars=max_chars,
-        )
-
-    @staticmethod
-    def _fold_language_text(text: str) -> str:
-        """Bỏ dấu, đổi đ thành d, viết thường và gọn khoảng trắng để so sánh chữ."""
-        import unicodedata
-        s = unicodedata.normalize("NFD", str(text or ""))
-        s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
-        s = s.replace("đ", "d").replace("Đ", "D").lower()
-        s = s.replace("\u0111", "d").replace("\u0110", "D").lower()
-        return re.sub(r"\s+", " ", s)
+        # AI không chắc phần nào và cũng không có trang tìm theo nghĩa đủ tin cậy: giữ mọi phần của tài liệu, mỗi
+        # phần rút ngắn cho vừa, thay vì đoán phần cần lấy bằng cách đếm từ trùng với lời nhờ.
+        return excerpt_across_document(source, max_chars=max_chars)
 
     def _output_language_instruction(self) -> str:
         """Câu bắt buộc về ngôn ngữ của bài, đưa vào prompt."""
@@ -375,7 +376,7 @@ class ContentExtractor(
             return "\n\nReminder: all titles and bullets must be in English."
         return ""
 
-    async def _generate_content_from_prompt(self, prompt: str, target_slides: int) -> str:
+    async def _generate_content_from_prompt(self, prompt: str, target_slides: int, reference: str = "") -> str:
         """Sử dụng LLM để sinh ra một tài liệu chi tiết từ câu lệnh của người dùng."""
         system_msg = (
             "You are an expert content writer and researcher.\n\n"
@@ -406,9 +407,19 @@ class ContentExtractor(
             "\n\n"
             + self._output_language_instruction()
         )
+        if reference:
+            # Names, dates and figures come from the encyclopedia articles, not the model's memory, which gets them
+            # wrong (Cách mạng tháng Tám: Hà Nội 13-16/8 across 20 drafts, never 19/8).
+            system_msg += (
+                "\n\nREFERENCE: the user message ends with encyclopedia articles on the topic. Take every name, date, "
+                "place, figure and sequence of events from them; where your memory differs, the reference is right. "
+                "Do not add a precise fact that is in neither the prompt nor the reference. Write in your own words; "
+                "never mention Wikipedia or the reference in the text."
+            )
+        user = f"Prompt:\n{prompt}" + (f"\n\nReference articles:\n{reference}" if reference else "")
         messages = [
             {"role": "system", "content": system_msg},
-            {"role": "user", "content": f"Prompt:\n{prompt}"}
+            {"role": "user", "content": user}
         ]
         # Set a high max_tokens to prevent truncation of the generated document.
         return await self._llm_completion_plain_text(
@@ -422,7 +433,6 @@ class ContentExtractor(
         raw_content: str,
         target_slides_override: Optional[int] = None,
         force_exact_slide_count: bool = False,
-        progress_cb: Optional[Callable[[int, int], Awaitable[None]]] = None,
         should_stop: Optional[Callable[[], Awaitable[bool]]] = None,
         user_instruction: Optional[str] = None,
         doc_title_hint: Optional[str] = None,
@@ -443,7 +453,7 @@ class ContentExtractor(
           7. Chọn tiêu đề cho cả bài.
         Không có mô hình AI nào được cấu hình thì báo lỗi ngay.
 
-        progress_cb(done, total): báo tiến độ, worker đổi thành khoảng 30–70% của cả công việc.
+        Tiến độ không báo ở đây: task tự tính theo từng lời gọi AI (tasks/progress.py).
 
         Trả về {"title": ..., "slides": [{"title", "bullets", "notes", ...}], ...}. Bài đi qua dàn ý có
         `_outline_locked = True`: các bước sau chỉ sửa chữ, không đổi số slide hay thứ tự.
@@ -459,6 +469,11 @@ class ContentExtractor(
             force_exact_slide_count=force_exact_slide_count,
         )
         self._set_generation_context(context)
+        typed = str(raw_content or "").strip()
+        # What the user typed is their own words (the request with its purpose brief), whether the AI later reads it
+        # as a request or as material: a report request carrying its figures counts as material. An uploaded file is
+        # never the user's words, and a long paste is material that would only be repeated as an instruction.
+        self._typed_request = typed if not source_is_document and len(typed) <= _TYPED_REQUEST_MAX_CHARS else ""
         approved = getattr(self, "_approved_outline", None)
         if isinstance(approved, dict) and approved.get("plan"):
             return await self._author_from_approved_outline(approved, raw_content)
@@ -508,7 +523,6 @@ class ContentExtractor(
                 target_slides=target_slides,
                 target_slides_override=target_slides_override,
                 force_exact_slide_count=force_exact_slide_count,
-                progress_cb=progress_cb,
                 should_stop=should_stop,
                 source_is_document=source_is_document,
             )
@@ -525,7 +539,6 @@ class ContentExtractor(
         target_slides: int,
         target_slides_override: Optional[int],
         force_exact_slide_count: bool,
-        progress_cb: Optional[Callable[[int, int], Awaitable[None]]],
         should_stop: Optional[Callable[[], Awaitable[bool]]],
         source_is_document: bool,
     ) -> Dict[str, Any]:
@@ -535,6 +548,7 @@ class ContentExtractor(
         bắt đầu): ghi bản cũ đè lên sẽ xoá những gì đã ghi sau đó, như chế độ người dùng chọn hay ngôn ngữ của bài.
         """
         del context  # the starting snapshot; always evolve the current context instead
+        self._reference_text = ""
         reading = await read_request(self, raw_content, self._user_instruction, source_is_document)
         original_language_hint = reading["language"]
         if original_language_hint in ("vi", "en"):
@@ -551,8 +565,6 @@ class ContentExtractor(
             structured = self._normalize_structured_content(explicit_deck)
             if force_exact_slide_count and target_slides_override:
                 structured = await self._force_slide_count_exact(structured, target_slides_override)
-            if progress_cb:
-                await progress_cb(1, 1)
             return self._finalize_presentation_mode(structured)
 
         # Nếu đầu vào là câu lệnh ngắn/dàn ý, tự động sinh nội dung chi tiết trước
@@ -567,7 +579,7 @@ class ContentExtractor(
                 focused_content = await self._focus_document_scope(
                     raw_content,
                     self._user_instruction,
-                    max_chars=30000,
+                    max_chars=source_budget(target_slides_override),
                 )
                 if focused_content and len(focused_content) < len(raw_content):
                     print(
@@ -582,10 +594,13 @@ class ContentExtractor(
 
         if self.llm_available and not self._is_document_mode and PREDRAFT_FROM_PROMPT:
             print(f"Detected prompt/outline input. Pre-generating detailed content for {target_slides} slides...")
-            if progress_cb:
-                await progress_cb(1, 18)
             try:
-                generated_doc = await self._generate_content_from_prompt(raw_content, target_slides)
+                self._reference_text = await wikipedia_reference(
+                    self, self._user_instruction or raw_content, self._slide_lang_hint
+                )
+                generated_doc = await self._generate_content_from_prompt(
+                    raw_content, target_slides, self._reference_text
+                )
                 if generated_doc and len(generated_doc.strip()) > 50:
                     raw_content = generated_doc
                     self._is_document_mode = False  # generated doc treated as prompt output
@@ -608,54 +623,52 @@ class ContentExtractor(
                 "Chưa cấu hình mô hình AI: đặt LLM_PRIMARY_BASE_URL (máy tự host) hoặc GEMINI_API_KEY."
             )
 
-        if progress_cb:
-            self._progress_track_begin(progress_cb)
-        try:
-            # Tài liệu dài: chia phần và lập kế hoạch nội dung trước (vẫn dùng dàn ý khoá ở cuối).
-            # Nếu content quá dài, dùng chunking.
-            if len(raw_content) > LLM_CHUNK_THRESHOLD:
-                print(
-                    f"Content long ({len(raw_content)} chars > {LLM_CHUNK_THRESHOLD}), "
-                    "using chunking strategy"
-                )
-                structured = await self._extract_with_chunking(
-                    raw_content,
-                    should_stop=should_stop,
-                    target_slides_override=target_slides_override,
-                )
-                structured["title"] = self._resolve_deck_title(structured.get("title"), self._doc_title_hint)
-                return self._finalize_presentation_mode(structured)
-
-            if should_stop and await should_stop():
-                raise TaskCancelledError("Task cancelled by user")
-
-            # Short content goes straight to the slide pipeline without a summary call.
-            merged_summary: Dict[str, str]
-            print("Short content: skip summarize; merged body → pipeline")
-            merged_summary = self._merged_body_from_raw(raw_content)
-            slide_plan = self._estimate_reduce_slide_plan([], merged_summary["content"])
-            target_slides = int(target_slides_override or slide_plan.get("target") or 10)
-
-            # Tài liệu ngắn: lập dàn ý và viết bài ngay.
-            print(f"[outline_first] planning exact {target_slides}-slide deck")
-            planned = await self._write_outline_first(
-                source_text=merged_summary["content"],
-                user_instruction=self._user_instruction,
-                target_slides=target_slides,
-                presentation_mode=self._presentation_mode,
-                language=getattr(self, "_slide_lang_hint", "auto") or "auto",
+        # Tài liệu dài: chia phần và lập kế hoạch nội dung trước (vẫn dùng dàn ý khoá ở cuối).
+        # Nếu content quá dài, dùng chunking.
+        # A document already brought within what the model reads (pages chosen, or condensed) is not summarised a
+        # second time by the chunking strategy.
+        if len(raw_content) > max(LLM_CHUNK_THRESHOLD, source_budget(target_slides_override)):
+            print(
+                f"Content long ({len(raw_content)} chars > {LLM_CHUNK_THRESHOLD}), "
+                "using chunking strategy"
             )
-            structured = copy.deepcopy(planned)
-            structured["requirement_spec"] = planned.get("requirement_spec") or []
-            structured["locked_outline"] = planned.get("locked_outline") or []
-            structured["_outline_locked"] = True
-            print("[outline_first] outline locked and deck authored")
+            structured = await self._extract_with_chunking(
+                raw_content,
+                should_stop=should_stop,
+                target_slides_override=target_slides_override,
+            )
             structured["title"] = self._resolve_deck_title(structured.get("title"), self._doc_title_hint)
             return self._finalize_presentation_mode(structured)
-        finally:
-            if progress_cb:
-                await self._progress_track_finalize()
-                self._progress_track_clear()
+
+        if should_stop and await should_stop():
+            raise TaskCancelledError("Task cancelled by user")
+
+        # Short content goes straight to the slide pipeline without a summary call.
+        merged_summary: Dict[str, str]
+        print("Short content: skip summarize; merged body → pipeline")
+        merged_summary = self._merged_body_from_raw(raw_content)
+        slide_plan = self._estimate_reduce_slide_plan([], merged_summary["content"])
+        target_slides = int(target_slides_override or slide_plan.get("target") or 10)
+
+        # Tài liệu ngắn: lập dàn ý và viết bài ngay.
+        print(f"[outline_first] planning exact {target_slides}-slide deck")
+        planned = await self._write_outline_first(
+            source_text=merged_summary["content"],
+            user_instruction=self._user_instruction,
+            target_slides=target_slides,
+            presentation_mode=self._presentation_mode,
+            language=getattr(self, "_slide_lang_hint", "auto") or "auto",
+            # A typed request becomes a drafted document before planning; the planner and its checks need the
+            # words the user actually typed.
+            request=self._typed_request,
+        )
+        structured = copy.deepcopy(planned)
+        structured["requirement_spec"] = planned.get("requirement_spec") or []
+        structured["locked_outline"] = planned.get("locked_outline") or []
+        structured["_outline_locked"] = True
+        print("[outline_first] outline locked and deck authored")
+        structured["title"] = self._resolve_deck_title(structured.get("title"), self._doc_title_hint)
+        return self._finalize_presentation_mode(structured)
 
     async def _write_outline_first(self, **kwargs: Any) -> Dict[str, Any]:
         """Lập dàn ý rồi viết bài (deck/outline_first.py), có một lần thử lại.
@@ -716,6 +729,7 @@ class ContentExtractor(
             language=self._slide_lang_hint,
             content_plan=content_plan,
             approved_plan=approved["plan"],
+            request=getattr(self, "_typed_request", ""),
         )
         structured = copy.deepcopy(planned)
         if content_plan:
@@ -828,7 +842,6 @@ class ContentExtractor(
             preview = (result_text or "")[:900].replace("\n", " ")
             print(f"No valid JSON parsed. finish_reason={finish_reason!r} Preview: {preview!r}")
             raise ValueError("No valid JSON found in model response")
-        await self._progress_track_bump()
         return parsed
 
     def _parse_json_response(self, result_text: str) -> Optional[Dict[str, Any]]:

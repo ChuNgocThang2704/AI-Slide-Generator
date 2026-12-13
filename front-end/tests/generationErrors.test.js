@@ -10,6 +10,15 @@ test('plan length limit names the numbers and offers an upgrade', () => {
   assert.match(info.detail, /Miễn phí/);
 });
 
+test('top plan is told to upload one chapter, with pages and no upgrade dead end', () => {
+  const info = explainGenerationError('Do dai noi dung vuot qua gioi han cua goi ULTRA (438798 > 350000 ky tu).');
+  assert.equal(info.action, null);
+  assert.match(info.detail, /274 trang/);
+  assert.match(info.detail, /219 trang/);
+  assert.match(info.detail, /một chương/);
+  assert.doesNotMatch(info.detail, /nâng cấp/);
+});
+
 test('daily limit, translated or raw, is a clear limit message', () => {
   for (const raw of ['Daily slide generation limit reached', 'Bạn đã dùng hết lượt tạo slide hôm nay']) {
     const info = explainGenerationError(raw);

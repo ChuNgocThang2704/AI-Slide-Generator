@@ -45,11 +45,14 @@ PLANNER_INTENT_RULES = (
 
 PLANNER_INTENT_SHAPE = (
     ",\"intent\":{\"add_slides\":{\"count\":0,\"after_slide\":null},\"delete_slides\":[],\"titles\":[],"
-    "\"visuals\":[],\"edit_slides\":[],\"keep_slides\":[],\"total_slides\":null,\"language\":null,"
+    "\"visuals\":[{\"slide\":number,\"visual\":\"table|chart|image|none\",\"chart_type\":\"bar|line|pie|null\",\"keep_text\":false}],\"edit_slides\":[],\"keep_slides\":[],\"total_slides\":null,\"language\":null,"
     "\"translate_only\":false,\"bullet_count\":null,\"removes_content\":false}"
 )
 
 _CHART_TYPES = {"bar", "line", "pie"}
+# The model names the kind in its own words ("column" for "biểu đồ cột"); unknown, the requested change was lost.
+_CHART_ALIASES = {"column": "bar", "columns": "bar", "bar_chart": "bar", "histogram": "bar", "area": "line",
+                  "line_chart": "line", "donut": "pie", "doughnut": "pie", "pie_chart": "pie"}
 _VISUALS = {"table", "chart", "image", "none"}
 _MAX_TOTAL_SLIDES = 60
 
@@ -143,7 +146,8 @@ def parse_intent(raw: Any, slide_count: int) -> RevisionIntent:
         if not number or not 1 <= number <= final_count or visual not in _VISUALS:
             continue
         intent.visuals[number - 1] = visual
-        chart_type = str(item.get("chart_type") or "").strip().lower()
+        chart_type = str(item.get("chart_type") or "").strip().lower().replace(" ", "_").replace("-", "_")
+        chart_type = _CHART_ALIASES.get(chart_type, chart_type)
         if visual == "chart" and chart_type in _CHART_TYPES:
             intent.chart_types[number - 1] = chart_type
         intent.keep_text[number - 1] = bool(item.get("keep_text"))

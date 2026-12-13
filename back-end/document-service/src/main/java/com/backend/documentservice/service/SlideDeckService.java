@@ -171,6 +171,10 @@ public class SlideDeckService {
         sb.append('\u0001');
         if (chart != null && chart.isObject()) {
             JsonNode series = chart.hasNonNull("series") ? chart.path("series") : chart.path("datasets");
+            // The kind is part of the content: "make it a bar chart" keeps the data, and without the kind
+            // the slide matched its old page and got its old line chart back.
+            String kind = chart.hasNonNull("chart_type") ? chart.path("chart_type").asText("") : chart.path("type").asText("");
+            sb.append(kind).append('\u0003');
             sb.append(chart.path("labels").toString()).append(series.toString());
         }
         return sb.toString();
@@ -291,6 +295,11 @@ public class SlideDeckService {
                             .chart(unchanged.getChart())
                             .imageUrl(unchanged.getImageUrl())
                             .layout(unchanged.getLayout());
+                    // Same text but a new picture: the revision replaced only the image ("đổi ảnh slide 3"),
+                    // which the text signature cannot see, so the new picture is kept instead of the old one.
+                    if (imageUrl != null && !imageUrl.isBlank() && !imageUrl.equals(unchanged.getImageUrl())) {
+                        builder.imageUrl(imageUrl);
+                    }
                 }
                 slidePagesToSave.add(builder.build());
             } catch (Exception e) {

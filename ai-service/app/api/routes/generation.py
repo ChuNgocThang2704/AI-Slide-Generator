@@ -19,7 +19,7 @@ from schemas.generation import (
     AdoptResult, AdoptSlideSpecRequest, GenerateSlideSpecRequest, OutlineRevision, ReviseOutlineRequest,
 )
 from services.content.factory import new_task_extractor
-from services.content.request_reading import read_requested_slide_count
+from services.content.request_reading import read_requested_slide_count, read_supported_slide_count
 from services.deck.outline_review import approved_outline_for
 from services.deck.outline_revision import revise_outline_task
 from services.deck.spec_payload import (
@@ -27,7 +27,6 @@ from services.deck.spec_payload import (
     build_slide_spec_payload,
     structured_content_from_spec_payload,
 )
-from services.quality.grounding_policy import sparse_document_slide_cap
 from services.source.plan_limits import (
     form_wants_slide_images,
     plan_slide_maximum,
@@ -99,11 +98,13 @@ async def generate_slide_spec(
         requested_count = await read_requested_slide_count(new_task_extractor(task_id), validated_instruction)
     target_slides, _ = validate_plan_limits(form.plan, requested_count, raw_content=raw_content)
     slide_count_notice: Optional[str] = None
-    if file_content and target_slides:
+    reduced_from: Optional[int] = None  # số slide người dùng xin, khi tài liệu chỉ đủ cho ít hơn
+    if file_content and target_slides and not approved_outline:
         # Tài liệu ít dữ kiện không đủ cho nhiều slide mà không lặp hay bịa thêm: giảm số slide và báo lý do.
         requested = target_slides
-        target_slides = sparse_document_slide_cap(raw_content, target_slides)
+        target_slides = await read_supported_slide_count(new_task_extractor(task_id), raw_content, target_slides)
         if target_slides < requested:
+            reduced_from = requested
             slide_count_notice = (
                 f"Tài liệu nguồn không có đủ dữ kiện để tạo {requested} slide như yêu cầu "
                 f"mà không lặp lại hoặc bịa thêm nội dung, nên hệ thống đã tạo {target_slides} slide."
@@ -127,6 +128,7 @@ async def generate_slide_spec(
         "source_file_path": source_file_path,
         "source_is_document": bool(file_content),
         "slide_count_notice": slide_count_notice,
+        "reduced_from_slides": reduced_from,
         "mode": chosen_mode,
         "outline_only": outline_only_flag,
         "approved_outline": approved_outline,

@@ -1,24 +1,18 @@
 """Normalize và build table specs cho slide (PPTX + JSON spec)."""
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, List, Optional, Set
 
 from services.images.validation import _write_debug_json as _write_debug_json_base
 from services.visuals.charts import chart_intent_from_slide
 from services.visuals.data_review import review_visual_data_specs
+from services.llm.json_utils import parse_json_response
 from services.quality.slide_text import fold_text
 _MAX_COLS = 8
 _MAX_DATA_ROWS = 12
 _MAX_CELL_CHARS = 120
-_COMPARISON_KEYWORDS = (
-    "compare", "comparison", "versus", "vs", "before", "after", "pros",
-    "cons", "criteria", "option", "alternative", "plan a", "plan b",
-    "current", "target", "solution", "problem", "feature", "benefit",
-    "cost", "risk", "impact", "priority", "status",
-    "tieu chi", "hien trang", "giai phap", "truoc", "sau", "uu diem",
-    "nhuoc diem", "phuong an", "so sanh",
-)
 _PAIR_LINE_RE = re.compile(r"^\s*([^:;\-–—]{2,48})\s*:\s*([^:]{2,})$")
 
 
@@ -54,69 +48,12 @@ def _table_from_markdown_lines(lines: List[str]) -> Optional[Dict[str, Any]]:
     return normalize_table_spec({"title": "", "headers": rows[0], "rows": rows[1:]})
 
 
-def _table_from_pair_lines(slide: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Xây dựng bảng khóa/giá trị chỉ từ các dòng bullet có định dạng `khóa: giá trị` rõ ràng.
-
-    Dấu gạch ngang khá phổ biến trong tên tiếng Việt và văn xuôi (ví dụ: Giơ-Ne),
-    vì vậy chúng cố tình không được xử lý như các dấu phân cách bảng ở đây.
-    """
-    slide_text = fold_text(
-        " ".join([str(slide.get("title") or "")] + _slide_lines(slide))
-    )
-    keyword_hits = sum(1 for kw in _COMPARISON_KEYWORDS if kw in slide_text)
-    rows: List[List[str]] = []
-    for line in _slide_lines(slide):
-        m = _PAIR_LINE_RE.match(line)
-        if m:
-            key, value = m.group(1), m.group(2)
-        elif ":" in line:
-            key, value = line.split(":", 1)
-        else:
-            continue
-        key = key.strip()
-        value = value.strip()
-        key_folded = fold_text(key)
-        numeric_value = value.strip().rstrip(".。")
-        if key_folded.startswith(("goi y", "suggestion", "note", "ghi chu")):
-            continue
-        if (
-            re.search(r"\b(?:q[1-4]|quy\s*[1-4]|quarter\s*[1-4]|thang\s*\d{1,2}|month\s*\d{1,2}|(?:19|20)\d{2})\b", key_folded)
-            or (key_folded.startswith(("q", "qu")) and len(key_folded) <= 12)
-        ) and _NUMERIC_VALUE_RE.match(numeric_value):
-            continue
-        if len(key.split()) > 6:
-            continue
-        if key and value:
-            rows.append([key, value])
-    if len(rows) == 1 and "vs" in str(rows[0][1] or "").lower():
-        left, right = re.split(r"\bvs\.?\s*|\bversus\s*", str(rows[0][1]), maxsplit=1, flags=re.IGNORECASE)
-        return normalize_table_spec(
-            {
-                "title": str(slide.get("title") or ""),
-                "headers": ["Tiêu chí", "Phương án 1", "Phương án 2"],
-                "rows": [[rows[0][0], left.strip(" .;:-"), right.strip(" .;:-")]],
-            }
-        )
-    has_vs_row = any("vs" in str(row[1] or "").lower() for row in rows)
-    if len(rows) < 2:
-        return None
-    numeric_rows = sum(1 for row in rows if _NUMERIC_VALUE_RE.match(str(row[1] or "")))
-    if rows and numeric_rows >= 2 and numeric_rows >= len(rows) - 1:
-        return None
-    if keyword_hits < 1 and len(rows) < 3 and not has_vs_row:
-        return None
-    return normalize_table_spec(
-        {
-            "title": str(slide.get("title") or ""),
-            "headers": ["Mục", "Nội dung"],
-            "rows": rows,
-        }
-    )
-
-
 def deterministic_table_spec_from_slide(slide: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Dựng bảng ngay từ chữ của slide bằng quy tắc (dòng có dấu | hoặc các cặp "nhãn: giá trị"), không cần AI."""
-    return _table_from_markdown_lines(_slide_lines(slide)) or _table_from_pair_lines(slide)
+    """Dựng bảng ngay từ chữ của slide khi slide đã viết sẵn bảng (các dòng có dấu |), không cần AI.
+
+    Các dòng "nhãn: giá trị" không được tự đoán thành bảng bằng từ khoá (so sánh, ưu điểm...): slide nào nên có bảng
+    là do AI chọn hình (visual plan) quyết định."""
+    return _table_from_markdown_lines(_slide_lines(slide))
 
 
 def _raw_table_candidates(raw_content: str) -> List[Dict[str, Any]]:
@@ -209,6 +146,24 @@ def _slide_match_score(slide: Dict[str, Any], candidate: Dict[str, Any]) -> int:
     return score
 
 
+def _without_sparse_cells(headers: List[str], rows: List[List[str]]) -> tuple[List[str], List[List[str]]]:
+    """Bảng trên slide không được có ô trống: bỏ cột mà quá nửa số hàng để trống (nguồn không nêu thông tin đó),
+    bỏ hàng chỉ còn mỗi ô đầu, ô trống còn lại ghi "—" để người xem biết nguồn không nêu chứ không phải lỗi hiển thị."""
+    keep = [0] + [
+        col for col in range(1, len(headers))
+        if sum(1 for row in rows if not row[col]) * 2 <= len(rows)
+    ]
+    headers = [headers[col] for col in keep]
+    rows = [[row[col] for col in keep] for row in rows]
+    rows = [row for row in rows if row[0] and any(row[1:])]
+    return headers, [[cell or "—" for cell in row] for row in rows]
+
+
+# A list whose items are themselves printed lists: "['[[3, 3], [4, 6]]', ...]". A plain ['a', 'b'] (a Python
+# lesson's own example) is kept.
+_QUOTED_LIST = re.compile(r"\[\s*['\"]\s*\[")
+
+
 def normalize_table_spec(raw: Any) -> Optional[Dict[str, Any]]:
     """Chuẩn hóa spec bảng từ dict (LLM hoặc JSON client). Trả None nếu không hợp lệ."""
     if not isinstance(raw, dict):
@@ -238,13 +193,22 @@ def normalize_table_spec(raw: Any) -> Optional[Dict[str, Any]]:
     for row in rows_raw:
         if not isinstance(row, (list, tuple)):
             continue
-        cells = [trim_text(c, _MAX_CELL_CHARS) for c in row[:ncols]]
+        # A cell keeps its whole text: cut at 120 characters it ended mid-phrase on the slide ("và lắp đặt thêm
+        # điểm truy", bài khảo sát 13/12). The slide sets the table's font to what fits.
+        # A cell holding a list or dict, or a printed list of printed lists, is the model's data leaking into the
+        # table, not text to show (seen in a matrix exercise table): that row is dropped. "[[3, 3], [4, 6]]" stays.
+        if any(isinstance(c, (list, tuple, dict)) or _QUOTED_LIST.search(str(c or "")) for c in row[:ncols]):
+            continue
+        cells = [re.sub(r"\s+", " ", str(c or "")).strip() for c in row[:ncols]]
         while len(cells) < ncols:
             cells.append("")
         rows.append(cells[:ncols])
         if len(rows) >= _MAX_DATA_ROWS:
             break
     if len(rows) < 1:
+        return None
+    headers, rows = _without_sparse_cells(headers, rows)
+    if len(headers) < 2 or len(rows) < 1:
         return None
     title = trim_text(raw.get("title"), 100)
     return {
@@ -327,91 +291,96 @@ def _write_debug_json(task_id: str, records: list[Dict[str, Any]]) -> None:
     _write_debug_json_base(task_id, "tables", records)
 
 
-_COMPARISON_TITLE = re.compile(r"\b(?:so sanh|doi chieu|compar\w*|versus|vs)\b")
-_TABLE_WORD = re.compile(r"[a-z0-9]+")
+_FINISH_SYSTEM = (
+    "A presentation has tables on some slides. Judge by meaning, however the cells or bullets are worded.\n"
+    "1. repeats: a table that compares the same things on mostly the same criteria as another table in the deck "
+    "repeats it; list each such pair of slide_index values. Tables on the same criteria about different things, or "
+    "different tables, are not repeats.\n"
+    "2. drop_bullets: for each slide that keeps its table, the indexes of the bullets that only restate values the "
+    "table already shows and add nothing. A remark, conclusion, comparison, question or definition beside the table "
+    "is never a restatement.\n"
+    "Return strict JSON only: {\"repeats\":[[slide_index,slide_index]],\"drop_bullets\":{\"slide_index\":[bullet_index]}}"
+)
 
 
-def _table_words(spec: Dict[str, Any]) -> Set[str]:
-    """Tập từ không dấu trong tiêu đề cột và các ô của bảng."""
-    cells = list(spec.get("headers") or []) + [cell for row in (spec.get("rows") or []) for cell in (row or [])]
-    return set(_TABLE_WORD.findall(fold_text(" ".join(str(cell) for cell in cells))))
+def _copy_to_drop(slides: List[Any], tables: Dict[int, Dict[str, Any]], first: int, second: int) -> int:
+    """Hai slide mang cùng một bảng: bỏ bản ở slide có tiêu đề ít khớp với bảng hơn (hoà thì bỏ bản sau).
+
+    Model chọn bản giữ lại thì hay giữ bản đầu tiên kể cả khi slide sau mới là slide "So sánh A và B" mà bảng thuộc
+    về (bài ngăn xếp 12/12: bảng ở lại slide khái niệm, slide so sánh chỉ còn "Bảng dưới đây tóm tắt...")."""
+    def words(text: Any) -> set:
+        return {w for w in re.findall(r"\w+", str(text or "").casefold()) if len(w) > 1}
+
+    def named(idx: int) -> int:
+        # How many of the things the table compares (its columns after the first) the slide title names; words
+        # every column shares ("dạng chuẩn") say nothing about which slide is the comparison.
+        compared = [words(h) for h in (tables[idx].get("headers") or [])[1:]]
+        shared = set.intersection(*compared) if compared else set()
+        title = words(slides[idx].get("title"))
+        return sum(bool((column - shared) & title) for column in compared)
+
+    a, b = sorted((first, second))
+    return a if named(b) > named(a) else b
 
 
-def _words(text: Any) -> Set[str]:
-    """Tập từ không dấu của một đoạn chữ."""
-    return set(_TABLE_WORD.findall(fold_text(str(text or ""))))
+async def _finish_tables(content_extractor, slides: List[Any], tables: Dict[int, Dict[str, Any]]) -> None:
+    """Bước cuối sau khi dựng bảng: bỏ bảng lặp lại một bảng khác và bỏ các ý chỉ nhắc lại số liệu đã có trong bảng.
 
-
-def _row_keys(spec: Dict[str, Any]) -> List[Set[str]]:
-    """Tập từ của ô đầu tiên mỗi hàng (nhãn của hàng)."""
-    return [words for words in (_words((row or [""])[0]) for row in (spec.get("rows") or []) if row) if words]
-
-
-def _same_words(a: Set[str], b: Set[str], share: float) -> bool:
-    """Hai tập từ trùng nhau ít nhất một tỉ lệ `share` so với tập nhỏ hơn."""
-    return bool(a and b) and len(a & b) >= share * min(len(a), len(b))
-
-
-def drop_duplicate_tables(slides: List[Any], tables: Dict[int, Dict[str, Any]]) -> List[int]:
-    """Hai bảng so sánh cùng đối tượng theo cùng tiêu chí thì chỉ giữ một; trả về các slide bị bỏ bảng."""
-    dropped: List[int] = []
-    order = sorted(tables)
-    for position, first in enumerate(order):
-        for second in order[position + 1:]:
-            if first in dropped or second in dropped or first not in tables or second not in tables:
-                continue
-            a, b = _row_keys(tables[first]), _row_keys(tables[second])
-            if len(a) < 2 or len(b) < 2:
-                continue
-            # The same things compared (column headings after the first) ...
-            heads = [set().union(*[_words(h) for h in (tables[idx].get("headers") or [])[1:]] or [set()]) for idx in (first, second)]
-            if not _same_words(heads[0], heads[1], 0.6):
-                continue
-            # ... on mostly the same criteria (row labels, worded a little differently).
-            shared = sum(1 for row in a if any(_same_words(row, other, 0.75) for other in b))
-            if shared < 0.5 * min(len(a), len(b)):
-                continue
-            titles = {idx: fold_text(str((slides[idx] or {}).get("title") or "")) for idx in (first, second)}
-            comparing = [idx for idx in (first, second) if _COMPARISON_TITLE.search(titles[idx])]
-            keep = comparing[0] if len(comparing) == 1 else first
-            loser = second if keep == first else first
-            tables.pop(loser, None)
-            slide = slides[loser] if 0 <= loser < len(slides) else None
-            if isinstance(slide, dict):
-                slide.pop("table", None)
-                if str(slide.get("layout") or "").lower() == "text_table":
-                    slide["layout"] = "text_only"
-            dropped.append(loser)
-    return dropped
-
-
-def drop_tabled_bullets(slide: Dict[str, Any], spec: Dict[str, Any]) -> int:
-    """Slide đã có bảng chỉ giữ những gạch đầu dòng mà bảng chưa nói; trả về số ý đã bỏ."""
-    bullets = [b for b in (slide.get("bullets") or []) if str(b).strip()]
-    words = _table_words(spec)
-    if not bullets or not words:
-        return 0
-    kept = []
-    for bullet in bullets:
-        own = [word for word in _TABLE_WORD.findall(fold_text(str(bullet))) if len(word) > 1]
-        covered = sum(1 for word in own if word in words) / max(1, len(own))
-        if covered < 0.75:
-            kept.append(bullet)
-    removed = len(bullets) - len(kept)
-    slide["bullets"] = kept
-    return removed
-
-
-def _finish_tables(slides: List[Any], tables: Dict[int, Dict[str, Any]]) -> None:
-    """Bước cuối sau khi dựng bảng: bỏ bảng trùng và bỏ các ý đã nằm trong bảng."""
-    dropped = drop_duplicate_tables(slides, tables)
+    Cả hai là câu hỏi về nghĩa nên hỏi AI một lần, không đếm từ trùng: hai bảng cùng tiêu chí nhưng về hai thứ khác
+    nhau, hay một nhận xét dùng lại vài chữ của bảng, đều bị cách đếm từ coi là trùng. AI không trả lời thì giữ nguyên.
+    """
+    indexes = [idx for idx in sorted(tables) if 0 <= idx < len(slides) and isinstance(slides[idx], dict)]
+    if not indexes or not hasattr(content_extractor, "_llm_completion_plain_text"):
+        return
+    payload = [{
+        "slide_index": idx,
+        "slide_title": str(slides[idx].get("title") or ""),
+        "table": {"headers": tables[idx].get("headers") or [], "rows": (tables[idx].get("rows") or [])[:_MAX_DATA_ROWS]},
+        "bullets": [{"index": number, "text": str(bullet)} for number, bullet in enumerate(slides[idx].get("bullets") or [])],
+    } for idx in indexes]
+    try:
+        raw = await content_extractor._llm_completion_plain_text(
+            [{"role": "system", "content": _FINISH_SYSTEM},
+             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+            max_tokens=300,
+            temperature=0.0,
+            json_mode=True,
+        )
+    except Exception as error:
+        print(f"[slide_tables] table review skipped: {error}")
+        return
+    answer = parse_json_response(raw)
+    if not isinstance(answer, dict):
+        return
+    dropped = []
+    for pair in answer.get("repeats") or []:
+        if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(i, int) and i in tables for i in pair)):
+            continue
+        if pair[0] == pair[1] or pair[0] in dropped or pair[1] in dropped:
+            continue
+        dropped.append(_copy_to_drop(slides, tables, *pair))
+    for idx in dropped:
+        tables.pop(idx, None)
+        slides[idx].pop("table", None)
+        if str(slides[idx].get("layout") or "").lower() == "text_table":
+            slides[idx]["layout"] = "text_only"
     if dropped:
-        print(f"[slide_tables] near-duplicate table(s) dropped from slide(s): {dropped}")
-    for idx, spec in tables.items():
-        if 0 <= idx < len(slides) and isinstance(slides[idx], dict):
-            removed = drop_tabled_bullets(slides[idx], spec)
-            if removed:
-                print(f"[slide_tables] slide {idx}: {removed} bullet(s) already in its table removed")
+        print(f"[slide_tables] repeated table(s) dropped from slide(s): {dropped}")
+    by_slide = answer.get("drop_bullets") if isinstance(answer.get("drop_bullets"), dict) else {}
+    for key, numbers in by_slide.items():
+        try:
+            idx = int(key)
+        except (TypeError, ValueError):
+            continue
+        if idx not in tables or not isinstance(numbers, list):
+            continue
+        if str(slides[idx].get("pedagogical_role") or "").lower() in {"practice", "knowledge_check"}:
+            continue   # a task or question is never a restatement of the table (an exercise slide lost every task)
+        bullets = list(slides[idx].get("bullets") or [])
+        gone = {n for n in numbers if isinstance(n, int) and 0 <= n < len(bullets)}
+        if gone:
+            slides[idx]["bullets"] = [bullet for n, bullet in enumerate(bullets) if n not in gone]
+            print(f"[slide_tables] slide {idx}: {len(gone)} bullet(s) already in its table removed")
 
 
 async def build_table_specs_for_slides(
@@ -448,7 +417,7 @@ async def build_table_specs_for_slides(
                 }
             )
             print(f"[slide_tables] slide {idx} table: explicit inline {len(inline['rows'])} row(s)")
-        _finish_tables(slides, out)
+        await _finish_tables(content_extractor, slides, out)
         if task_id:
             _write_debug_json(task_id, debug_records)
         return out
@@ -645,7 +614,14 @@ async def build_table_specs_for_slides(
         if planned_visual and planned_visual != "table":
             out.pop(idx, None)
 
-    _finish_tables(slides, out)
+    # A table the AI built with a single row compares nothing: it is the slide's list turned sideways, and keeping it
+    # would also strip the bullets it repeats. The slide keeps its bullets. Tables the user wrote are kept as given.
+    for idx in [i for i, spec in out.items() if i not in assigned_raw and len(spec.get("rows") or []) < 2]:
+        out.pop(idx)
+        debug_records.append({"slide_index": idx, "source": "shape_check", "status": "dropped_single_row"})
+        print(f"[slide_tables] slide {idx}: single-row table dropped; the slide keeps its bullets")
+
+    await _finish_tables(content_extractor, slides, out)
     if task_id:
         _write_debug_json(task_id, debug_records)
     return out

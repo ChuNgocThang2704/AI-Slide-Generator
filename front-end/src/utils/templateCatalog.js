@@ -1,13 +1,5 @@
 export const TEMPLATES = [
   {
-    id: 'auto-topic',
-    name: 'Tự động theo chủ đề',
-    colors: { primary: '#a78bfa' },
-    preview: 'linear-gradient(135deg,#071a3d 0%,#4338ca 48%,#db2777 100%)',
-    isLight: false,
-    isDynamic: true,
-  },
-  {
     id: 'gen-topic',
     name: 'Template theo prompt',
     colors: { primary: '#ff6584' },
@@ -29,4 +21,4 @@ export const TEMPLATES = [
   { id: 'midnight-gold', name: 'Midnight Gold', colors: { primary: '#f5c542' }, preview: 'linear-gradient(135deg,#0a0e19,#1c2542)', isLight: false },
 ];
 
-export const BUILT_IN_TEMPLATES = TEMPLATES.filter((template) => !template.isDynamic && !template.isGenerative);
+export const BUILT_IN_TEMPLATES = TEMPLATES.filter((template) => !template.isGenerative);

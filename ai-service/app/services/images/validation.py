@@ -6,7 +6,7 @@ import base64
 import json
 import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import httpx
 from services.llm.client import _primary_host_completion, primary_host_ready
 
@@ -34,9 +34,6 @@ from core.config import (
     GCP_VERTEX_AI_ENABLE,
     GCP_PROJECT_ID,
     GCP_REGION,
-)
-from .semantics import (
-    _vlm_has_severe_failure,
 )
 
 
@@ -239,6 +236,52 @@ def _image_acceptance_policy(
     }
 
 
+# What the image judge may name as wrong with an image, each with what the next generation attempt is told to avoid.
+JUDGE_PROBLEMS: Dict[str, str] = {
+    "text": "text, writing, letters, caption",
+    "faint_marks": "faint text-like marks, scribbles",
+    "watermark": "watermark, logo, signature",
+    "board": "whiteboard, blackboard, chalkboard",
+    "diagram": "diagram, chart, infographic, flowchart",
+    "slide_layout": "powerpoint slide, presentation split layout",
+    "screenshot": "screenshot, UI interface, dashboard mockup",
+    "blurry": "blurry, low quality, out of focus",
+    "distorted": "distorted, artifact, deformed, glitchy",
+    "duplicated_people": "duplicated faces, cloned people",
+    "cluttered": "crowded scene, cluttered, synthetic collage",
+    "bad_hands": "bad hands, malformed fingers, fused fingers, extra fingers",
+    "broken_device": "broken keyboard, distorted laptop, malformed device",
+    "generic_stock": "generic stock pose, artificial studio lighting",
+    "wrong_style": "cartoon, anime, comic, flat illustration, painterly",
+    "unrelated_subject": "mismatched subject, unrelated scene",
+    "wrong_place_or_era": "wrong culture, wrong era, modern setting",
+    "unusable": "corrupted image",
+}
+_PROBLEMS_HELP = (
+    "every problem the image has, from this list only, [] when it has none: " + ", ".join(JUDGE_PROBLEMS) + ". "
+    "text = readable words or letters; faint_marks = only faint, unreadable text-like marks; wrong_place_or_era = "
+    "people, places, maps or periods that do not match the ones the slide names"
+)
+# Problems that reject an image whatever its scores. A curated stock or historical photo may carry text and real
+# crowds, so only a wrong subject, place or era, or a broken file rejects it.
+_STOCK_SEVERE = {"unrelated_subject", "wrong_place_or_era", "unusable"}
+_GENERATED_SEVERE = _STOCK_SEVERE | {"text", "watermark", "distorted", "duplicated_people", "cluttered", "bad_hands"}
+
+
+def judge_problems(verdict: Dict[str, Any]) -> Set[str]:
+    """Các lỗi AI chấm ảnh đã gọi tên, chỉ lấy những mã có trong danh sách cố định."""
+    values = verdict.get("problems") if isinstance(verdict, dict) else None
+    if not isinstance(values, list):
+        return set()
+    return {code for code in (str(value).strip().lower() for value in values) if code in JUDGE_PROBLEMS}
+
+
+def negative_for_problems(problems: Any) -> str:
+    """Cụm negative prompt cho lần sinh ảnh sau, theo các lỗi AI chấm ảnh đã gọi tên."""
+    codes = [code for code in JUDGE_PROBLEMS if code in set(problems or [])]
+    return ", ".join(JUDGE_PROBLEMS[code] for code in codes)
+
+
 async def _vlm_judge_image(
     client: httpx.AsyncClient,
     *,
@@ -326,6 +369,7 @@ async def _vlm_judge_image(
             "  \"artifact_score\": number,    // 0.0 to 1.0 (LOWER IS BETTER)\n"
             "  \"style_match_score\": number, // 0.0 to 1.0\n"
             "  \"reasons\": [string],          \n"
+            f"  \"problems\": [string],         // {_PROBLEMS_HELP}\n"
             f"  \"pass\": boolean              // true if relevance_score >= {min_rel:.2f} AND artifact_score <= {max_art:.2f} AND no severe failures (like wrong culture or completely unrelated subject)\n"
             "}"
         )
@@ -349,6 +393,7 @@ async def _vlm_judge_image(
             "  \"artifact_score\": number,    // 0.0 (perfectly clean, NO glitches/text/watermarks/deformations) to 1.0 (severe glitches, distorted anatomy, text/labels, corrupted rendering). LOWER IS BETTER.\n"
             "  \"style_match_score\": number, // 0.0 to 1.0 matching presentation stock/illustration style\n"
             "  \"reasons\": [string],          // Short reasons explaining the scores (be specific about any inaccuracies or failures)\n"
+            f"  \"problems\": [string],         // {_PROBLEMS_HELP}\n"
             f"  \"pass\": boolean              // true if relevance_score >= {min_rel:.2f} AND artifact_score <= {max_art:.2f} AND style_match_score >= {min_sty:.2f} for the expected non-stock style AND no severe failures (like wrong style, text, watermarks, creepy anatomy, clutter, or incorrect maps/cultures)\n"
             "}"
         )
@@ -466,79 +511,24 @@ async def _vlm_judge_image(
         style = float(parsed.get("style_match_score") or 0.0)
         reasons = parsed.get("reasons") if isinstance(parsed.get("reasons"), list) else []
         reasons_list = [str(r) for r in reasons[:5]]
-        if is_stock_photo:
-            reasons_for_severe = []
-            for r in reasons_list:
-                r_lower = r.lower()
-                if any(term in r_lower for term in ("unrelated", "wrong subject", "off topic", "not related", "does not match", "irrelevant", "corrupt", "unusable")):
-                    reasons_for_severe.append(r)
-            severe_failure = _vlm_has_severe_failure(reasons_for_severe)
-        else:
-            severe_failure = _vlm_has_severe_failure(reasons_list)
-        combined_reasons = " ".join(reasons_list).lower()
-        hard_text_terms = (
-            "visible text",
-            "readable text",
-            "fake words",
-            "large text",
-            "prominent text",
-            "text dominates",
-            "watermark",
-            "logo",
-            "caption",
-            "label",
-            "signature",
-        )
-        soft_text_terms = (
-            "faint",
-            "unreadable",
-            "text-like",
-            "text like",
-            "blurred",
-            "small marks",
-            "paper texture",
-        )
+        # The judge names what is wrong from a fixed list; the decision is read from that list, never by looking for
+        # words in its free-text reasons (a reason such as "no watermark" or "free of cartoon style" was read as the
+        # very failure it denies, and any new wording slipped through).
+        problems = judge_problems(parsed)
+        severe_codes = _STOCK_SEVERE if is_stock_photo else _GENERATED_SEVERE
+        severe_failure = bool(problems & severe_codes)
         relaxed_soft_text_artifact = (
-            bool(policy.get("allow_soft_text_artifacts"))
+            "faint_marks" in problems
+            and bool(policy.get("allow_soft_text_artifacts"))
             and relevance >= 0.75
             and artifact <= 0.50
-            and any(term in combined_reasons for term in soft_text_terms)
-            and not any(term in combined_reasons for term in hard_text_terms)
+            and not problems & {"text", "watermark"}
         )
-        if severe_failure and relaxed_soft_text_artifact:
-            severe_failure = False
-        style_terms = (
-            "cartoon",
-            "anime",
-            "manga",
-            "comic",
-            "comic-book",
-            "graphic novel",
-            "hand-drawn",
-            "cel-shaded",
-            "flat illustration",
-            "painterly",
-            "too stylized",
-            "overly stylized",
-            "wrong style",
-            "style mismatch",
-            "not professional",
-        )
-        style_reason_text = combined_reasons
-        for term in style_terms:
-            pattern = (
-                r"\b(?:no|not|without|free of|clear of|doesn't|does not|isn't|is not|"
-                r"avoid|avoids)\b[a-zA-Z0-9\s,.-]*?\b"
-                + re.escape(term)
-                + r"s?\b"
-            )
-            style_reason_text = re.sub(pattern, " ", style_reason_text)
+        if not is_stock_photo and "faint_marks" in problems and not relaxed_soft_text_artifact:
+            severe_failure = True
         style_failure = (
             expected_style == "professional_photo"
-            and (
-                style < min_sty
-                or any(term in style_reason_text for term in style_terms)
-            )
+            and (style < min_sty or "wrong_style" in problems)
         )
         strict_pass = (
             relevance >= min_rel
@@ -553,6 +543,7 @@ async def _vlm_judge_image(
             "artifact_score": round(artifact, 3),
             "style_match_score": round(style, 3),
             "reasons": reasons_list,
+            "problems": sorted(problems),
             "pass": bool(passed),
             "acceptance_rule": "strict" if strict_pass else "reject",
             "severe_failure": bool(severe_failure),
@@ -594,14 +585,7 @@ def _write_image_quality_report(task_id: str, records: List[Dict[str, Any]]) -> 
     try:
         _DEBUG_DIR.mkdir(parents=True, exist_ok=True)
         statuses: Dict[str, int] = {}
-        scores: List[float] = []
-        reinforced = 0
-        fallback_refined = 0
         token_risk = 0
-        coverage_failed = 0
-        coverage_by_type: Dict[str, List[float]] = {}
-        missed_counter: Dict[str, int] = {}
-        low_quality: List[Dict[str, Any]] = []
         risk_counter: Dict[str, int] = {}
         catastrophic_counter: Dict[str, int] = {}
         vlm_reject_count = 0
@@ -615,38 +599,6 @@ def _write_image_quality_report(task_id: str, records: List[Dict[str, Any]]) -> 
             cat_reason = record.get("catastrophic_reason")
             if cat_reason:
                 catastrophic_counter[str(cat_reason)] = catastrophic_counter.get(str(cat_reason), 0) + 1
-            quality = record.get("prompt_quality") or {}
-            if isinstance(quality, dict):
-                score = quality.get("score_after")
-                if isinstance(score, (int, float)):
-                    scores.append(float(score))
-                    ctype = str(quality.get("content_type") or record.get("content_type") or "normal")
-                    coverage_by_type.setdefault(ctype, []).append(float(score))
-                if quality.get("reinforced"):
-                    reinforced += 1
-                if quality.get("fallback_refined"):
-                    fallback_refined += 1
-                if quality.get("coverage_ok") is False:
-                    coverage_failed += 1
-                for missed in quality.get("missed_anchors") or []:
-                    key = str(missed).strip().lower()
-                    if not key:
-                        continue
-                    missed_counter[key] = missed_counter.get(key, 0) + 1
-                threshold = float(quality.get("threshold") or 0.55)
-                score_after = quality.get("score_after")
-                if isinstance(score_after, (int, float)) and float(score_after) < threshold:
-                    low_quality.append(
-                        {
-                            "slide_index": record.get("slide_index"),
-                            "title": record.get("title"),
-                            "content_type": record.get("content_type"),
-                            "score_after": float(score_after),
-                            "threshold": threshold,
-                            "missed_anchors": quality.get("missed_anchors"),
-                            "status": record.get("status"),
-                        }
-                    )
             if int(record.get("prompt_est_tokens") or 0) > 72:
                 token_risk += 1
             if str(record.get("status") or "") in {"vlm_reject", "external_vlm_reject"}:
@@ -655,13 +607,6 @@ def _write_image_quality_report(task_id: str, records: List[Dict[str, Any]]) -> 
                 if isinstance(att, dict) and str(att.get("status") or "") == "vlm_reject":
                     vlm_reject_count += 1
 
-        avg_score = round(sum(scores) / len(scores), 3) if scores else None
-        coverage_per_type = {
-            ctype: round(sum(vals) / len(vals), 3)
-            for ctype, vals in coverage_by_type.items()
-            if vals
-        }
-        top_missed = sorted(missed_counter.items(), key=lambda x: x[1], reverse=True)[:5]
         saved_statuses = {"saved", "saved_ai_fallback", "saved_external_fallback"}
         saved_total = sum(statuses.get(status, 0) for status in saved_statuses)
 
@@ -681,25 +626,12 @@ def _write_image_quality_report(task_id: str, records: List[Dict[str, Any]]) -> 
             "skipped_catastrophic_risk": statuses.get("skipped_catastrophic_risk", 0),
             "risk_overrides": risk_counter,
             "catastrophic_reasons": catastrophic_counter,
-            "prompt_quality_avg": avg_score,
-            "prompt_coverage_by_content_type": coverage_per_type,
-            "prompt_reinforced_count": reinforced,
-            "prompt_fallback_refined_count": fallback_refined,
-            "prompt_coverage_failed_count": coverage_failed,
             "prompt_token_risk_count": token_risk,
             "vlm_reject_count": vlm_reject_count,
-            "top_missed_anchors": [
-                {"anchor": k, "count": v} for k, v in top_missed
-            ],
-            "low_quality_records": low_quality,
         }
         path = _DEBUG_DIR / f"{task_id}_image_quality.json"
         path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(
-            f"[slide_images] quality report: {path} "
-            f"(avg={avg_score}, coverage_failed={coverage_failed}, "
-            f"reinforced={reinforced}, fallback={fallback_refined})"
-        )
+        print(f"[slide_images] quality report: {path} (vlm_rejects={vlm_reject_count})")
     except Exception as e:
         print(f"[slide_images] quality report error: {e}")
 

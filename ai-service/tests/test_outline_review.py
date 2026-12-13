@@ -5,8 +5,18 @@ import json
 
 import pytest
 
-from services.deck.outline_first import OutlineReady, generate_outline_first_deck, merge_reviewed_outline
+from services.deck.outline_first import _frame_check, _replace_repeated_items, OutlineReady, generate_outline_first_deck, merge_reviewed_outline
+from services.deck.outline_first import _closing_own_topic as _real_closing_check
 from services.deck.outline_review import approved_outline_for, finish_outline_task
+
+
+@pytest.fixture(autouse=True)
+def _no_separate_closing_check(monkeypatch):
+    """Các test này đếm hoặc xếp sẵn từng lời gọi AI của bước lập dàn ý; câu hỏi riêng về slide kết có test riêng."""
+    async def _never(*_args, **_kwargs):
+        return False
+    monkeypatch.setattr("services.deck.outline_first._closing_own_topic", _never)
+
 
 
 def _plan():
@@ -105,6 +115,11 @@ def test_outline_task_is_saved_then_approved_with_edits():
     assert queue.status["t1"]["status"] == "completed"
     assert [item["title"] for item in result["outline"]][0] == "Định luật Ôm"
     assert result["outline"][3]["role"] == "practice"
+    assert result["reduced_from_slides"] is None
+
+    # A source too thin for the requested count: the outline result says how many slides were asked for.
+    asyncio.run(finish_outline_task(queue, "t2", ready, reduced_from=8))
+    assert queue.status["t2"]["result"]["reduced_from_slides"] == 8
 
     edited = json.dumps([result["outline"][i] for i in (0, 2, 4)])
     approved = asyncio.run(approved_outline_for(queue, "t1", edited, max_slides=10))
@@ -125,7 +140,9 @@ class PlannerOnly:
         self._outline_only = True
         self.calls = 0
 
-    async def _llm_completion_plain_text(self, *_args, **_kwargs):
+    async def _llm_completion_plain_text(self, messages, **_kwargs):
+        if messages[0]["content"].startswith("You check the frame"):
+            return json.dumps({"cover_title": "", "teaching_requested": True})
         self.calls += 1
         return json.dumps(_plan())
 
@@ -137,7 +154,7 @@ def test_outline_only_stops_after_planning_without_writing_slides():
             extractor, source_text="Định luật Ôm: I = U/R.", user_instruction="Bài giảng định luật Ôm",
             target_slides=5, presentation_mode="lecture", language="vi",
         ))
-    assert extractor.calls == 1  # the planner only, no author call
+    assert extractor.calls == 1  # the planner only (besides the frame check), no author call
     assert len(stopped.value.plan["outline"]) == 5
     assert stopped.value.context["presentation_mode"] == "lecture"
 
@@ -178,17 +195,17 @@ def test_outline_problems_name_each_structural_mistake():
     problems = " | ".join(_outline_problems(plan, 9, "lecture"))
     assert "learning objectives are at item(s) [4]" in problems
     assert "items [8] are closings too" in problems
-    assert "items [6, 7, 8] are all summaries" in problems
+    assert "items [6, 7, 8] are summaries" in problems
     assert "item 9 title contains markup" in problems
     good = _outline([
         ("Cover", "concept", "intro"), ("Goals", "learning_objectives", "text_only"), ("A", "concept", "text_only"),
         ("Ex", "worked_example", "text_only"), ("Check", "knowledge_check", "text_only"),
-        ("Recap", "summary", "text_only"), ("Thanks", "summary", "thankyou"),
+        ("B", "concept", "text_only"), ("Thanks", "summary", "thankyou"),
     ])
     assert _outline_problems(good, 7, "lecture") == []
 
 
-def test_planner_is_told_the_problems_and_late_objectives_are_moved_up():
+def test_frame_mistakes_are_fixed_in_code_without_a_planner_rewrite():
     from services.deck.outline_first import _plan_outline
 
     bad = _outline([
@@ -203,12 +220,13 @@ def test_planner_is_told_the_problems_and_late_objectives_are_moved_up():
 
         async def _llm_completion_plain_text(self, messages, **kwargs):
             self.messages.append(messages)
-            return json.dumps(bad)  # the repair repeats the same mistake
+            return json.dumps(bad)
 
     planner = Planner()
     plan = asyncio.run(_plan_outline(planner, [{"role": "user", "content": "x"}], 6, "lecture"))
-    assert "learning objectives are at item(s) [5]" in planner.messages[1][-1]["content"]
-    assert [item["title"] for item in plan["outline"]] == ["Cover", "Goals", "A", "Ex", "Check", "Thanks"]
+    # A rewrite to fix the frame made the small model replace teaching items, so code moves the objectives instead.
+    assert len(planner.messages) == 1
+    assert [item["title"] for item in plan["outline"]] == ["Cover", "Goals", "A", "Ex", "Check", "Lesson summary"]
 
 
 def test_titles_in_the_wrong_language_are_named_to_the_planner():
@@ -301,7 +319,7 @@ def test_a_short_outline_is_padded_instead_of_discarded():
             return json.dumps(short)  # the planner and its repair both stop one item short
 
     plan = asyncio.run(_plan_outline(Planner(), [{"role": "user", "content": "x"}], 7, "lecture"))
-    assert [item["title"] for item in plan["outline"]] == ["Cover", "Goals", "A", "B", "Ex", "Check", "Thanks"]
+    assert [item["title"] for item in plan["outline"]] == ["Cover", "Goals", "A", "B", "Ex", "Check", "Lesson summary"]
     assert plan["requirement_spec"][0]["assigned_slide_indices"] == [5]
 
 
@@ -354,28 +372,9 @@ def test_when_every_slide_carries_a_requirement_two_concept_slides_are_merged():
     assert len(titles) == 7
     assert titles[:3] == ["Cover", "Goals", "Regression"] and titles[-3:] == ["Worked step", "Quiz", "Thanks"]
     merged = fitted["outline"][3]
-    assert merged["title"] == "MSE" and "Gradient descent" in merged["purpose"]
+    assert merged["title"] == "MSE and gradient descent" and "Gradient descent" in merged["purpose"]
     by_id = {r["id"]: r["assigned_slide_indices"] for r in fitted["requirement_spec"]}
     assert by_id == {"reg": [3], "mse": [4], "gd": [4], "ex": [5], "quiz": [6]}
-
-
-def test_a_lecture_without_a_check_gets_one_before_the_closing_slide():
-    from services.deck.outline_first import _normalize_structure
-
-    plan = _outline([
-        ("Scrum", "concept", "intro"), ("Mục tiêu", "learning_objectives", "text_only"), ("Vai trò", "concept", "text_only"),
-        ("Sự kiện", "concept", "text_only"), ("Ví dụ sprint", "worked_example", "text_only"), ("Kết", "summary", "thankyou"),
-    ])
-    plan["requirement_spec"] = [
-        {"id": "roles", "assigned_slide_indices": [3]}, {"id": "events", "assigned_slide_indices": [4]},
-        {"id": "sprint", "assigned_slide_indices": [5]},
-    ]
-    fixed = _normalize_structure(plan, "lecture")
-    roles = [item["pedagogical_role"] for item in fixed["outline"]]
-    assert len(roles) == 6 and roles[-2] == "knowledge_check" and roles[-1] == "summary"
-    assert fixed["outline"][-2]["title"] == "Câu hỏi kiểm tra"
-    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
-    assert by_id == {"roles": [3], "events": [3], "sprint": [4]}   # roles and events now share one slide
 
 
 def test_a_presentation_is_not_given_a_check():
@@ -406,26 +405,6 @@ def test_an_outline_with_loose_role_labels_still_meets_the_slide_count():
     assert "worked_example" in roles and "knowledge_check" in roles and "learning_objectives" in roles
 
 
-def test_a_check_is_added_even_when_ordinary_slides_are_not_adjacent():
-    from services.deck.outline_first import _normalize_structure
-
-    plan = _outline([
-        ("Mã bù 2", "concept", "intro"), ("Mục tiêu", "learning_objectives", "text_only"),
-        ("Quy trình", "concept", "text_only"), ("Ví dụ -25", "worked_example", "text_only"),
-        ("Cấu trúc bit", "concept", "text_only"), ("Tổng kết", "summary", "thankyou"),
-    ])
-    plan["requirement_spec"] = [
-        {"id": "steps", "assigned_slide_indices": [3]}, {"id": "example", "assigned_slide_indices": [4]},
-        {"id": "bits", "assigned_slide_indices": [5]},
-    ]
-    fixed = _normalize_structure(plan, "lecture")
-    roles = [item["pedagogical_role"] for item in fixed["outline"]]
-    assert len(roles) == 6 and "knowledge_check" in roles and "worked_example" in roles
-    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
-    assert by_id["steps"] == by_id["bits"]            # the two ordinary slides now share one slide
-    assert "Cấu trúc bit" in fixed["outline"][by_id["steps"][0] - 1]["purpose"]
-
-
 def test_a_check_is_added_by_merging_two_examples_when_there_are_no_ordinary_slides_to_spare():
     """Bài RSA trên RTX 4090 (18/11): một slide khái niệm và ba slide ví dụ, nên không có hai slide thường để gộp và
     bài mất slide câu hỏi kiểm tra đề đã xin. Hai ví dụ liền nhau gộp thành một thì bài vẫn có ví dụ và có chỗ cho câu hỏi."""
@@ -450,42 +429,376 @@ def test_a_check_is_added_by_merging_two_examples_when_there_are_no_ordinary_sli
     assert "Cặp khóa" in fixed["outline"][by_id["n_phi"][0] - 1]["purpose"]
 
 
-def test_a_lecture_without_an_example_gets_one_before_its_check():
+def _framed_plan(roles):
+    outline = [{"index": i, "title": t, "purpose": "p", "pedagogical_role": r, "layout_hint": "text_only"}
+               for i, (t, r) in enumerate(roles, start=1)]
+    outline[0]["layout_hint"] = "intro"
+    outline[-1]["layout_hint"] = "thankyou"
+    return {"deck_title": outline[0]["title"], "requirement_spec": [], "outline": outline}
+
+
+class FramePlanner:
+    """Planner trả về `plans` lần lượt; câu hỏi kiểm khung được trả lời bằng `frame`."""
+
+    def __init__(self, plans, frame):
+        self.plans, self.frame, self.messages = list(plans), frame, []
+
+    async def _llm_completion_plain_text(self, messages, **kwargs):
+        if messages[0]["content"].startswith("You check the frame"):
+            return json.dumps(self.frame, ensure_ascii=False)
+        self.messages.append(messages)
+        return json.dumps(self.plans.pop(0) if len(self.plans) > 1 else self.plans[0], ensure_ascii=False)
+
+
+def test_the_cover_is_built_in_code_so_the_first_part_stays_a_body_slide():
+    from services.deck.outline_first import _plan_outline
+
+    body_only = _framed_plan([("Thực trạng rác thải nhựa", "concept"), ("Giải pháp", "concept"),
+                              ("Kết luận", "summary")])
+    body_only["deck_title"] = "Giảm rác nhựa"
+    for item in body_only["outline"]:
+        item["layout_hint"] = "text_only"
+    planner = FramePlanner([body_only], {"cover_title": "Kế hoạch giảm rác thải nhựa tại căng tin",
+                                         "teaching_requested": False})
+    plan = asyncio.run(_plan_outline(planner, [{"role": "user", "content": "x"}], 4, "presentation",
+                                     language="vi", request="Đề xuất giảm rác thải nhựa, nêu thực trạng"))
+    assert len(planner.messages) == 1  # nothing to repair
+    titles = [item["title"] for item in plan["outline"]]
+    assert titles == ["Kế hoạch giảm rác thải nhựa tại căng tin", "Thực trạng rác thải nhựa", "Giải pháp", "Kết luận"]
+    assert plan["deck_title"] == titles[0]
+    assert plan["outline"][0]["layout_hint"] == "intro" and plan["outline"][0]["purpose"].startswith("Trang bìa")
+    assert [item["index"] for item in plan["outline"]] == [1, 2, 3, 4]
+
+
+def test_a_planner_that_still_plans_its_own_cover_keeps_it():
+    from services.deck.outline_first import _with_cover
+
+    plan = _framed_plan([("Giảm rác nhựa", "concept"), ("Thực trạng", "concept"), ("Kết luận", "summary")])
+    assert _with_cover(plan, "vi") is plan
+
+
+def test_unrequested_lesson_roles_become_content_only_in_a_presentation():
+    from services.deck.outline_first import _plan_outline
+
+    roles = [("Ứng dụng chi tiêu", "concept"), ("Vấn đề", "concept"), ("Cách hoạt động", "worked_example"),
+             ("Demo", "demonstration"), ("Lợi ích", "concept"), ("Tổng kết", "summary")]
+    frame = {"cover_title": "Ứng dụng chi tiêu", "teaching_requested": False}
+    plan = asyncio.run(_plan_outline(FramePlanner([_framed_plan(roles)], frame), [{"role": "user", "content": "x"}],
+                                     6, "presentation", language="vi", request="Giới thiệu ứng dụng"))
+    assert [item["pedagogical_role"] for item in plan["outline"]] == ["concept"] * 5 + ["summary"]
+
+    asked = dict(frame, teaching_requested=True)
+    plan = asyncio.run(_plan_outline(FramePlanner([_framed_plan(roles)], asked), [{"role": "user", "content": "x"}],
+                                     6, "presentation", language="vi", request="Giới thiệu ứng dụng, có demo"))
+    assert plan["outline"][2]["pedagogical_role"] == "worked_example"
+
+
+def test_an_unusable_cover_title_leaves_the_cover_alone():
+    from services.deck.outline_first import _frame_check
+
+    plan = _framed_plan([("A", "concept"), ("B", "concept"), ("C", "summary")])
+    for title in ("", "**Kế hoạch** giảm rác", "x" * 200):
+        planner = FramePlanner([None], {"cover_title": title, "teaching_requested": False})
+        frame = asyncio.run(_frame_check(planner, plan, "Đề xuất giảm rác thải nhựa", "vi"))
+        assert frame["cover_title"] == ""
+        assert frame["teaching_requested"] is False
+    # Without a request there is nothing to judge the frame against, so no call is made.
+    assert asyncio.run(_frame_check(None, plan, "  ", "vi"))["teaching_requested"] is True
+
+
+def test_a_typed_request_reaches_the_outline_checks_without_an_instruction():
+    roles = [("Ứng dụng", "concept"), ("Vấn đề", "concept"), ("Demo", "demonstration"), ("Tổng kết", "summary")]
+    planner = FramePlanner([_framed_plan(roles)], {"cover_title": "Ứng dụng",
+                                                   "teaching_requested": False})
+    planner._outline_only = True
+    with pytest.raises(OutlineReady) as stopped:
+        asyncio.run(generate_outline_first_deck(
+            planner, source_text="Bản nháp do AI viết từ đề.", user_instruction="", request="Giới thiệu ứng dụng",
+            target_slides=4, presentation_mode="presentation", language="vi",
+        ))
+    assert stopped.value.plan["outline"][2]["pedagogical_role"] == "concept"
+
+
+def test_missing_and_misordered_parts_are_sent_back_only_for_a_presentation():
+    from services.deck.outline_first import _frame_problems
+
+    plan = _framed_plan([("Bìa", "concept"), ("Giải pháp", "concept"), ("Tổng kết", "summary")])
+    frame = {"cover_title": "", "teaching_requested": False,
+             "missing_parts": ["Thực trạng", "Các bước thực hiện"], "parts_out_of_order": True}
+    problems = _frame_problems(plan, frame, "presentation")
+    assert "Thực trạng; Các bước thực hiện" in problems[0]
+    assert "order the request gives" in problems[1]
+    assert _frame_problems(plan, frame, "lecture") == []
+
+
+def test_the_planner_reads_the_typed_request_when_there_is_no_instruction():
+    planner = FramePlanner([_framed_plan([("A", "concept"), ("B", "concept"), ("C", "summary")])],
+                           {"cover_title": "A", "teaching_requested": False})
+    planner._outline_only = True
+    with pytest.raises(OutlineReady):
+        asyncio.run(generate_outline_first_deck(
+            planner, source_text="Bản nháp.", user_instruction="", request="Đề xuất X\n\nMục đích: đề xuất kế hoạch",
+            target_slides=3, presentation_mode="presentation", language="vi",
+        ))
+    assert json.loads(planner.messages[0][1]["content"])["user_instruction"].endswith("Mục đích: đề xuất kế hoạch")
+
+
+def test_filler_repair_suggests_lesson_material_only_for_a_lecture():
+    from services.deck.outline_first import _filler_text
+
+    assert "worked example" in _filler_text([4], "lecture")[0]
+    presentation = _filler_text([4], "presentation")[0]
+    assert "worked example" not in presentation and "practice" not in presentation
+
+
+def test_a_closing_that_only_thanks_is_sent_back():
+    from services.deck.outline_first import _frame_problems
+
+    plan = _framed_plan([("Bìa", "concept"), ("Kết quả", "concept"), ("Kết luận", "summary"), ("Cảm ơn", "summary")])
+    problems = _frame_problems(plan, {"empty_closing": True}, "lecture")
+    assert problems and problems[0].startswith("item 4 only thanks the audience")
+
+
+def test_a_closing_with_a_topic_of_its_own_is_sent_back_in_every_mode():
+    """Vòng tuần hoàn nước 13/12: slide kết "Cách tiết kiệm nước và câu hỏi kiểm tra" dạy một chủ đề người dùng yêu
+    cầu, nên bài không có phần kết và chủ đề đó không có slide riêng."""
+    from services.deck.outline_first import _frame_problems
+
+    plan = _framed_plan([("Bìa", "concept"), ("Bay hơi", "concept"), ("Ngưng tụ", "concept"),
+                         ("Tiết kiệm nước và câu hỏi", "summary")])
+    for mode in ("lecture", "presentation"):
+        problems = _frame_problems(plan, {"closing_own_topic": True}, mode)
+        assert problems and problems[0].startswith("item 4 presents a topic of its own")
+    assert _frame_problems(plan, {"closing_own_topic": False}, "lecture") == []
+
+
+def test_a_frame_item_never_takes_the_place_of_requested_content():
+    """Bài lịch sử 8 slide (12/12): để có chỗ cho mục tiêu, ví dụ và câu hỏi do khung thêm, code đã gộp các slide dạy
+    và một slide phải gánh bốn chủ đề người dùng yêu cầu. Thiếu chỗ thì mục khung không được thêm."""
     from services.deck.outline_first import _normalize_structure
 
     plan = _outline([
-        ("Lập lịch CPU", "concept", "intro"), ("Mục tiêu", "learning_objectives", "text_only"),
-        ("FCFS", "concept", "text_only"), ("SJF", "concept", "text_only"), ("So sánh", "concept", "text_only"),
-        ("Câu hỏi", "knowledge_check", "text_only"), ("Tổng kết", "summary", "thankyou"),
+        ("CMT8", "concept", "intro"), ("Bối cảnh", "concept", "text_only"), ("Thời cơ", "concept", "text_only"),
+        ("Hà Nội", "concept", "text_only"), ("Huế và Sài Gòn", "concept", "text_only"),
+        ("Ý nghĩa", "concept", "text_only"), ("Tổng kết", "summary", "thankyou"),
     ])
-    plan["requirement_spec"] = [
-        {"id": "fcfs", "assigned_slide_indices": [3]}, {"id": "sjf", "assigned_slide_indices": [4]},
-        {"id": "compare", "assigned_slide_indices": [5]}, {"id": "quiz", "assigned_slide_indices": [6]},
-    ]
+    plan["requirement_spec"] = [{"id": t, "assigned_slide_indices": [i]} for i, t in enumerate("abcde", start=2)]
     fixed = _normalize_structure(plan, "lecture")
-    roles = [item["pedagogical_role"] for item in fixed["outline"]]
-    assert len(roles) == 7
-    assert roles.index("worked_example") < roles.index("knowledge_check") < roles.index("summary")
-    by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
-    assert all(by_id[key] for key in by_id)        # every requirement still has a slide
-    quiz = by_id["quiz"][0] - 1
-    assert fixed["outline"][quiz]["pedagogical_role"] == "knowledge_check"
+    assert [item["title"] for item in fixed["outline"]][:-1] == ["CMT8", "Bối cảnh", "Thời cơ", "Hà Nội",
+                                                                 "Huế và Sài Gòn", "Ý nghĩa"]
 
 
-def test_missing_objectives_are_added_even_when_every_slide_carries_a_requirement():
+def test_frame_items_take_slides_that_carry_no_requirement():
     from services.deck.outline_first import _normalize_structure
 
     plan = _outline([
-        ("Tích phân", "concept", "intro"), ("Định nghĩa", "concept", "text_only"), ("Công thức", "concept", "text_only"),
-        ("Ví dụ", "worked_example", "text_only"), ("Bài tập", "practice", "text_only"), ("Tổng kết", "summary", "thankyou"),
+        ("Lập lịch CPU", "concept", "intro"), ("Tổng quan", "concept", "text_only"), ("FCFS", "concept", "text_only"),
+        ("SJF", "concept", "text_only"), ("Nói thêm", "concept", "text_only"), ("Tổng kết", "summary", "thankyou"),
     ])
-    plan["requirement_spec"] = [
-        {"id": "def", "assigned_slide_indices": [2]}, {"id": "formula", "assigned_slide_indices": [3]},
-        {"id": "ex", "assigned_slide_indices": [4]}, {"id": "hw", "assigned_slide_indices": [5]},
-    ]
+    plan["requirement_spec"] = [{"id": "fcfs", "assigned_slide_indices": [3]}, {"id": "sjf", "assigned_slide_indices": [4]}]
     fixed = _normalize_structure(plan, "lecture")
-    roles = [item["pedagogical_role"] for item in fixed["outline"]]
-    assert len(roles) == 6 and roles[1] == "learning_objectives"
+    titles = [item["title"] for item in fixed["outline"]]
+    assert len(titles) == 6 and titles[1] == "Mục tiêu bài học" and "FCFS" in titles and "SJF" in titles
     by_id = {r["id"]: r["assigned_slide_indices"] for r in fixed["requirement_spec"]}
-    assert by_id["def"] == by_id["formula"]           # merged to make room, nothing lost
-    assert fixed["outline"][by_id["ex"][0] - 1]["pedagogical_role"] == "worked_example"
+    assert fixed["outline"][by_id["fcfs"][0] - 1]["title"] == "FCFS"
+    assert fixed["outline"][by_id["sjf"][0] - 1]["title"] == "SJF"
+
+
+def test_review_questions_planned_last_stay_a_check_when_the_closing_is_added():
+    from services.deck.outline_first import _closing_in_code, _fixed_ends
+
+    plan = _fixed_ends(_outline([
+        ("CMT8", "concept", "intro"), ("Tổng quan", "concept", "text_only"), ("Bối cảnh", "concept", "text_only"),
+        ("Diễn biến", "concept", "text_only"), ("Câu hỏi ôn tập", "knowledge_check", "text_only"),
+    ]))
+    plan["requirement_spec"] = [{"id": "a", "assigned_slide_indices": [3]}, {"id": "b", "assigned_slide_indices": [4]}]
+    fixed = _closing_in_code(plan, "lecture")
+    roles = {item["title"]: item["pedagogical_role"] for item in fixed["outline"]}
+    assert roles.get("Câu hỏi ôn tập") == "knowledge_check" and fixed["outline"][-1]["pedagogical_role"] == "summary"
+
+
+def test_a_planned_closing_that_is_the_only_slide_of_a_requirement_keeps_its_content():
+    """Bài kinh tế (12/12): planner viết slide cuối "Tổng kết và Kiểm tra kiến thức" cho yêu cầu câu hỏi kiểm tra;
+    đổi nó thành slide tổng kết chung chung làm mất câu hỏi người dùng đã xin."""
+    from services.deck.outline_first import _closing_in_code
+
+    plan = _outline([
+        ("Cung cầu", "concept", "intro"), ("Luật cầu", "concept", "text_only"), ("Luật cung", "concept", "text_only"),
+        ("Cân bằng", "worked_example", "text_only"), ("Tổng kết và Kiểm tra kiến thức", "summary", "thankyou"),
+    ])
+    plan["requirement_spec"] = [{"id": "quiz", "assigned_slide_indices": [5]}, {"id": "law", "assigned_slide_indices": [2]}]
+    assert _closing_in_code(plan, "lecture")["outline"][-1]["title"] == "Tổng kết và Kiểm tra kiến thức"
+    plan["requirement_spec"] = [{"id": "law", "assigned_slide_indices": [2]}]
+    assert _closing_in_code(plan, "lecture")["outline"][-1]["title"] == "Tổng kết bài học"
+
+
+def test_merged_titles_with_the_same_label_share_it():
+    from services.deck.outline_first import _merged_title
+
+    assert _merged_title("Worked example: Guessing game", "Worked example: Student grades") == \
+        "Worked example: Guessing game and Student grades"
+    assert _merged_title("Luật cầu", "Luật cung") == "Luật cầu và luật cung"
+
+
+def test_a_request_that_lists_its_parts_gets_no_default_lesson_frame():
+    """Đề đã kê đủ các phần của bài thì khung mặc định (mục tiêu, ví dụ, câu hỏi) không chèn thêm gì."""
+    from services.deck.outline_first import _normalize_structure
+
+    def plan():
+        return _outline([
+            ("CMT8", "concept", "intro"), ("Bối cảnh", "concept", "text_only"), ("Thời cơ", "concept", "text_only"),
+            ("Hà Nội", "concept", "text_only"), ("Huế và Sài Gòn", "concept", "text_only"),
+            ("Ý nghĩa", "concept", "text_only"), ("Tổng kết", "summary", "thankyou"),
+        ])
+
+    assert len(_normalize_structure(plan(), "lecture")["outline"]) == 7
+    kept = _normalize_structure(plan(), "lecture", keep_request_structure=True)["outline"]
+    # The closing keeps its role; code only names it. Nothing else is added or changed.
+    assert [item["title"] for item in kept][:-1] == ["CMT8", "Bối cảnh", "Thời cơ", "Hà Nội", "Huế và Sài Gòn", "Ý nghĩa"]
+    assert kept[-1]["pedagogical_role"] == "summary"
+    assert not any(item["pedagogical_role"] in {"learning_objectives", "worked_example", "knowledge_check"} for item in kept)
+
+
+def test_the_frame_check_reads_whether_the_request_lists_its_parts():
+    import asyncio
+    from services.deck.outline_first import _frame_check
+
+    class Judge:
+        async def _llm_completion_plain_text(self, messages, **kwargs):
+            return '{"cover_title": "", "teaching_requested": true, "parts_listed": true}'
+
+    plan = {"deck_title": "X", "outline": [{"title": t, "purpose": "p"} for t in ("a", "b", "c", "d")]}
+    assert asyncio.run(_frame_check(Judge(), plan, "bài về A, B, C", "vi"))["parts_listed"] is True
+
+
+def test_merged_titles_that_already_hold_a_conjunction_use_a_comma():
+    from services.deck.outline_first import _merged_title
+
+    assert _merged_title("Công thức nghiệm và cách áp dụng", "Hệ thức Vi-ét và ý nghĩa") == \
+        "Công thức nghiệm và cách áp dụng, hệ thức Vi-ét và ý nghĩa"
+
+
+def test_an_extra_slide_is_dropped_even_when_the_model_retitled_the_slides():
+    """Bài khí hậu 12/12: 11 slide cho dàn ý 10 mục, tiêu đề bị đổi nên không ghép theo tên được, cả bài bị huỷ."""
+    from services.deck.outline_first import _align_to_outline
+
+    outline = [
+        {"title": "Biến đổi khí hậu", "purpose": "Bìa"},
+        {"title": "Hiệu ứng nhà kính", "purpose": "Cơ chế giữ nhiệt của khí nhà kính"},
+        {"title": "Nồng độ CO2 tăng", "purpose": "Số liệu CO2 từ Mauna Loa qua các năm"},
+        {"title": "Tác động", "purpose": "Mực nước biển dâng và thời tiết cực đoan"},
+        {"title": "Tổng kết", "purpose": "Tóm tắt các ý chính"},
+    ]
+    slides = [
+        {"title": "Khí hậu đang thay đổi", "bullets": ["Bài học về biến đổi khí hậu"]},
+        {"title": "Vì sao Trái Đất giữ được nhiệt", "bullets": ["Khí nhà kính giữ nhiệt, cơ chế hiệu ứng nhà kính"]},
+        {"title": "Một ví dụ mở đầu", "bullets": ["Bạn đã bao giờ thấy trời nóng bất thường?"]},
+        {"title": "CO2 trong khí quyển", "bullets": ["Số liệu CO2 ở Mauna Loa tăng qua các năm"]},
+        {"title": "Hậu quả", "bullets": ["Mực nước biển dâng, thời tiết cực đoan hơn"]},
+        {"title": "Những điều cần nhớ", "bullets": ["Tóm tắt các ý chính của bài"]},
+    ]
+    aligned = _align_to_outline({"slides": slides}, {"outline": outline})
+    assert [s["title"] for s in aligned["slides"]] == [
+        "Khí hậu đang thay đổi", "Vì sao Trái Đất giữ được nhiệt", "CO2 trong khí quyển", "Hậu quả", "Những điều cần nhớ"]
+
+
+def test_extra_summary_items_left_after_repair_are_replaced_with_content_items():
+    from services.deck.outline_first import _replace_extra_summaries
+
+    def item(n, title, role, layout="text_only"):
+        return {"index": n, "title": title, "purpose": title, "pedagogical_role": role, "layout_hint": layout}
+
+    plan = {"requirement_spec": [{"id": "r1", "description": "Nhiệt động học", "assigned_slide_indices": [3]}],
+            "outline": [item(1, "Vật lý 1", "concept", "intro"), item(2, "Mục tiêu", "learning_objectives"),
+                        item(3, "Nguyên lý I", "concept"), item(4, "Nguyên lý II", "concept"),
+                        item(5, "Tổng kết chương", "summary"), item(6, "Tổng kết định luật", "summary"),
+                        item(7, "Tổng kết toàn bài", "summary"), item(8, "Kết thúc", "summary", "thankyou")]}
+
+    class Extractor:
+        async def _llm_completion_plain_text(self, messages, **_kwargs):
+            asked = json.loads(messages[-1]["content"])["new_items_needed"]
+            return json.dumps({"items": [{"after": 4, "title": f"Chu trình Carnot {n}", "purpose": "Hiệu suất",
+                                          "pedagogical_role": "concept"} for n in range(asked)]})
+
+    result = asyncio.run(_replace_extra_summaries(Extractor(), plan, 8, "Bài giảng Vật lý 1"))
+    roles = [entry["pedagogical_role"] for entry in result["outline"]]
+    assert len(result["outline"]) == 8
+    assert roles.count("summary") == 1  # the closing is the only summary
+    assert result["outline"][-1]["title"] == "Kết thúc"
+    assert result["requirement_spec"][0]["assigned_slide_indices"] == [3]
+
+
+def test_the_closing_check_asks_one_question_about_the_last_item_only():
+    seen = []
+
+    class Extractor:
+        async def _llm_completion_plain_text(self, messages, **_kwargs):
+            seen.append(json.loads(messages[-1]["content"]))
+            return json.dumps({"closing_own_topic": True})
+
+    items = [{"index": n, "title": f"Chủ đề {n}", "purpose": "p"} for n in range(1, 5)]
+    items.append({"index": 5, "title": "Cơ sở và số chiều", "purpose": "p"})
+    assert asyncio.run(_real_closing_check(Extractor(), items, "vi")) is True
+    assert len(seen) == 1 and seen[0]["last_item"]["title"] == "Cơ sở và số chiều"
+    assert [item["index"] for item in seen[0]["earlier_items"]] == [1, 2, 3, 4]
+    # A deck too short to have a body gets no question.
+    assert asyncio.run(_real_closing_check(Extractor(), items[:3], "vi")) is False
+
+
+def test_reviewed_outline_of_the_top_plan_keeps_all_its_slides():
+    """Dàn ý 50 mục (gói Ultra) duyệt trên web phải còn đủ 50 mục, không bị cắt về 40 như trước."""
+    outline = [{"index": n, "title": f"Mục {n}", "purpose": f"Nội dung {n}", "pedagogical_role": "concept",
+                "layout_hint": "text_only", "required_components": []} for n in range(1, 51)]
+    reviewed = [{"source_index": n, "title": f"Mục {n + 1}", "purpose": f"Nội dung {n + 1}"} for n in range(50)]
+    merged = merge_reviewed_outline({"outline": outline, "requirement_spec": []}, reviewed)
+    assert len(merged["outline"]) == 50
+
+
+def test_cover_title_copied_from_a_body_slide_is_not_used():
+    """Model có lúc lấy tên mục đầu làm tên bìa, ra hai slide liền nhau cùng tên."""
+    class _Model:
+        async def _llm_completion_plain_text(self, messages, **kwargs):
+            return json.dumps({"cover_title": "Why it matters"})
+
+    plan = {"deck_title": "Observability", "outline": [
+        {"title": "Observability", "purpose": "cover"}, {"title": "Why it matters", "purpose": "a"},
+        {"title": "Metrics", "purpose": "b"}]}
+    answer = asyncio.run(_frame_check(_Model(), plan, "Introduce observability", "en"))
+    assert answer["cover_title"] == ""
+
+
+def test_repeated_outline_items_are_replaced_with_new_ones():
+    """Bài dài: model chép lại mục cho đủ số slide; bản chép được thay bằng mục mới, mục đầu giữ nguyên."""
+    class _Model:
+        def __init__(self):
+            self.calls = 0
+
+        async def _llm_completion_plain_text(self, messages, **kwargs):
+            self.calls += 1
+            need = json.loads(messages[1]["content"])["new_items_needed"]
+            return json.dumps({"items": [{"after": 3, "title": f"New {self.calls}-{n}", "purpose": "p",
+                                          "pedagogical_role": "concept"} for n in range(need)]})
+
+    titles = ["Cover", "Arrays", "Quiz", "Quiz", "Quiz", "Stacks", "Wrap up"]
+    plan = {"outline": [{"index": n, "title": t, "purpose": "p", "pedagogical_role": "concept"}
+                        for n, t in enumerate(titles, start=1)], "requirement_spec": []}
+    out = asyncio.run(_replace_repeated_items(_Model(), plan, 7, "Teach data structures"))
+    result = [item["title"] for item in out["outline"]]
+    assert len(result) == 7 and len(set(result)) == 7
+    assert result.count("Quiz") == 1 and result[0] == "Cover" and result[-1] == "Wrap up"
+
+
+def test_a_long_deck_shares_its_slides_among_the_requests_topics():
+    from services.deck.outline_first import _share_slides, _topic_budget
+
+    assert _share_slides([1, 2, 3], 12) == [2, 4, 6]
+    assert sum(_share_slides([3, 1, 1, 1, 2, 2, 1, 3, 3, 2, 2], 47)) == 47
+
+    class Extractor:
+        async def _llm_completion_plain_text(self, messages, **_kwargs):
+            return json.dumps({"topics": [{"title": "Lớp", "weight": 2}, {"title": "Kế thừa", "weight": 3},
+                                          {"title": "Đa luồng", "weight": 3}]})
+
+    budget = asyncio.run(_topic_budget(Extractor(), "Bài giảng 20 slide về Java", "", 20, "lecture"))
+    assert [b["items"] for b in budget] == ["3-6", "7-13", "14-19"]
+    assert asyncio.run(_topic_budget(Extractor(), "Bài giảng 10 slide", "", 10, "lecture")) == []

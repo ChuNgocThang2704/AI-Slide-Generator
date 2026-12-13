@@ -223,6 +223,13 @@ export default function DashboardPage() {
             return project;
           });
         }
+        if (silent) {
+          // A quiet refresh keeps a status this page already saw finish: the list can still say "creating" for a
+          // moment after the task is done, and the card must not drop back to 0%.
+          const known = new Map(useProjectStore.getState().projects.map((project) => [project.id, project.status]));
+          items = items.map((project) => (project.status === 0 && known.get(project.id) > 0
+            ? { ...project, status: known.get(project.id) } : project));
+        }
         setProjects(items);
         setTotalPages(Number(data.totalPages) || 0);
         setTotalElements(Number(data.totalElements) || items.length);
@@ -240,6 +247,22 @@ export default function DashboardPage() {
     const timer = window.setTimeout(() => void loadProjects(), search ? 300 : 0);
     return () => window.clearTimeout(timer);
   }, [loadProjects, search]);
+
+  // A deck started in another tab or on another device shows up without a page reload: the list is fetched
+  // again quietly when the user comes back to this tab, and every 20 seconds while it is in view.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void loadProjects({ silent: true });
+    };
+    const intervalId = window.setInterval(refresh, 20000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [loadProjects]);
 
   const hasProcessingProjects = projects.some((project) => {
     return project.status === 0;

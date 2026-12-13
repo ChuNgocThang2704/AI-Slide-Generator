@@ -54,9 +54,12 @@ def strip_json_fence(text: str) -> str:
 # "\rightarrow", "\beta" or "\neq" then parse as a tab, form feed, carriage return, backspace or newline plus the
 # rest of the word, and the command is lost before any cleanup can see it. Only names of math commands, whose
 # remainder never follows such a control character in real text, are protected.
+# A LaTeX command not in the list (\textperthousand, \textstyle) is still caught: a tab or form feed followed by a
+# word of six or more letters is a command, not a control character.
 _UNESCAPED_LATEX = re.compile(
-    r"(?<!\\)\\(?=(?:text|textbf|textit|frac|dfrac|tfrac|times|theta|tau|tan|to|rightarrow|right|rho|"
-    r"beta|binom|boxed|bar|forall|nabla|neq|notin|ne)(?![A-Za-z]))"
+    r"(?<!\\)\\(?=(?:text|textbf|textit|frac|dfrac|tfrac|times|theta|tau|tan|tanh|to|top|tilde|triangle|"
+    r"therefore|rightarrow|right|rho|rangle|rceil|rfloor|rm|beta|begin|big|bigl|bigr|bigg|boldsymbol|bot|bullet|"
+    r"binom|boxed|bar|bmod|forall|flat|nabla|neq|notin|ne|nu|neg|ni|not|newline)(?![A-Za-z])|[tfbr][A-Za-z]{5,})"
 )
 # A backslash pair is a complete escape; a lone backslash before anything JSON does not define is doubled.
 _INVALID_ESCAPE = re.compile(r'(?<!\\)((?:\\\\)*)\\(?=[^"\\/bfnrtu]|u(?![0-9a-fA-F]{4}))')

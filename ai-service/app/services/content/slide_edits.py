@@ -12,6 +12,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from services.llm.json_utils import parse_json_response
 from services.revision.intent import PLANNER_INTENT_RULES, PLANNER_INTENT_SHAPE
 from services.content.prompts import (
     ANTI_TRUNCATION_TOKEN_RULE,
@@ -20,6 +21,17 @@ from services.content.prompts import (
     BULLET_WORD_RANGE,
 )
 from services.deck.lecture_mode import lecture_prompt_block
+from services.quality.math_text import MATH_RULE
+
+
+def _visual_of(slide: Dict[str, Any]) -> str:
+    """Hình đang có trên slide, gửi cho bước lập kế hoạch sửa: "chart:line", "table", "image" hoặc "none"."""
+    chart = slide.get("chart")
+    if isinstance(chart, dict) and chart:
+        return "chart:" + str(chart.get("chart_type") or chart.get("type") or "bar")
+    if isinstance(slide.get("table"), dict) and slide.get("table"):
+        return "table"
+    return "image" if slide.get("image_url") else "none"
 
 
 class SlideEditsMixin:
@@ -71,6 +83,7 @@ class SlideEditsMixin:
             + ANTI_TRUNCATION_TOKEN_RULE
             + "\n"
             + self._output_language_instruction()
+            + MATH_RULE + "\n"
             + "Return ONLY JSON. Schema:\n"
             "{\"title\":\"...\",\"slides\":[{\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"speaker script\",\"layout\":\"text_only\"}]}\n"
         )
@@ -104,8 +117,11 @@ class SlideEditsMixin:
             "\n\n".join(
                 [
                     str(base.get("title") or ""),
+                    # The deck's own words, not the request: a Vietnamese request on an English deck
+                    # rewrote its slides in Vietnamese. A translation request sets the language just below.
                     "\n".join(str(s.get("title") or "") for s in base.get("slides") or [] if isinstance(s, dict)),
-                    prompt,
+                    "\n".join(str(item) for s in (base.get("slides") or [])[:6] if isinstance(s, dict)
+                              for item in (s.get("bullets") or [])[:3]),
                 ]
             )
         )
@@ -144,6 +160,7 @@ class SlideEditsMixin:
             "- Notes must remain a natural 70-120 word presenter script grounded in the revised title and bullets; never describe the slide as an object or invent facts.\n"
             "- Do not mention that this is a revision.\n\n"
             + self._output_language_instruction()
+            + MATH_RULE + "\n"
             + "Return ONLY JSON with this shape:\n"
             "{\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\",\"layout\":\"text_only\"}\n"
         )
@@ -177,8 +194,10 @@ class SlideEditsMixin:
             "\n\n".join(
                 [
                     str(base.get("title") or ""),
+                    # The slides' own words, not the request (see revise_slide_deck).
                     "\n".join(str(slides[i].get("title") or "") for i in valid_indices if isinstance(slides[i], dict)),
-                    prompt,
+                    "\n".join(str(item) for i in valid_indices if isinstance(slides[i], dict)
+                              for item in (slides[i].get("bullets") or [])),
                 ]
             )
         )
@@ -233,6 +252,9 @@ class SlideEditsMixin:
                     "title": str(slide.get("title") or ""),
                     "layout": str(slide.get("layout") or ""),
                     "has_image": bool(slide.get("image_url")),
+                    # What the slide shows now, so "change the chart on slide 6" or "make slide 9 a table" can be
+                    # read against it: without it the planner returned no visual change for such requests.
+                    "visual": _visual_of(slide),
                     "bullets": [str(x) for x in (slide.get("bullets") or [])[:3]],
                 }
                 for idx, slide in enumerate(structured.get("slides") or [])
@@ -449,12 +471,82 @@ class SlideEditsMixin:
             processed += 1
         return structured
 
-    def _ensure_deck_boundaries(
+    async def _deck_ends_by_meaning(self, slides: List[Any], lecture_mode: bool) -> Dict[str, bool]:
+        """Hỏi AI một lần về hai đầu bài, theo nghĩa chứ không dò từ khoá trong tiêu đề.
+
+        AI không trả lời thì chỉ dựa vào bố cục và vai trò đã có; khi đó coi như chữ trên bìa, slide kết là dùng được.
+        """
+        first = slides[0] if isinstance(slides[0], dict) else {}
+        last = slides[-1] if isinstance(slides[-1], dict) else {}
+        known = {
+            "first_is_cover": str(first.get("layout") or "").strip().lower() in {"intro", "title"},
+            "last_is_closing": str(last.get("layout") or "").strip().lower() in {"thankyou", "thank_you"}
+            or str(last.get("pedagogical_role") or "").strip().lower() == "summary",
+            "cover_text_fits": True,
+            "closing_matches_body": True,
+            "conclusion_before_last": False,
+            "subject_title": "",
+        }
+        if len(slides) < 2 or not hasattr(self, "_llm_completion_plain_text"):
+            return known
+        def brief(slide: Any) -> Dict[str, Any]:
+            slide = slide if isinstance(slide, dict) else {}
+            return {"title": str(slide.get("title") or ""), "bullets": [str(b) for b in (slide.get("bullets") or [])][:4]}
+        system = (
+            f"You check the two ends of a {'lecture' if lecture_mode else 'presentation (not a lecture)'} deck the user "
+            "wrote slide by slide. Judge by meaning, in any language.\n"
+            "first_is_cover: the first slide is a title/cover slide, not a content slide.\n"
+            "cover_text_fits: the first slide's bullets read as a short subtitle that fits this kind of deck (not a "
+            "definition or a list of content, not lecture wording in a presentation).\n"
+            "last_is_closing: the last slide closes the deck (recap, conclusion, or thanks/Q&A), not body content, "
+            "an exercise or a question.\n"
+            "closing_matches_body: the last slide's points are about what the body slides actually covered.\n"
+            "conclusion_before_last: the slide just before the last already gives the deck's conclusion.\n"
+            "subject_title: a short title naming the deck's subject, in the slides' language, taken from the slides "
+            "(no words like Introduction/Overview/Presentation).\n"
+            'Return strict JSON only: {"first_is_cover":bool,"cover_text_fits":bool,"last_is_closing":bool,'
+            '"closing_matches_body":bool,"conclusion_before_last":bool,"subject_title":string}'
+        )
+        payload = {
+            "first_slide": brief(slides[0]),
+            "body_slide_titles": [str(s.get("title") or "") for s in slides[1:-2] if isinstance(s, dict)][:20],
+            "slide_before_last": brief(slides[-2]),
+            "last_slide": brief(slides[-1]),
+        }
+        try:
+            raw = await self._llm_completion_plain_text(
+                [{"role": "system", "content": system},
+                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+                max_tokens=120,
+                temperature=0.0,
+                json_mode=True,
+            )
+        except Exception as error:
+            print(f"[deck_boundaries] ends check skipped: {error}")
+            return known
+        answer = parse_json_response(raw)
+        if not isinstance(answer, dict):
+            return known
+        judged = dict(known)
+        for key in judged:
+            if isinstance(answer.get(key), type(known[key])):
+                judged[key] = answer[key]
+        judged["subject_title"] = str(judged["subject_title"]).strip()[:120]
+        # Bố cục đã đánh dấu bìa, slide kết là thông tin có sẵn, AI không gỡ được.
+        judged["first_is_cover"] = judged["first_is_cover"] or known["first_is_cover"]
+        judged["last_is_closing"] = judged["last_is_closing"] or known["last_is_closing"]
+        return judged
+
+    async def _ensure_deck_boundaries(
         self,
         structured: Dict[str, Any],
         target_slides: int,
     ) -> Dict[str, Any]:
-        """Bảo đảm bài có bìa ở đầu và slide kết ở cuối (thêm hoặc đổi slide cuối thành slide kết). Chỉ dùng ở luồng dự phòng."""
+        """Bảo đảm bài có bìa ở đầu và slide kết ở cuối. Chỉ dùng cho bài người dùng tự chia sẵn từng slide.
+
+        Slide nào là bìa, slide cuối có phải slide kết, có khớp thân bài không: hỏi AI theo nghĩa
+        (`_deck_ends_by_meaning`), không dò từ khoá như "tổng kết", "kết luận" trong tiêu đề.
+        """
         if not isinstance(structured, dict):
             return structured
         slides = structured.get("slides") or []
@@ -467,50 +559,11 @@ class SlideEditsMixin:
             getattr(self, "_lecture_mode", False)
             or str(structured.get("presentation_mode") or "").strip().lower() == "lecture"
         )
+        ends = await self._deck_ends_by_meaning(slides, lecture_mode)
         deck_title = str(structured.get("title") or "").strip()
-        generic_titles = {
-            "bai thuyet trinh",
-            "bai trinh chieu",
-            "presentation",
-            "slide presentation",
-            "lecture presentation",
-        }
-        if self._fold_language_text(deck_title) in generic_titles:
-            structural_markers = (
-                "muc tieu",
-                "learning objective",
-                "tong ket",
-                "ket luan",
-                "summary",
-                "conclusion",
-                "bai tap",
-                "thuc hanh",
-                "practice",
-                "exercise",
-                "activity",
-                "quiz",
-            )
-            intro_prefix = re.compile(
-                r"^\s*(?:giới\s+thiệu|gioi\s+thieu|tổng\s+quan|tong\s+quan|"
-                r"introduction|overview)\s*(?:về|ve|to|of)?\s*[:\-–—]?\s*",
-                re.IGNORECASE,
-            )
-            for candidate_slide in slides:
-                if not isinstance(candidate_slide, dict):
-                    continue
-                candidate = str(candidate_slide.get("title") or "").strip()
-                folded_candidate = self._fold_language_text(candidate)
-                if (
-                    not candidate
-                    or folded_candidate in generic_titles
-                    or any(marker in folded_candidate for marker in structural_markers)
-                ):
-                    continue
-                candidate = intro_prefix.sub("", candidate).strip(" :-–—")
-                if len(candidate.split()) >= 3:
-                    deck_title = candidate
-                    break
-        if not deck_title or self._fold_language_text(deck_title) in generic_titles:
+        if deck_title.lower() in {"bài thuyết trình", "bài trình chiếu", "presentation"} or not deck_title:
+            deck_title = ends["subject_title"]
+        if not deck_title:
             deck_title = "Bài trình chiếu" if vietnamese else "Presentation"
         structured["title"] = deck_title
 
@@ -565,12 +618,11 @@ class SlideEditsMixin:
             "source_pages": [],
         }
 
-        intro_index = next(
+        # Bìa đã đánh dấu bằng bố cục mà nằm sau (vd. sau slide mục tiêu) thì đưa về đầu.
+        intro_index = 0 if ends["first_is_cover"] else next(
             (
-                idx
-                for idx, slide in enumerate(slides)
-                if isinstance(slide, dict)
-                and str(slide.get("layout") or "").strip().lower() in {"intro", "title"}
+                idx for idx, slide in enumerate(slides)
+                if isinstance(slide, dict) and str(slide.get("layout") or "").strip().lower() in {"intro", "title"}
             ),
             None,
         )
@@ -580,48 +632,18 @@ class SlideEditsMixin:
             intro_slide = slides.pop(intro_index)
             intro_slide["title"] = deck_title
             intro_slide["layout"] = "intro"
-            intro_bullets = [
-                str(item).strip()
-                for item in (intro_slide.get("bullets") or [])
-                if str(item).strip()
-            ]
-            folded_intro = self._fold_language_text(" ".join(intro_bullets))
-            intro_text = " ".join(intro_bullets).strip()
-            definition_copy = (
-                len(intro_bullets) != 1
-                or len(intro_text) > 150
-                or ":" in intro_text[:40]
-                or any(marker in folded_intro for marker in (
-                    "dinh nghia", "khai niem la", "duoc dinh nghia", "definition", "is defined as"
-                ))
-            )
-            wrong_mode_copy = not lecture_mode and any(
-                marker in folded_intro
-                for marker in ("bai giang", "lecture overview", "lecture introduction")
-            )
-            if not intro_bullets or wrong_mode_copy or definition_copy:
+            if not [b for b in (intro_slide.get("bullets") or []) if str(b).strip()] or not ends["cover_text_fits"]:
                 intro_slide["bullets"] = [cover_fallback]
             if not str(intro_slide.get("notes") or "").strip():
                 intro_slide["notes"] = cover_notes
             slides.insert(0, intro_slide)
 
-        # Section generation can occasionally exceed its allocation. Keep both
-        # deck boundaries and remove overflow from the end of the content run.
+        # Keep both deck boundaries and remove overflow from the end of the content run.
         while len(slides) > target_slides and len(slides) > 2:
             slides.pop(-2)
 
         closing = slides[-1] if isinstance(slides[-1], dict) else {}
-        closing_layout = str(closing.get("layout") or "").strip().lower()
-        closing_role = str(closing.get("pedagogical_role") or "").strip().lower()
-        closing_title_folded = self._fold_language_text(str(closing.get("title") or ""))
-        is_existing_closing = (
-            closing_layout in {"thankyou", "thank_you"}
-            or closing_role == "summary"
-            or any(
-                marker in closing_title_folded
-                for marker in ("tong ket", "ket luan", "summary", "conclusion", "q&a", "hoi dap")
-            )
-        )
+        is_existing_closing = ends["last_is_closing"]
         existing_bullets = [
             str(item).strip()
             for item in (closing.get("bullets") or [])
@@ -635,51 +657,7 @@ class SlideEditsMixin:
             not in {"learning_objectives", "practice", "knowledge_check", "summary"}
         ]
 
-        def semantic_tokens(value: Any) -> set[str]:
-            """Tập từ không dấu có nghĩa của một đoạn chữ, để so độ giống."""
-            folded = self._fold_language_text(str(value or ""))
-            ignored = {
-                "and", "the", "for", "with", "from", "this", "that",
-                "va", "voi", "cho", "cua", "cac", "nhung", "trong", "mot",
-                "summary", "conclusion", "tong", "ket", "hoi", "dap",
-                "program", "programs", "result", "results", "value", "values",
-                "content", "contents", "information", "key", "idea", "ideas",
-            }
-            return {
-                token
-                for token in re.sub(r"[^a-z0-9]+", " ", folded).split()
-                if len(token) >= 3 and token not in ignored
-            }
-
-        body_tokens: set[str] = set()
-        for slide in content_slides:
-            body_tokens.update(semantic_tokens(slide.get("title")))
-            body_tokens.update(semantic_tokens(" ".join(str(x) for x in (slide.get("bullets") or []))))
-        closing_tokens = semantic_tokens(" ".join(existing_bullets))
-        closing_overlap = closing_tokens & body_tokens
-        body_title_token_sets = [
-            semantic_tokens(slide.get("title"))
-            for slide in content_slides
-            if semantic_tokens(slide.get("title"))
-        ]
-        aligned_closing_bullets = sum(
-            1
-            for bullet in existing_bullets
-            if any(
-                semantic_tokens(bullet) & title_tokens
-                for title_tokens in body_title_token_sets
-            )
-        )
-        closing_is_aligned = bool(
-            existing_bullets
-            and (
-                len(closing_overlap) >= 3
-                and len(closing_overlap) / max(1, len(closing_tokens)) >= 0.35
-                and aligned_closing_bullets >= min(2, len(existing_bullets))
-            )
-        )
-
-        if is_existing_closing and closing_is_aligned:
+        if is_existing_closing and existing_bullets and ends["closing_matches_body"]:
             closing_bullets = existing_bullets[:4]
         else:
             closing_bullets = []
@@ -713,20 +691,8 @@ class SlideEditsMixin:
                 ]
             )
         existing_closing_title = str(closing.get("title") or "").strip()
-        folded_closing_title = self._fold_language_text(existing_closing_title)
-        closing_title_is_wrong_mode = not lecture_mode and any(
-            marker in folded_closing_title
-            for marker in ("ket thuc bai giang", "end of lecture", "lecture summary")
-        )
-        nearby_body_has_conclusion = any(
-            any(
-                marker in self._fold_language_text(str(slide.get("title") or ""))
-                for marker in ("ket luan", "conclusion", "closing thoughts")
-            )
-            for slide in slides[max(1, len(slides) - 3):-1]
-            if isinstance(slide, dict)
-        )
-        if not is_existing_closing or not existing_closing_title or closing_title_is_wrong_mode:
+        nearby_body_has_conclusion = ends["conclusion_before_last"] and len(slides) > 2
+        if not is_existing_closing or not existing_closing_title:
             if vietnamese:
                 existing_closing_title = (
                     "Tổng kết và Hỏi đáp"

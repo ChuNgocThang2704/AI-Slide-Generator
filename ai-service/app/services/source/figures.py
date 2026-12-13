@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
@@ -30,22 +29,6 @@ _TOKEN_STOP = {
 }
 
 
-def _fold(value: Any) -> str:
-    """Bỏ dấu, viết thường, gọn khoảng trắng."""
-    normalized = unicodedata.normalize("NFKD", str(value or ""))
-    ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
-    return re.sub(r"\s+", " ", ascii_text.lower()).strip()
-
-
-def _tokens(value: Any) -> Set[str]:
-    """Tập từ không dấu có nghĩa (từ 3 chữ cái trở lên, bỏ từ nối)."""
-    return {
-        token
-        for token in re.sub(r"[^a-z0-9]+", " ", _fold(value)).split()
-        if len(token) >= 3 and token not in _TOKEN_STOP
-    }
-
-
 def _block_text(block: Dict[str, Any]) -> str:
     """Ghép chữ của một khối chữ trong trang PDF."""
     parts: List[str] = []
@@ -55,16 +38,6 @@ def _block_text(block: Dict[str, Any]) -> str:
             if text:
                 parts.append(text)
     return re.sub(r"\s+", " ", " ".join(parts)).strip()
-
-
-def _visual_kind(caption: str) -> str:
-    """Đoán loại hình (biểu đồ, sơ đồ, ảnh...) từ chú thích của nó."""
-    folded = _fold(caption)
-    if any(term in folded for term in ("chart", "bieu do", "confusion matrix", "curve")):
-        return "chart"
-    if any(term in folded for term in ("diagram", "so do", "workflow", "architecture")):
-        return "diagram"
-    return "figure"
 
 
 def _nearest_caption(
@@ -178,7 +151,6 @@ def extract_pdf_visual_candidates(
                     "path": str(destination.resolve()),
                     "page": page_number,
                     "caption": caption,
-                    "kind": _visual_kind(caption),
                     "bbox": [round(value, 2) for value in bbox],
                     "width": width,
                     "height": height,
@@ -229,7 +201,6 @@ def extract_pdf_visual_candidates(
                     "path": str(destination.resolve()),
                     "page": page_number,
                     "caption": caption_item["text"],
-                    "kind": _visual_kind(caption_item["text"]),
                     "bbox": [round(union.x0, 2), round(union.y0, 2), round(union.x1, 2), round(union.y1, 2)],
                     "width": width,
                     "height": height,
@@ -238,60 +209,6 @@ def extract_pdf_visual_candidates(
     finally:
         document.close()
     return candidates
-
-
-def match_source_visuals_to_slides(
-    candidates: Sequence[Dict[str, Any]],
-    slides: Sequence[Dict[str, Any]],
-    *,
-    eligible_indices: Optional[Iterable[int]] = None,
-    max_matches: Optional[int] = None,
-) -> Dict[int, Dict[str, Any]]:
-    """Ghép mỗi hình trong tài liệu vào một slide (mỗi hình dùng một lần) dựa trên trang nguồn và độ giống về nghĩa."""
-    eligible = set(eligible_indices) if eligible_indices is not None else set(range(len(slides)))
-    matches: Dict[int, Dict[str, Any]] = {}
-    used_paths: Set[str] = set()
-    scored: List[tuple[int, int, int, Dict[str, Any]]] = []
-    for index, slide in enumerate(slides):
-        if index not in eligible or not isinstance(slide, dict):
-            continue
-        layout = str(slide.get("layout") or "").lower()
-        if layout in {"intro", "title", "thankyou", "thank_you"} or slide.get("table") or slide.get("chart"):
-            continue
-        source_pages = {
-            int(page) for page in (slide.get("source_pages") or [])
-            if str(page).isdigit() and int(page) > 0
-        }
-        if not source_pages:
-            continue
-        slide_text = " ".join(
-            [str(slide.get("title") or "")]
-            + [str(item) for item in (slide.get("bullets") or [])]
-        )
-        slide_tokens = _tokens(slide_text)
-        for candidate_index, candidate in enumerate(candidates):
-            if str(candidate.get("kind") or "") == "table":
-                continue
-            page = int(candidate.get("page") or 0)
-            if page not in source_pages:
-                continue
-            caption_tokens = _tokens(candidate.get("caption"))
-            overlap = len(slide_tokens & caption_tokens)
-            score = 10 + min(10, overlap * 2)
-            if str(candidate.get("kind") or "") in {"chart", "diagram"}:
-                score += 1
-            scored.append((score, -index, candidate_index, candidate))
-
-    for score, neg_index, _candidate_index, candidate in sorted(scored, reverse=True):
-        index = -neg_index
-        path = str(candidate.get("path") or "")
-        if index in matches or not path or path in used_paths:
-            continue
-        matches[index] = {**candidate, "match_score": score}
-        used_paths.add(path)
-        if max_matches is not None and len(matches) >= max(0, int(max_matches)):
-            break
-    return matches
 
 
 async def match_source_visuals_with_ai(
@@ -303,7 +220,8 @@ async def match_source_visuals_with_ai(
     existing_matches: Optional[Dict[int, Dict[str, Any]]] = None,
     max_matches: Optional[int] = None,
 ) -> Dict[int, Dict[str, Any]]:
-    """Nhờ AI ghép nốt những hình mà cách trên chưa ghép được, qua một lần hỏi có ràng buộc."""
+    """Nhờ AI ghép hình trích từ PDF với slide, qua một lần hỏi có ràng buộc: AI đọc chú thích và trang nguồn của
+    slide, hiểu được cả khi chú thích và slide khác ngôn ngữ. Không ghép bằng cách đếm từ trùng giữa chú thích và slide."""
     matches = dict(existing_matches or {})
     match_cap = int(max_matches) if max_matches is not None else len(candidates)
     if len(matches) >= match_cap or not hasattr(content_extractor, "_request_json_dict"):
@@ -339,7 +257,6 @@ async def match_source_visuals_with_ai(
             "candidate_index": index,
             "page": int(candidate.get("page") or 0),
             "caption": str(candidate.get("caption") or "")[:500],
-            "kind": str(candidate.get("kind") or "figure"),
         }
         for index, candidate in available_candidates
     ]

@@ -165,3 +165,18 @@ def test_a_revision_does_not_add_or_drop_slides_the_request_does_not_concern():
     assert [item["title"] for item in result["outline"]] == [
         "Định luật Ôm", "Nội dung định luật", "Bài tập thực hành tại lớp", "Bài tập: mạch nối tiếp", "Tổng kết",
     ]
+
+
+def test_slide_added_after_the_closing_slide_is_moved_before_it():
+    """"Add a quiz at the end": the model puts it after the closing slide; the closing slide goes back to the end."""
+    plan = _plan()
+    quiz = _item(5, "Câu hỏi kiểm tra", role="practice")
+    plan["outline"].append(quiz)
+    plan["requirement_spec"].append({"id": "r2", "description": "Câu hỏi", "assigned_slide_indices": [5]})
+    queue = _Queue(_context())
+    result = asyncio.run(revise_outline_task(queue, _Extractor(json.dumps(plan, ensure_ascii=False)), "task-1",
+                                             _view(_plan()), "Thêm slide câu hỏi kiểm tra ở cuối", max_slides=10))
+    titles = [item["title"] for item in queue.saved["task-1"]["plan"]["outline"]]
+    assert titles == ["Định luật Ôm", "Nội dung định luật", "Ứng dụng", "Câu hỏi kiểm tra", "Tổng kết"]
+    assert queue.saved["task-1"]["plan"]["requirement_spec"][1]["assigned_slide_indices"] == [4]
+    assert result["outline"]

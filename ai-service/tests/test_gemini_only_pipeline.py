@@ -14,7 +14,6 @@ def test_gemini_only_document_uses_full_generation_pipeline(monkeypatch):
     extractor._lecture_mode = False
     extractor._source_content = ""
     extractor._focused_source_content = ""
-    extractor._extract_progress = None
 
 
     async def read_request(*_args):

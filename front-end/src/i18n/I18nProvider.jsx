@@ -467,7 +467,7 @@ const ENGLISH = {
   'Tối đa 15 hình ảnh mỗi bài': 'Up to 15 images per presentation',
   'Tối đa 35 hình ảnh mỗi bài': 'Up to 35 images per presentation',
   'Giới hạn 10.000 ký tự nội dung': '10,000 content characters',
-  'Giới hạn 350.000 ký tự nội dung': '350,000 content characters',
+  'Giới hạn 700.000 ký tự nội dung': '700,000 content characters',
   'Giới hạn 100.000 ký tự nội dung': '100,000 content characters',
   '2 lượt chỉnh sửa bằng AI mỗi ngày': '2 AI edits per day',
   '10 lượt chỉnh sửa bằng AI mỗi ngày': '10 AI edits per day',
@@ -564,7 +564,6 @@ const ENGLISH = {
   'AI tạo bản nháp có cấu trúc từ chủ đề hoặc tài liệu của bạn. Bạn vẫn có thể chỉnh sửa trực tiếp sau khi tạo.': 'AI creates a structured draft from your topic or document, and you can edit it directly after generation.',
   'Có giới hạn nào trong gói Free không?': 'What are the limits of the Free plan?',
   'Có. Gói Free giới hạn tổng số bài, số slide và số ảnh mỗi bài, số lượt chỉnh sửa bằng AI mỗi ngày; con số cụ thể ghi trên thẻ gói ở trên. Chỉnh sửa, 12 template có sẵn và xuất tệp dùng được ở mọi gói; tải template riêng từ PowerPoint chỉ có ở gói ghi rõ quyền lợi này.': 'Yes. The Free plan limits the total number of presentations, the slides and images per presentation, and the AI edits per day; the exact numbers are on the plan card above. Editing, the 12 built-in templates, and export are available on every plan; uploading your own PowerPoint template is only on plans that list it.',
-  'Linh hoạt': 'Adaptive',
   'Sinh mới': 'Generate',
   'Của bài này': 'This deck',
   'Đã lưu': 'Saved',
@@ -1099,6 +1098,8 @@ const ENGLISH = {
   'Hãy nhập yêu cầu sửa dàn ý.': 'Enter what to change in the outline.',
   'AI chưa sửa được dàn ý theo yêu cầu này.': 'The AI could not revise the outline for this request.',
   'AI đã sửa dàn ý. Bạn xem lại trước khi tạo slide.': 'The AI revised the outline. Review it before creating the slides.',
+  'Tài liệu không đủ dữ kiện cho {n} slide như bạn yêu cầu, nên dàn ý được rút lại để không phải lặp ý hay bịa thêm nội dung. Bạn vẫn có thể tự thêm slide, hoặc tải tài liệu đầy đủ hơn.':
+    'The document does not hold enough facts for the {n} slides you asked for, so the outline was shortened to avoid repeating points or making up content. You can still add slides yourself, or upload a fuller document.',
   'Kéo ⋮⋮ để đổi thứ tự. AI viết từng slide theo dàn ý này.':
     'Drag ⋮⋮ to reorder. The AI writes each slide to this outline.',
   'Slide này trình bày gì': 'What this slide covers',
@@ -1205,6 +1206,8 @@ const ENGLISH = {
   'Đã sao chép mã gói': 'Plan code copied',
   'Không thể sao chép mã gói': 'Could not copy the plan code',
   'Tải lại danh sách': 'Reload list',
+  'Mở menu': 'Open menu',
+  'Đóng menu': 'Close menu',
 };
 
 const readInitialLanguage = () => {

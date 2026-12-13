@@ -17,5 +17,6 @@ Mỗi task phải có `ContentExtractor` riêng vì nó giữ trạng thái củ
 | `image_extraction.py` | Trích xuất bối cảnh ảnh / ngữ nghĩa / biểu đồ / bảng biểu từ slide. |
 | `input_processing.py` | Chuẩn hóa dữ liệu đầu vào và các hàm hỗ trợ cấu trúc dự phòng (fallback). |
 | `prompts.py` | Các mẫu prompt và schema JSON có cấu trúc phục vụ cho việc trích xuất nội dung. |
+| `request_reading.py` | AI đọc yêu cầu: ngôn ngữ của bài, lời nhờ hay tài liệu, xin mấy slide, chỗ nào cấm biểu đồ. |
 | `slide_normalizer.py` | Làm sạch, chuẩn hóa và cân bằng danh sách bullet của slide deck. |
 | `slide_edits.py` | Các lời gọi AI sửa những slide đã có, dùng chung cho sửa bài và chốt bài. |

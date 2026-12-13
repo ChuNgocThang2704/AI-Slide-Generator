@@ -36,13 +36,10 @@ from .semantics import (
     _SLIDE_TYPE_HINTS,
     _SOFT_REPLACEMENTS,
     _classify_risk,
-    _coverage_threshold,
     _is_mostly_ascii,
-    _missed_anchors,
     _override_scene_by_content_type,
     _risk_style_override,
     _scene_from_semantic,
-    _score_prompt_quality,
     _semantic_anchors,
     _semantic_context,
     _semantic_list,
@@ -248,61 +245,6 @@ def _max_words_for_model() -> int:
     return 60
 
 
-def _enforce_anchor_coverage(
-    prompt: str,
-    semantic: Dict[str, Any],
-    slide: Dict[str, Any],
-) -> tuple[str, Dict[str, Any]]:
-    """Đảm bảo prompt cuối cùng chứa các neo nội dung (content anchors) bắt buộc."""
-    anchors = _semantic_anchors(semantic, slide)
-    content_type = str(semantic.get("content_type") or "normal")
-    threshold = _coverage_threshold(content_type)
-    max_words = _max_words_for_model()
-
-    score_before = _score_prompt_quality(prompt, anchors)
-    reinforced = prompt
-    reinforced_step = "none"
-
-    if anchors and score_before < threshold:
-        phrase = _anchor_phrase(anchors, top_n=3)
-        prompt_head = (prompt or "")[:120].lower()
-        already_in_head = bool(phrase) and all(
-            part.strip().lower() in prompt_head
-            for part in phrase.split(",")
-            if part.strip()
-        )
-        if phrase and not already_in_head:
-            reinforced = f"photo of {phrase}, {prompt}"
-            reinforced_step = "anchor_lock_prefix"
-    reinforced = _trim_prompt(reinforced, max_words=max_words)
-    score_mid = _score_prompt_quality(reinforced, anchors)
-
-    fallback_refined = False
-    if anchors and score_mid < threshold:
-        phrase = _anchor_phrase(anchors, top_n=6)
-        if phrase:
-            strict = f"photo of {phrase}, {reinforced}"
-            reinforced = _trim_prompt(strict, max_words=max_words)
-            score_mid = _score_prompt_quality(reinforced, anchors)
-            fallback_refined = True
-            reinforced_step = "anchor_force_prepend"
-
-    score_after = _score_prompt_quality(reinforced, anchors)
-    coverage_ok = (not anchors) or score_after >= threshold
-    return reinforced, {
-        "anchors": anchors,
-        "missed_anchors": _missed_anchors(reinforced, anchors),
-        "threshold": threshold,
-        "score_before": score_before,
-        "score_after": score_after,
-        "reinforced": reinforced_step != "none",
-        "reinforced_step": reinforced_step,
-        "fallback_refined": fallback_refined,
-        "coverage_ok": coverage_ok,
-        "content_type": content_type,
-    }
-
-
 def _simplify_prompt_for_retry(
     semantic: Dict[str, Any],
     slide: Dict[str, Any],
@@ -457,39 +399,6 @@ def _scene_looks_broken(scene: str) -> bool:
     return False
 
 
-def _vlm_reasons_to_negative(reasons: List[str]) -> str:
-    """Chuyển đổi lý do reject từ VLM judge thành cụm negative prompt."""
-    if not reasons:
-        return ""
-    combined = " ".join(str(r) for r in reasons).lower()
-    neg_terms: List[str] = []
-    if any(k in combined for k in ("text", "writing", "letter", "word", "caption", "label", "typography")):
-        neg_terms.append("text, writing, letters, caption")
-    if any(k in combined for k in ("whiteboard", "blackboard", "chalkboard", "board with")):
-        neg_terms.append("whiteboard, blackboard, chalkboard")
-    if any(k in combined for k in ("diagram", "chart", "infographic", "graph", "flowchart", "mindmap")):
-        neg_terms.append("diagram, chart, infographic, flowchart")
-    if any(k in combined for k in ("slide", "powerpoint", "presentation layout", "split panel")):
-        neg_terms.append("powerpoint slide, presentation split layout")
-    if any(k in combined for k in ("screenshot", "ui ", "interface", "mockup", "dashboard")):
-        neg_terms.append("screenshot, UI interface, dashboard mockup")
-    if any(k in combined for k in ("blurry", "blur", "low quality", "poor quality", "out of focus")):
-        neg_terms.append("blurry, low quality, out of focus")
-    if any(k in combined for k in ("artifact", "distort", "deform", "malform", "glitch")):
-        neg_terms.append("distorted, artifact, deformed, glitchy")
-    if any(k in combined for k in ("repeated face", "duplicated face", "duplicate face", "cloned", "same face", "too many people", "crowded", "cluttered", "collage")):
-        neg_terms.append("duplicated faces, cloned people, crowded scene, synthetic collage")
-    if any(k in combined for k in ("hand", "finger", "fingers", "anatomy", "anatomical")):
-        neg_terms.append("bad hands, malformed fingers, fused fingers, extra fingers")
-    if any(k in combined for k in ("keyboard", "trackpad", "laptop surface")):
-        neg_terms.append("broken keyboard, distorted laptop, malformed device")
-    if any(k in combined for k in ("generic", "stock photo pose", "artificial light", "studio backdrop")):
-        neg_terms.append("generic stock pose, artificial studio lighting")
-    if any(k in combined for k in ("irrelevant", "unrelated", "wrong subject", "off topic", "not related")):
-        neg_terms.append("mismatched subject, unrelated scene")
-    return ", ".join(neg_terms)
-
-
 def _build_scene_system_prompt(
     slide: Dict[str, Any],
     domain: str,
@@ -602,37 +511,17 @@ async def _select_best_scene(
     risk: Optional[str],
     deck_context: str = "",
 ) -> tuple[str, List[Dict[str, Any]], Optional[str]]:
-    """Tạo 1-2 scene ứng viên và chọn prompt có độ bao phủ neo tốt nhất."""
-    candidate_count = _scene_candidate_count(content_type, risk)
-    candidates: List[Dict[str, Any]] = []
-    best_scene = ""
-    best_prompt = ""
-    best_quality: Optional[Dict[str, Any]] = None
-    alternate_prompt: Optional[str] = None
+    """Nhờ AI viết 1-2 cảnh cho ảnh của slide: cảnh đầu là prompt chính, cảnh sau dùng cho lần thử lại.
 
-    for candidate_idx in range(candidate_count):
+    Không chọn cảnh bằng cách đếm từ của slide có trong prompt, cũng không chèn từ khoá vào đầu prompt: AI viết cảnh từ
+    chính slide đó, và ảnh làm ra được AI chấm theo nghĩa (đúng chủ đề hay không) rồi mới dùng.
+    """
+    candidates: List[Dict[str, Any]] = []
+    for candidate_idx in range(_scene_candidate_count(content_type, risk)):
         scene = await _get_llm_scene(content_extractor, slide, domain, semantic, deck_context=deck_context)
         prompt = _build_prompt(scene, slide, slide_type, content_type, idx, semantic, domain)
-        prompt, quality = _enforce_anchor_coverage(prompt, semantic, slide)
-        record = {
-            "scene": str(scene or "")[:500],
-            "prompt": prompt,
-            "prompt_quality": quality,
-            "candidate_index": candidate_idx,
-        }
-        candidates.append(record)
-
-        score = float(quality.get("score_after") or 0.0)
-        best_score = float((best_quality or {}).get("score_after") or -1.0)
-        if best_quality is None or score > best_score or (
-            score == best_score and len(prompt) < len(best_prompt)
-        ):
-            if best_prompt:
-                alternate_prompt = best_prompt
-            best_scene = scene
-            best_prompt = prompt
-            best_quality = quality
-        elif not alternate_prompt:
-            alternate_prompt = prompt
-
-    return best_scene, candidates, alternate_prompt
+        candidates.append({"scene": str(scene or "")[:500], "prompt": prompt, "candidate_index": candidate_idx})
+    if not candidates:
+        return "", [], None
+    alternate = next((c["prompt"] for c in candidates[1:] if c["prompt"] and c["prompt"] != candidates[0]["prompt"]), None)
+    return candidates[0]["scene"], candidates, alternate

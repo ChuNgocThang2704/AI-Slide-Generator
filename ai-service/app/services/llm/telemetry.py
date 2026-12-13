@@ -53,6 +53,8 @@ def record_llm_call(
     json_mode: bool,
     error: Optional[BaseException] = None,
     fallback_from: Optional[str] = None,
+    finish_reason: str = "",
+    completion_tokens: int = 0,
 ) -> dict[str, Any]:
     """Ghi một lần gọi AI (mục đích, nơi gọi, model, thời gian, kết quả) vào sổ có giới hạn kích thước và in một dòng JSON dễ tìm trong log."""
     event = {
@@ -69,6 +71,10 @@ def record_llm_call(
         event["task_id"] = task_id
     if fallback_from:
         event["fallback_from"] = fallback_from
+    if finish_reason:
+        event["finish_reason"] = finish_reason
+    if completion_tokens:
+        event["completion_tokens"] = int(completion_tokens)
     if error is not None:
         event["error_type"] = type(error).__name__
 

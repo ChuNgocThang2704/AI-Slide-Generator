@@ -15,6 +15,8 @@ import json
 from typing import Any
 
 from services.llm.json_utils import parse_json_response
+from services.quality.repair_target import is_an_edit, targets_in_order
+from services.quality.math_text import MATH_RULE
 
 _MAX_REQUEST_CHARS = 6000
 
@@ -37,14 +39,15 @@ _AUDIT = (
 )
 
 _REPAIR = (
-    "Rewrite ONLY the listed slides. The listed slides state outcomes about the requester's own subject that the "
-    "request does not give. Remove every such outcome from the title, bullets and speaker notes. Keep what the slide "
-    "is about and say what is known about it: for results, the method, scenarios, criteria or what is compared; for a "
-    "product, service or plan, what it is designed to do and for whom. Write about the subject, not about "
-    "the presentation, in the same language and tone. Never replace an invented outcome with "
-    "another one, and never write a number, threshold or verdict the request does not contain. Keep each slide's "
-    "index and role, the same number of bullets and the notes' length. Return JSON only: "
-    "{\"slides\":[{\"index\":0,\"title\":\"...\",\"bullets\":[\"...\"],\"notes\":\"...\"}]}."
+    "Edit ONLY the listed slides. Each issue names an outcome about the requester's own subject that the request "
+    "does not give. Remove that outcome from the bullets and speaker notes, or restate it as what is planned, "
+    "designed or proposed when the slide is about a plan or a product. Slide text is what the audience reads: never a note to the author such as 'to be checked', 'needs verification', '(cần kiểm tra)' or 'cần kiểm tra dữ liệu'. Keep every other bullet and sentence word for "
+    "word. A bullet that has nothing left once the outcome is removed is dropped, never replaced: no filler such as "
+    "'the impact needs to be evaluated' or 'the data gives a basis for decisions'. Never replace an invented outcome "
+    "with another one, and never write a number, threshold or verdict the request does not contain. Write in the "
+    "same language and tone. "
+    f"{MATH_RULE} Return JSON only: "
+    "{\"slides\":[{\"index\":0,\"bullets\":[\"...\"],\"notes\":\"...\"}]}."
 )
 
 
@@ -105,20 +108,16 @@ async def _repair(extractor: Any, deck: dict[str, Any], request: str, issues: li
         return deck
     repaired = copy.deepcopy(deck)
     slides = repaired.get("slides") or []
-    for item in replacements:
-        try:
-            index = int(item.get("index"))
-        except (AttributeError, TypeError, ValueError):
-            continue
-        if index not in targets or not (0 <= index < len(slides)):
-            continue
-        title = str(item.get("title") or "").strip()
+    originals = {index: slides[index] for index in targets if 0 <= index < len(slides) and isinstance(slides[index], dict)}
+    for index, item in targets_in_order(replacements, originals).items():
         bullets = [str(value).strip() for value in (item.get("bullets") or []) if str(value).strip()]
         notes = str(item.get("notes") or "").strip()
-        if not title or not bullets:
+        # Removing claims never adds bullets, and the title stays: the pass edits sentences, not what the slide is.
+        if not is_an_edit(slides[index], bullets):
+            print(f"[own_subject] repair of slide {index + 1} replaced the slide instead of editing it; slide kept")
             continue
-        slides[index]["title"] = title
-        slides[index]["bullets"] = bullets
+        if bullets and len(bullets) <= len(slides[index].get("bullets") or []):
+            slides[index]["bullets"] = bullets
         if notes:
             slides[index]["notes"] = notes
     return repaired

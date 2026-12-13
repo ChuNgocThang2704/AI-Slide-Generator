@@ -8,12 +8,24 @@ import pytest
 from services.deck.outline_first import generate_outline_first_deck
 
 
+@pytest.fixture(autouse=True)
+def _no_separate_closing_check(monkeypatch):
+    """Các test này đếm hoặc xếp sẵn từng lời gọi AI của bước lập dàn ý; câu hỏi riêng về slide kết có test riêng."""
+    async def _never(*_args, **_kwargs):
+        return False
+    monkeypatch.setattr("services.deck.outline_first._closing_own_topic", _never)
+
+
+
 class FakeExtractor:
     def __init__(self, responses):
         self.responses = list(responses)
         self.messages = []
 
     async def _llm_completion_plain_text(self, messages, **_kwargs):
+        if messages[0]["content"].startswith("You check the frame"):
+            # The outline frame check answers "the cover is fine, keep the roles" unless a test says otherwise.
+            return json.dumps({"cover_title": "", "teaching_requested": True})
         self.messages.append(messages)
         return json.dumps(self.responses.pop(0), ensure_ascii=False)
 

@@ -30,7 +30,7 @@ const textElement = (role, content, x, y, width, height, style = {}) => ({
 
 const CODE_LINE = /^\s*(?:>>>.*|\.\.\..*|def\s+.*|class\s+.*|return\b.*|import\s+.*|from\s+\S+\s+import\s+.*|print\s*\(.*|if\s+.+:|for\s+.+:|while\s+.+:|[A-Za-z_]\w*\s*=.*|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s*\([^()\n]*\)\s*)$/;
 const CODE_PREFIX = /^\s*(?:(?:v[ií]\s+d[uụ](?:\s+m[aã])?|c[uú]\s+ph[aá]p|m[aã](?:\s+python)?|code|syntax|example)\s*:\s*)/i;
-const LANGUAGE_MARKER = /^\s*(?:python|py|javascript|typescript|java|c\+\+|cpp)\s*$/i;
+const LANGUAGE_MARKER = /^\s*(?:python|py|javascript|typescript|java|c\+\+|cpp|sql)\s*$/i;
 const escapeHtml = (value) => String(value || '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const richBulletHtml = (item) => {
@@ -44,11 +44,23 @@ const richBulletHtml = (item) => {
   }
   return `<li>${escapeHtml(value)}</li>`;
 };
+// A bullet of several lines that mostly look like a program (statements, indentation, comments, bare keywords) is
+// one code block: judged line by line, "else:", "break" or a comment dropped out of it as stray bullets.
+const CODE_FILLER_LINE = /^\s*(?:#|\/\/|else\b|elif\b|break\b|continue\b|pass\b|end\b|[{}]\s*;?\s*$)/;
+// Statements of languages other than Python: SQL clauses in capitals, and lines that open a block. A line ending
+// in ";" is not enough: a list in prose ends its items that way too.
+const CODE_STATEMENT = /^\s*(?:SELECT|FROM|WHERE|(?:INNER |LEFT |RIGHT |FULL (?:OUTER )?|CROSS )?JOIN|ON|GROUP BY|ORDER BY|HAVING|LIMIT|UNION|INSERT INTO|VALUES|UPDATE|SET|DELETE FROM|CREATE TABLE|ALTER TABLE|DROP TABLE)\b|\{\s*$/;
+const isCodeBlock = (lines) => lines.length >= 3
+  && lines.filter((line) => CODE_LINE.test(line) || CODE_STATEMENT.test(line) || /^\s{2,}\S/.test(line) || CODE_FILLER_LINE.test(line)).length >= lines.length * 0.5;
 const contentPartsFromBullets = (bullets) => {
   const normal = [];
   const code = [];
   (bullets || []).forEach((item) => {
     const lines = String(item || '').split(/\r?\n/).filter((line) => line.trim());
+    if (isCodeBlock(lines)) {
+      lines.forEach((line) => { if (!LANGUAGE_MARKER.test(line.trim())) code.push(line); });
+      return;
+    }
     lines.forEach((rawValue) => {
       const value = rawValue.trim();
       if (LANGUAGE_MARKER.test(value)) return;
@@ -350,6 +362,35 @@ function createBaseElements(slide, theme = 'clean-white') {
     });
   }
   return elements;
+}
+
+// Một ảnh rất ngang (tỉ lệ từ 1,8 trở lên) trong cột ảnh bên phải hay bên trái bị thu nhỏ giữa khoảng trắng. Khi
+// trình soạn biết tỉ lệ thật của ảnh, slide chuyển sang bố cục ảnh ngang (ảnh trải ngang, chữ bên dưới), chỉ khi
+// người dùng chưa tự chọn bố cục và ảnh vẫn ở đúng chỗ bố cục đặt: không đè lên thao tác của họ. Chữ giữ nguyên,
+// chỉ vị trí các phần tử đổi. Trả về null khi không cần đổi.
+export const PANORAMA_RATIO = 1.8;
+
+export function panoramaLayout(slide, elements, theme, ratio) {
+  if (!(ratio > 0)) return null;
+  const chosen = slide?.richText?._layoutVariant;
+  const images = (elements || []).filter((el) => el.type === 'image');
+  if (images.length !== 1) return null;
+  const image = images[0];
+  // Already in the wide layout (picked by the user or switched here): the picture's box takes its real shape
+  // once, so it shows whole without a blank card around it.
+  const reshape = chosen === 'image-top' && image.templateLayout === 'image-top' && !image.aspect;
+  const widen = !chosen && ratio >= PANORAMA_RATIO && ['image-right', 'image-left'].includes(image.templateLayout);
+  if (!reshape && !widen) return null;
+  const colors = THEME_TEXT[theme] || THEME_TEXT['clean-white'];
+  const clone = () => elements.map((el) => ({ ...el, style: { ...(el.style || {}) } }));
+  const expected = layoutTemplateElements(slide, clone(), theme, colors).find((el) => el.id === image.id);
+  // Only the column the picture sits in is compared: decks laid out before titles were measured have the
+  // same column a few pixels lower, and they should get the wide layout too.
+  const moved = !expected || ['x', 'width'].some((key) => Math.abs((expected[key] || 0) - (image[key] || 0)) > 2);
+  if (moved) return null;
+  const richText = { ...(slide.richText || {}), _layoutVariant: 'image-top' };
+  const withAspect = clone().map((el) => (el.id === image.id ? { ...el, aspect: ratio, objectFit: 'cover' } : el));
+  return { richText, elements: layoutTemplateElements({ ...slide, richText }, withAspect, theme, colors) };
 }
 
 export function reflowSlideTemplate(slide, theme = 'clean-white') {

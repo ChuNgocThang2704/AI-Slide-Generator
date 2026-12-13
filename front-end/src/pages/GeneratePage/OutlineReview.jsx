@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowUp, ArrowDown, Trash2, Plus, GripVertical, Sparkles, Wand2, Loader2, FileText, ListChecks,
-  ArrowUpToLine, ArrowDownToLine, Copy,
+  ArrowLeft, ArrowUp, ArrowDown, Trash2, Plus, GripVertical, Sparkles, Loader2, FileText, ListChecks,
+  ArrowUpToLine, ArrowDownToLine, Copy, Send, UserRound,
 } from 'lucide-react';
 import { projectService } from '../../services/documentService';
-import { useUIStore } from '../../store';
+import { useAuthStore, useUIStore } from '../../store';
 import { useI18n } from '../../i18n/I18nContext';
 import { useContextMenu } from '../../components/common/useContextMenu';
 import { moveOutlineSlideTo, nextOutlineKey, toOutlineSlides } from '../../utils/outlineOrder';
@@ -27,23 +27,47 @@ const REVISION_SUGGESTIONS = [
   'Gộp các slide trùng ý',
 ];
 
+// Lời AI báo lại sau một lần sửa dàn ý: slide nào được thêm, bỏ, và dàn ý giờ có bao nhiêu slide.
+function revisionReply(before, after, tr) {
+  const titles = (list) => list.map((slide) => slide.title.trim()).filter(Boolean);
+  const old = new Set(titles(before));
+  const next = new Set(titles(after));
+  const added = titles(after).filter((title) => !old.has(title));
+  const removed = titles(before).filter((title) => !next.has(title));
+  const parts = [];
+  if (added.length) parts.push(`${tr('thêm')} ${added.map((title) => `“${title}”`).join(', ')}`);
+  if (removed.length) parts.push(`${tr('bỏ')} ${removed.map((title) => `“${title}”`).join(', ')}`);
+  const head = parts.length ? `${tr('Mình đã sửa dàn ý')}: ${parts.join('; ')}.` : tr('Mình đã sửa lại nội dung các slide theo yêu cầu.');
+  return `${head} ${tr('Dàn ý giờ có {n} slide, bạn xem lại trước khi tạo slide nhé.').replace('{n}', String(after.length))}`;
+}
+
 // Số slide tối đa của một dàn ý trên giao diện.
 const MAX_SLIDES = 40;
 
 /**
  * Bước duyệt dàn ý, ở trang riêng: bên trái là danh sách slide (sửa, thêm, xóa, kéo đổi thứ tự), bên phải là ô nhờ AI
  * sửa những thay đổi khó làm tay. Slide bìa và slide kết luôn đứng đầu và cuối.
- * `draft` là { taskId, deckTitle, slides: [{ key, source_index, title, purpose, role }] }.
+ * `draft` là { taskId, deckTitle, slides: [{ key, source_index, title, purpose, role }], reducedFromSlides }.
+ * `reducedFromSlides` > 0 khi tài liệu chỉ đủ dữ kiện cho ít slide hơn số người dùng xin: báo ngay ở đây.
  */
 export default function OutlineReview({ draft, setDraft, prompt, fileName, onBack, onApprove }) {
   const { tr } = useI18n();
   const { addToast } = useUIStore();
+  const user = useAuthStore((state) => state.user);
   // Một dòng chỉ kéo được khi đang giữ tay cầm, để các ô chữ bên trong vẫn bôi chọn chữ bình thường.
   // `gap` là vị trí slide đang kéo sẽ rơi vào (hiện thành một vạch phía trên dòng đó).
   const [drag, setDrag] = useState({ armed: null, from: null, gap: null });
   const [request, setRequest] = useState('');
   const [revising, setRevising] = useState(false);
-  const [lastRequest, setLastRequest] = useState('');
+  // Khung chat với AI: tin nhắn đầu là lời AI kèm dàn ý (mạch bài, giới hạn của nguồn, gợi ý), sau đó là các yêu cầu
+  // sửa của người dùng và lời AI báo lại đã sửa gì.
+  const [thread, setThread] = useState(() => (draft.assistantMessage ? [{ from: 'ai', ...draft.assistantMessage }] : []));
+  // Lời đầu tiên của AI hiện từ đầu; chỉ cuộn xuống khi có tin mới, và chỉ cuộn trong khung chat.
+  const threadBox = useRef(null);
+  useEffect(() => {
+    const box = threadBox.current;
+    if (box && (thread.length > 1 || revising)) box.scrollTop = box.scrollHeight;
+  }, [thread, revising]);
   // AI còn được sửa dàn ý này mấy lần (máy chủ đếm và giới hạn); null khi chưa biết.
   const [revisionsLeft, setRevisionsLeft] = useState(null);
   const outOfRevisions = revisionsLeft === 0;
@@ -133,8 +157,8 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
   };
 
   // AI sửa dàn ý đúng như đang hiện trên màn hình, gồm cả chỗ người dùng tự sửa, và trả về cả dàn ý mới.
-  const revise = async () => {
-    const instruction = request.trim();
+  const revise = async (text) => {
+    const instruction = String(text ?? request).trim();
     if (instruction.length < 3) {
       addToast(tr('Hãy nhập yêu cầu sửa dàn ý.'), 'error');
       return;
@@ -145,6 +169,8 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
       return;
     }
     setRevising(true);
+    setThread((current) => [...current, { from: 'user', text: instruction }]);
+    setRequest('');
     try {
       const shown = slides
         .map(({ source_index, title, purpose }) => ({
@@ -156,16 +182,22 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
       const next = toOutlineSlides(result?.outline);
       if (next.length < 2) throw new Error(tr('AI chưa sửa được dàn ý theo yêu cầu này.'));
       setDraft((current) => ({ ...current, deckTitle: result.deckTitle || current.deckTitle, slides: next }));
-      setLastRequest(instruction);
       if (Number.isInteger(result?.revisionsLeft)) setRevisionsLeft(result.revisionsLeft);
-      setRequest('');
-      addToast(tr('AI đã sửa dàn ý. Bạn xem lại trước khi tạo slide.'), 'success');
+      setThread((current) => [...current, { from: 'ai', text: revisionReply(slides, next, tr) }]);
     } catch (error) {
-      addToast(error.message || tr('AI chưa sửa được dàn ý theo yêu cầu này.'), 'error');
+      const reason = error.message || tr('AI chưa sửa được dàn ý theo yêu cầu này.');
+      setThread((current) => [...current, { from: 'ai', text: reason, failed: true }]);
+      setRequest(instruction);
     } finally {
       setRevising(false);
     }
   };
+
+  const aiSuggestions = thread.find((item) => item.from === 'ai' && item.suggestions?.length)?.suggestions || [];
+  // Gợi ý đã gửi thì không hiện lại.
+  const sent = new Set(thread.filter((item) => item.from === 'user').map((item) => item.text));
+  const chips = (aiSuggestions.length ? aiSuggestions : REVISION_SUGGESTIONS.map((text) => tr(text)))
+    .filter((text) => !sent.has(text));
 
   return (
     <div className="olr-page">
@@ -182,6 +214,12 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
 
       <div className="olr-body">
         <section className={`olr-list${revising ? ' is-busy' : ''}`} aria-busy={revising}>
+          {draft.reducedFromSlides > 0 && (
+            <p className="olr-notice" role="status">
+              {tr('Tài liệu không đủ dữ kiện cho {n} slide như bạn yêu cầu, nên dàn ý được rút lại để không phải lặp ý hay bịa thêm nội dung. Bạn vẫn có thể tự thêm slide, hoặc tải tài liệu đầy đủ hơn.')
+                .replace('{n}', String(draft.reducedFromSlides))}
+            </p>
+          )}
           <p className="olr-hint">{tr('Kéo ⋮⋮ để đổi thứ tự. AI viết từng slide theo dàn ý này.')}</p>
           {slides.map((slide, index) => {
             const fixed = index === 0 || index === last;
@@ -263,34 +301,66 @@ export default function OutlineReview({ draft, setDraft, prompt, fileName, onBac
         </section>
 
         <aside className="olr-side">
-          <div className="olr-card">
-            <h2><Wand2 size={17} /> {tr('AI sửa dàn ý')}</h2>
-            <textarea
-              className="olr-request"
-              value={request}
-              onChange={(event) => setRequest(event.target.value)}
-              placeholder={tr('Ví dụ: Thêm 2 slide bài tập sau phần ví dụ, bỏ phần lịch sử')}
-              rows={4}
-              maxLength={1000}
-              disabled={revising || outOfRevisions}
-              aria-label={tr('Yêu cầu sửa dàn ý')}
-            />
+          <div className="olr-card olr-chat">
+            <h2><Sparkles size={17} /> {tr('Trợ lý dàn ý')}</h2>
+            <div className="olr-thread" aria-live="polite" ref={threadBox}>
+              {thread.map((item, index) => (item.from === 'user' ? (
+                <div key={index} className="olr-msg is-user">
+                  <div className="olr-msg-body">{item.text}</div>
+                  <span className="olr-avatar is-user" aria-hidden="true">
+                    {user?.avatar ? <img src={user.avatar} alt="" /> : <UserRound size={14} />}
+                  </span>
+                </div>
+              ) : (
+                <div key={index} className={`olr-msg is-ai${item.failed ? ' is-failed' : ''}`}>
+                  <span className="olr-avatar" aria-hidden="true"><Sparkles size={14} /></span>
+                  <div className="olr-msg-body">
+                    {item.intro && <p>{item.intro}</p>}
+                    {item.overview?.length > 0 && <ul>{item.overview.map((line) => <li key={line}>{line}</li>)}</ul>}
+                    {item.source_notes?.length > 0 && (
+                      <>
+                        <p className="olr-msg-label">{tr('Giới hạn của nguồn')}</p>
+                        <ul>{item.source_notes.map((line) => <li key={line}>{line}</li>)}</ul>
+                      </>
+                    )}
+                    {item.suggestions?.length > 0 && <p className="olr-msg-label">{tr('Bạn có thể nhờ mình:')}</p>}
+                    {item.text && <p>{item.text}</p>}
+                  </div>
+                </div>
+              )))}
+              {revising && (
+                <div className="olr-msg is-ai">
+                  <span className="olr-avatar" aria-hidden="true"><Sparkles size={14} /></span>
+                  <div className="olr-msg-body"><Loader2 size={14} className="spin" /> {tr('AI đang sửa dàn ý...')}</div>
+                </div>
+              )}
+            </div>
             <div className="olr-chips">
-              {REVISION_SUGGESTIONS.map((text) => (
-                <button key={text} type="button" disabled={revising || outOfRevisions}
-                  onClick={() => setRequest((current) => (current.trim() ? `${current.trim()}. ${tr(text)}` : tr(text)))}>
-                  + {tr(text)}
+              {chips.map((text) => (
+                <button key={text} type="button" disabled={revising || outOfRevisions || !ready} onClick={() => revise(text)}>
+                  {text}
                 </button>
               ))}
             </div>
-            <button type="button" className="btn btn-secondary olr-revise" onClick={revise}
-              disabled={revising || outOfRevisions || !request.trim()}>
-              {revising ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
-              {revising ? tr('AI đang sửa dàn ý...') : tr('Gửi yêu cầu')}
-            </button>
-            {lastRequest && !revising && (
-              <p className="olr-last">{tr('Lần sửa gần nhất:')} “{lastRequest}”</p>
-            )}
+            <div className="olr-compose">
+              <textarea
+                className="olr-request"
+                value={request}
+                onChange={(event) => setRequest(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); revise(); }
+                }}
+                placeholder={tr('Nhắn cho AI cách sửa dàn ý, ví dụ: thêm 2 slide bài tập, bỏ phần lịch sử')}
+                rows={2}
+                maxLength={1000}
+                disabled={revising || outOfRevisions}
+                aria-label={tr('Yêu cầu sửa dàn ý')}
+              />
+              <button type="button" className="olr-send" onClick={() => revise()}
+                disabled={revising || outOfRevisions || !request.trim()} title={tr('Gửi yêu cầu')} aria-label={tr('Gửi yêu cầu')}>
+                {revising ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
+              </button>
+            </div>
             {revisionsLeft != null && (
               <p className="olr-left">
                 {outOfRevisions

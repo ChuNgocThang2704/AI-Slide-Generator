@@ -26,6 +26,21 @@ _MD_SEPARATOR_RE = re.compile(r"^\s*:?-{2,}:?\s*$")
 _NUMERIC_TOKEN_RE = re.compile(r"[-+]?\d+(?:[.,]\d+)*(?:\s*%|\s*/\s*\d+)?", re.IGNORECASE)
 
 
+
+_LABEL_LIMIT = 38
+
+
+def _short_label(text: str, limit: int = _LABEL_LIMIT) -> str:
+    """Nhãn biểu đồ gọn mà không cắt giữa chữ: bỏ phần giải thích trong ngoặc trước, rồi mới cắt ở ranh giới từ."""
+    label = " ".join(str(text or "").split())
+    if len(label) <= limit:
+        return label
+    without_note = re.sub(r"\s*\([^)]*\)?", "", label).strip(" ,;:-")
+    if without_note and len(without_note) <= limit:
+        return without_note
+    cut = (without_note or label)[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return f"{cut}…"
+
 def _slide_context(slide: Dict[str, Any], max_chars: int = 700) -> str:
     """Ghép tiêu đề và vài ý đầu của slide thành một đoạn ngắn để đoán loại biểu đồ."""
     title = str(slide.get("title") or "").strip()
@@ -214,6 +229,8 @@ _MAX_SERIES = 5
 
 def _parse_float_cell(v: Any) -> Optional[float]:
     """Đọc một ô thành số (bỏ %, hiểu dấu phẩy thập phân); không phải số thì trả None."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)   # đã là số: 0.732 không được đọc lại như chuỗi "0.732" = 732 (dấu chấm hàng nghìn)
     text = str(v or "").strip().replace("%", "")
     match = re.search(r"[-+]?\d+(?:[.,]\d+)*", text)
     if not match:
@@ -268,7 +285,7 @@ def _chart_from_markdown_table(slide: Dict[str, Any]) -> Optional[Dict[str, Any]
     if best_col < 1 or len(best_values) < 2:
         return None
 
-    labels = [str(row[0]).strip()[:38] for row in rows[: len(best_values)] if row and str(row[0]).strip()]
+    labels = [_short_label(row[0]) for row in rows[: len(best_values)] if row and str(row[0]).strip()]
     if len(labels) < 2:
         return None
     values = best_values[: len(labels)]
@@ -324,7 +341,7 @@ def _pair_chart_from_lines(title: str, lines: List[str], chart_type: str) -> Opt
         value = _parse_float_cell(value_text)
         if value is None:
             continue
-        labels.append(label[:38])
+        labels.append(_short_label(label))
         values.append(value)
         raw_values.append(value_text)
         if len(labels) >= _MAX_CATEGORIES:
@@ -698,10 +715,15 @@ def _raw_chart_candidates(raw_content: str) -> List[Dict[str, Any]]:
             if not any(k in table_context for k in ("bieu do", "chart", "graph", "radar", "cot", "tron", "duong", "pie", "bar", "line")):
                 continue
             spec = _chart_from_markdown_table({"title": current_heading, "content": "\n".join(table_lines + section_lines[i:i + 4])})
+            if spec and not named_chart_type(table_context):
+                spec = _retyped(spec, table_context)
             if spec:
                 candidates.append({"source": "raw_markdown", "heading": current_heading, "context": table_context, "spec": spec})
 
         spec = _pair_chart_from_lines(current_heading, section_lines, chart_type or "bar")
+        if spec and not chart_type:
+            # Mục không gọi tên loại biểu đồ: chọn theo hình dạng số liệu (tỉ lệ cộng đủ 100% thành biểu đồ tròn...).
+            spec = _retyped(spec, context)
         if spec and (chart_type or len(spec.get("labels") or []) >= 2):
             candidates.append({"source": "raw_pairs", "heading": current_heading, "context": context, "spec": spec})
 
@@ -709,7 +731,8 @@ def _raw_chart_candidates(raw_content: str) -> List[Dict[str, Any]]:
         line = raw_line.strip()
         if line.startswith("#"):
             flush_section()
-            current_heading = line.lstrip("#").strip()
+            # The document's own numbering ("7.2. Nồng độ CO2...") means nothing on a slide's chart.
+            current_heading = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", line.lstrip("#").strip())
             section_lines = []
             continue
         if line:
@@ -810,7 +833,7 @@ def _explicit_chart_requests(raw_content: str, slide_count: int) -> Dict[int, Di
                 "giang vien": "Giảng viên",
                 "khach": "Khách",
             }
-            labels.append(label_map.get(fold_text(label), label[:38]))
+            labels.append(label_map.get(fold_text(label), _short_label(label)))
             values.append(value)
             raw_values.append(chunk[number.start():])
             if len(labels) >= _MAX_CATEGORIES:

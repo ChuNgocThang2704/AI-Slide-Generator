@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useLayoutEffect, useCallback } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
+import { hasMath, renderMathInHtml } from '../../utils/mathHtml';
 import StarterKit from '@tiptap/starter-kit';
 import { TextStyleKit } from '@tiptap/extension-text-style';
 import TextAlign from '@tiptap/extension-text-align';
@@ -238,6 +239,9 @@ export function TiptapInlineEditor({
 
   if (!editor) return null;
 
+  // Công thức LaTeX ($...$) chỉ vẽ khi không gõ; khi gõ, người dùng sửa chuỗi LaTeX gốc.
+  const showMath = !editable && hasMath(value);
+
   return (
     <>
       <FloatingTextToolbar
@@ -256,7 +260,10 @@ export function TiptapInlineEditor({
         onPointerDown={onPointerDown}
         onPointerEnter={onPointerEnter}
       >
-        <EditorContent editor={editor} />
+        {showMath && (
+          <div className="ProseMirror tiptap-math-view" dangerouslySetInnerHTML={{ __html: renderMathInHtml(value) }} />
+        )}
+        <div style={{ display: showMath ? 'none' : 'contents' }}><EditorContent editor={editor} /></div>
       </div>
     </>
   );

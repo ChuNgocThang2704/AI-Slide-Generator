@@ -43,13 +43,13 @@ from .prompts import (
     _merge_negative_prompt,
     _select_best_scene,
     _simplify_prompt_for_retry,
-    _vlm_reasons_to_negative,
 )
 from .validation import (
     _clip_score_image,
     _estimate_clip_tokens,
     _validate_output_image,
     _vlm_judge_image,
+    negative_for_problems,
     _write_debug_json,
     _write_image_quality_report,
 )
@@ -60,7 +60,6 @@ from .providers import (
 )
 from services.source.figures import (
     extract_pdf_visual_candidates,
-    match_source_visuals_to_slides,
     match_source_visuals_with_ai,
 )
 
@@ -300,6 +299,9 @@ async def _process_single_slide(
         return None, None
 
 
+_LAST_STOCK_MIN_RELEVANCE = 0.30
+
+
 class _Stopped(Exception):
     """Người dùng đã huỷ task giữa chừng."""
 
@@ -438,13 +440,9 @@ class _SlideImageJob:
             self.extractor, slide, self.slide_type, self.content_type, self.idx, self.semantic,
             self.domain, self.risk, deck_context=deck_context,
         )
-        best = max(
-            self.scene_candidates or [{"scene": "", "prompt": "", "prompt_quality": {}}],
-            key=lambda c: (float((c.get("prompt_quality") or {}).get("score_after") or 0.0), -len(str(c.get("prompt") or ""))),
-        )
+        best = (self.scene_candidates or [{"scene": "", "prompt": ""}])[0]
         self.scene = str(best.get("scene") or "")
         self.prompt = str(best.get("prompt") or "")
-        self.prompt_quality = dict(best.get("prompt_quality") or {})
 
     # ---- Ảnh kho: chấm, cứu, lưu (dùng ở bước 3, 4 và 7) ----------------------------------------------------
 
@@ -503,10 +501,9 @@ class _SlideImageJob:
                 "license_url": meta.get("external_license_url"), "author": meta.get("external_author")}
 
     async def _must_have_stock(self, label: str = "") -> Optional[Dict[str, Any]]:
-        """Đã xuống tới ảnh kho thì slide phải có ảnh. Ảnh đã chấm khá nhất (liên quan từ 0,30) nếu có; không thì tìm
-        thêm vài ảnh theo từ khoá tiếng Anh của slide và từ khoá chung của lĩnh vực, AI chấm cùng lúc, lấy ảnh điểm
-        cao nhất trong mọi ảnh đã chấm (không ngưỡng loại; ảnh lỗi nặng chỉ dùng khi không còn ảnh nào khác).
-        None chỉ khi không kho nào trả được ảnh."""
+        """Bước ảnh kho cuối. Ảnh đã chấm khá nhất (liên quan từ 0,30) nếu có; không thì tìm thêm vài ảnh theo từ khoá
+        tiếng Anh của slide và từ khoá chung của lĩnh vực, AI chấm cùng lúc, lấy ảnh điểm cao nhất mà vẫn liên quan
+        từ 0,30 và không lỗi nặng. None khi không ảnh nào đủ liên quan: slide để chữ, không mang ảnh lạc đề."""
         rescued = self._best_rejected_stock(label)
         if rescued:
             return rescued
@@ -520,8 +517,10 @@ class _SlideImageJob:
         )
         judge = self._stock_judge(self._stock_min_relevance())
         await asyncio.gather(*[judge(c["bytes"], c) for c in candidates], return_exceptions=True)
-        best = (self._best_rejected_stock(f"{label}(last stock step) ", min_relevance=0.0)
-                or self._best_rejected_stock(f"{label}(last stock step) ", min_relevance=0.0, allow_severe=True))
+        # A photo the judge found unrelated (a church for the 1945 Hanoi uprising, an office desk for Saigon, a palace
+        # in India for Huế: relevance 0.15, Cách mạng tháng Tám 13/12) says something wrong about the slide; the slide
+        # is better with its text alone, so the last step keeps the same floor as the rescue.
+        best = self._best_rejected_stock(f"{label}(last stock step) ", min_relevance=_LAST_STOCK_MIN_RELEVANCE)
         free = [c for c in candidates if str(c.get("image_url") or "") not in self.taken_stock]
         if best is None and free:
             # AI chấm lỗi với mọi ảnh: vẫn lấy ảnh đầu tiên đã qua kiểm tra điểm ảnh.
@@ -578,37 +577,26 @@ class _SlideImageJob:
 
     def _start_record(self) -> None:
         """Thêm hậu tố chất lượng cho gói Ultra, ghi nhật ký prompt, dựng hồ sơ và các thông số gọi FLUX."""
-        idx, prompt_quality = self.idx, self.prompt_quality
+        idx = self.idx
         if self.plan_tier == "ultra" and self.prompt:
             self.prompt = self.prompt.rstrip(", ") + _ULTRA_PROMPT_SUFFIX
             print(f"[slide_images] slide {idx} plan=ultra -> premium prompt suffix applied")
         if self.risk:
             print(f"[slide_images] slide {idx} risk={self.risk} -> illustration style override")
-        if len(self.scene_candidates) > 1:
-            scores = [round(float((c.get("prompt_quality") or {}).get("score_after") or 0.0), 3) for c in self.scene_candidates]
-            print(f"[slide_images] slide {idx} multi-scene scores={scores}")
         tokens = _estimate_clip_tokens(self.prompt)
-        coverage = (f"coverage={prompt_quality.get('score_after')}/{prompt_quality.get('threshold')} "
-                    f"step={prompt_quality.get('reinforced_step')}")
-        if prompt_quality.get("missed_anchors"):
-            coverage += f" missed={prompt_quality['missed_anchors'][:3]}"
         print(f"[slide_images] slide {idx} [{self.slide_type}/{self.content_type}/{self.domain}] "
               f"semantic(a/o/c={self.semantic.get('action')}/{self.semantic.get('object')}/{self.semantic.get('context')}) "
-              f"{coverage} prompt ({len(self.prompt)}c, est_tokens={tokens}): {self.prompt[:200]}")
+              f"prompt ({len(self.prompt)}c, est_tokens={tokens}): {self.prompt[:200]}")
         self.record: Dict[str, Any] = {
             "slide_index": idx, "title": str(self.slide.get("title") or ""), "status": "pending",
             "slide_type": self.slide_type, "content_type": self.content_type, "domain": self.domain,
             "risk": self.risk, "semantic": self.semantic, "raw_scene": self.scene[:500],
-            "scene_candidates": self.scene_candidates, "prompt": self.prompt, "prompt_quality": prompt_quality,
+            "scene_candidates": self.scene_candidates, "prompt": self.prompt,
             "prompt_chars": len(self.prompt), "prompt_est_tokens": tokens, "negative_prompt": self.negative,
             "negative_est_tokens": _estimate_clip_tokens(self.negative or ""), "model_type": IMAGE_MODEL_TYPE,
             "width": IMAGE_WIDTH, "height": IMAGE_HEIGHT, "steps": IMAGE_STEPS,
             "guidance_scale": float(IMAGE_GUIDANCE_SCALE),
         }
-        if prompt_quality and prompt_quality.get("coverage_ok") is False and self.content_type not in {"historical"}:
-            self.record["prompt_coverage_warning"] = "coverage_check_failed_generation_allowed"
-            print(f"[slide_images] slide {idx} prompt coverage warning; generation remains allowed "
-                  f"(score={prompt_quality.get('score_after')}, threshold={prompt_quality.get('threshold')})")
         steps = IMAGE_STEPS
         if self.plan_tier == "ultra":
             steps = max(IMAGE_STEPS, int(IMAGE_STEPS * 1.3))   # Ultra: thêm 30% bước khử nhiễu cho ảnh nét hơn
@@ -776,7 +764,7 @@ class _SlideImageJob:
 
     def _avoid_in_next_attempts(self, verdict: Dict[str, Any], later_attempts: List[Dict[str, Any]]) -> None:
         """Lỗi AI chấm ra (chữ lạ, méo hình...) được thêm vào negative prompt của các lần thử sau."""
-        extra = _vlm_reasons_to_negative(verdict.get("reasons") or [])
+        extra = negative_for_problems(verdict.get("problems"))
         if not extra:
             return
         print(f"[slide_images] slide {self.idx} VLM feedback → adding to negative: {extra[:120]}")
@@ -951,23 +939,14 @@ async def _score_slide_for_image_async(
         return 0
 
     if semantic_confidence < 0.5 or semantic_source.startswith(("rule", "fallback")):
-        folded_title = unicodedata.normalize("NFD", title)
-        folded_title = "".join(
-            char for char in folded_title if unicodedata.category(char) != "Mn"
-        ).replace("\u0111", "d")
-        metadata_terms = (
-            "thanh vien", "nhom thuc hien", "sinh vien", "giang vien",
-            "giao vien", "advisor", "member", "presenter", "author",
-            "muc luc", "agenda", "noi dung chinh", "loi cam on",
-            "thank you", "q&a", "hoi dap", "ket luan", "phan cong",
-        )
-        if any(term in folded_title for term in metadata_terms):
-            print(
-                f"[slide_images] Low-confidence fallback skipped metadata slide {idx} "
-                f"('{title}')"
-            )
+        # The AI could not say what the slide is: fall back on what the deck itself records about it (the cover,
+        # the objectives, the closing), not on words in its title.
+        role = str(slide.get("pedagogical_role") or slide.get("pedagogicalRole") or "").strip().lower()
+        layout = str(slide.get("layout") or slide.get("layout_hint") or "").strip().lower()
+        if layout in {"intro", "title", "thankyou", "thank_you", "closing"} or role in {"learning_objectives", "summary"}:
+            print(f"[slide_images] Low-confidence fallback skipped slide {idx} (role={role or '-'}, layout={layout or '-'})")
             return 0
-        
+
     # 4. Slide tiếp nối (tiếp theo) ưu tiên thấp
     if re.search(r"\s*\((?:tiếp|tiep|continued)\)\s*$", title):
         return 1
@@ -1136,18 +1115,11 @@ async def build_image_paths_for_slides(
                     and str(slide.get("layout") or "").lower()
                     not in {"intro", "title", "thankyou", "thank_you"}
                 ]
-                source_matches = match_source_visuals_to_slides(
-                    candidates,
-                    slides,
-                    eligible_indices=source_eligible,
-                    max_matches=configured_limit,
-                )
                 source_matches = await match_source_visuals_with_ai(
                     content_extractor,
                     candidates,
                     slides,
                     eligible_indices=source_eligible,
-                    existing_matches=source_matches,
                     max_matches=configured_limit,
                 )
                 print(

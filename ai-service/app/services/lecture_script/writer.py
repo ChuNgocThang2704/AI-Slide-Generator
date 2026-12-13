@@ -625,7 +625,9 @@ async def _write_batch(
                 "slide": slide["number"], "title": slide.get("title") or "", "text_on_slide": slide.get("text") or "",
                 "presenter_notes": slide.get("notes") or "", "has_figure": bool(slide.get("has_figure")),
                 **({"figure_description": slide["figure"]} if slide.get("figure") else {}),
-                **({"current_script": previous[slide["number"]]} if previous and previous.get(slide["number"]) else {}),
+                # Its length in words lets "shorter" or "longer" be measured against what is there, not the defaults.
+                **({"current_script": previous[slide["number"]], "current_words": word_count(previous[slide["number"]])}
+                   if previous and previous.get(slide["number"]) else {}),
             }
             for slide in batch
         ],
@@ -637,9 +639,11 @@ async def _write_batch(
     )
     if previous:
         task += (
-            "Mỗi slide đã có \"current_script\": hãy viết lại theo yêu cầu thêm của người dùng, giữ những gì yêu cầu không đụng tới. "
+            "Mỗi slide đã có \"current_script\" (dài \"current_words\" từ): hãy viết lại theo yêu cầu thêm của người dùng, giữ những gì yêu cầu không đụng tới. "
+            "Yêu cầu về độ dài (ngắn hơn, dài hơn) tính so với \"current_words\" của chính slide đó, không theo độ dài mặc định. "
             if vietnamese else
-            "Each slide has a \"current_script\": rewrite it to follow the user's extra request and keep what the request does not touch. "
+            "Each slide has a \"current_script\" (\"current_words\" words long): rewrite it to follow the user's extra request and keep what the request does not touch. "
+            "A request about length (shorter, longer) is measured against that slide's \"current_words\", not the default length. "
         )
     system = (
         _style(vietnamese, mode, school) + _user_request(prompt, vietnamese)
@@ -674,6 +678,15 @@ async def _write_batch(
                 found.setdefault(number, script)
         if wanted <= set(found):
             break
+    # Given several slides, the model can write only the first and skip the rest twice over (seen: slides 8-10 of
+    # a 10-slide deck left empty). A slide still missing is asked for alone, as translation does with its rows.
+    if len(batch) > 1:
+        lone = [slide for slide in batch if slide["number"] not in found]
+        for result in await asyncio.gather(*(
+            _write_batch(extractor, deck_title, outline, [slide], next_title, prompt, vietnamese, previous, mode, school)
+            for slide in lone
+        )):
+            found.update(result)
     return found
 
 
@@ -1017,6 +1030,10 @@ async def _translate_rows(
         except (TypeError, ValueError, AttributeError):
             continue
         if wanted.get(index) == len(paragraphs) and all(paragraphs):
+            found[index] = paragraphs
+        elif len(rows) == 1 and index in wanted and all(paragraphs) and len(paragraphs) > wanted[index]:
+            # Asked alone, a row that came back split into more paragraphs is still whole (seen: a one-block script
+            # came back as three paragraphs twice and was reported untranslated); one with fewer may have lost a line.
             found[index] = paragraphs
     return found
 

@@ -16,3 +16,12 @@ def test_real_escapes_and_escaped_latex_are_unchanged():
     assert parsed["a"] == "line one\nline two\ttab"
     assert parsed["b"] == "already \\text{ok}"
     assert parsed["c"] == "\nnext"
+
+
+def test_a_latex_command_outside_the_list_is_not_read_as_a_tab():
+    """"32,3 \textperthousand" hiện trên slide thành "32,3 <tab>extperthousand" (12/12)."""
+    from services.llm.json_utils import parse_json_response
+
+    parsed = parse_json_response(r'{"a": "32,3 \text{\textperthousand} and \textstyle x"}')
+    assert parsed == {"a": r"32,3 \text{\textperthousand} and \textstyle x"}
+

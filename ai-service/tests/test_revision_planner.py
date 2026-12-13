@@ -116,14 +116,15 @@ class ImageSemanticPriorityTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(score, 2)
 
-    async def test_metadata_keywords_only_apply_to_low_confidence_fallback(self):
+    async def test_low_confidence_fallback_skips_structural_slides_by_role(self):
         semantic = {
             "content_type": "normal",
             "source": "rule",
             "confidence": 0.0,
         }
         slide = {
-            "title": "Muc luc",
+            "title": "What you will learn",
+            "pedagogical_role": "learning_objectives",
             "bullets": ["Part one", "Part two"],
         }
         with patch(

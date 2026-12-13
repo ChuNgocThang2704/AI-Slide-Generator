@@ -21,9 +21,20 @@ export function explainGenerationError(raw, { status } = {}) {
   const tooLong = text.match(/vuot qua gioi han cua goi (\w+)\s*\((\d+)\s*>\s*(\d+)/);
   if (tooLong) {
     const [, plan, used, limit] = tooLong;
+    // About 1.600 characters per page of a Vietnamese textbook: users know pages, not characters.
+    const pages = (chars) => Math.max(1, Math.round(Number(chars) / 1600));
+    const length = `Tài liệu của bạn có khoảng ${number(pages(used))} trang (${number(used)} ký tự)`;
+    if (plan === 'ultra') {
+      // No higher plan exists: offering an upgrade would be a dead end.
+      return {
+        title: 'Tài liệu quá dài',
+        detail: `${length}, gói ${PLAN_NAMES[plan]} nhận tối đa khoảng ${number(pages(limit))} trang. Hãy tải lên riêng phần cần làm, ví dụ một chương.`,
+        action: null,
+      };
+    }
     return {
       title: 'Tài liệu dài quá giới hạn của gói hiện tại',
-      detail: `Nội dung của bạn có ${number(used)} ký tự, gói ${PLAN_NAMES[plan] || plan.toUpperCase()} chỉ nhận tối đa ${number(limit)} ký tự. Hãy rút gọn tài liệu, hoặc nâng cấp gói để dùng tài liệu dài hơn.`,
+      detail: `${length}, gói ${PLAN_NAMES[plan] || plan.toUpperCase()} chỉ nhận tối đa khoảng ${number(pages(limit))} trang (${number(limit)} ký tự). Hãy rút gọn tài liệu, hoặc nâng cấp gói để dùng tài liệu dài hơn.`,
       action: 'upgrade',
     };
   }
