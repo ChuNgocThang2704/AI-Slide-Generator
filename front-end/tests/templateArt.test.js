@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapTemplateFont } from '../src/utils/templateFonts.js';
-import { buildTemplateArt, computeSafeArea, isDarkColor, resolveArtLayout, withoutTemplateArt } from '../src/utils/templateArt.js';
+import { buildTemplateArt, isDarkColor, resolveArtLayout, withoutTemplateArt } from '../src/utils/templateArt.js';
 import { applyCustomTemplateResult, restoreBuiltInTemplate } from '../src/utils/templateSwitching.js';
 import { layoutTemplateElements } from '../src/utils/templateLayouts.js';
 import { reflowSlideTemplate } from '../src/utils/slideElements.js';
@@ -45,7 +45,7 @@ test('a plain white template carries no art', () => {
 
 test('large pictures reserve their side; icons, backdrops and cramped slides do not', () => {
   const { decor } = buildTemplateArt(navyMatch());
-  const safe = computeSafeArea(decor);
+  const safe = resolveArtLayout(decor).safe;
   assert.deepEqual(safe, { pad: 64, safeRight: 489 });
   // Art on both sides that leaves too little room: the smaller side's picture is dropped.
   const small = { id: 'left-art', type: 'image', role: 'decoration', x: 0, y: 40, width: 300, height: 300, src: '/x.png' };
@@ -61,7 +61,7 @@ test('large pictures reserve their side; icons, backdrops and cramped slides do 
   ]);
   assert.equal(roomy.decor.length, 2);
   assert.deepEqual(roomy.safe, { pad: 174, safeRight: 786 });
-  assert.equal(computeSafeArea([{ type: 'image', role: 'decoration', x: 0, y: 0, width: 960, height: 540 }]), null);
+  assert.equal(resolveArtLayout([{ type: 'image', role: 'decoration', x: 0, y: 0, width: 960, height: 540 }]).safe, null);
 });
 
 test('applying an uploaded template keeps the art, stores it beside the elements and reserves space', () => {

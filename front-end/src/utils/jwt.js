@@ -18,9 +18,3 @@ export function decodeJwt(token) {
     return null;
   }
 }
-
-// A token without a numeric `exp` claim is treated as not expired: the backend decides.
-export function isTokenExpired(token, now = Date.now()) {
-  const exp = decodeJwt(token)?.exp;
-  return typeof exp === 'number' ? exp * 1000 <= now : false;
-}
