@@ -16,6 +16,12 @@ const BULLETS = {
     'Cường quốc Robusta số một thế giới: Bước chuyển mình vĩ đại nhờ chính sách đổi mới.',
     'Vùng nguyên liệu Tây Nguyên: Đất đỏ bazan tạo nên hương vị đậm đà và khác biệt.',
   ],
+  stats: [
+    '62% sinh viên hài lòng với phòng ở ký túc xá',
+    '41% muốn thư viện mở cửa muộn hơn',
+    '28% phàn nàn về tốc độ wifi buổi tối',
+    '350 sinh viên tham gia khảo sát tháng 11',
+  ],
   long: Array.from({ length: 9 }, (_, i) => `Ý số ${i + 1}: nội dung khá dài để kiểm tra việc xuống dòng, chia cột và kích thước chữ trong bố cục.`),
 };
 const TABLE = { headers: ['Vùng sản xuất', 'Loại cà phê', 'Đặc trưng'], rows: [['Buôn Ma Thuột', 'Robusta', 'Đậm, caffeine cao'], ['Cầu Đất', 'Arabica', 'Chua thanh, hậu ngọt'], ['Kết hợp', 'Cả hai', 'Phong phú']] };

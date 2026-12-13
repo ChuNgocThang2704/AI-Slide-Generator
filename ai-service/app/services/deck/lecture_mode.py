@@ -93,8 +93,7 @@ def enrich_lecture_deck(
             role = "summary" if idx == len(slides) - 1 else "concept"
         slide["pedagogical_role"] = role
 
-        explicit_pages = _normalize_page_numbers(slide.get("source_pages"), valid_pages={p for p, _ in pages})
-        slide["source_pages"] = explicit_pages or _match_source_pages(slide, pages)
+        slide["source_pages"] = _slide_source_pages(slide, pages)
         if role == "learning_objectives":
             objectives.extend(str(item).strip() for item in (slide.get("bullets") or []) if str(item).strip())
 
@@ -163,78 +162,11 @@ def attach_source_page_provenance(
     slides = deck.get("slides")
     if not isinstance(slides, list):
         return deck
-    valid_pages = {page for page, _text in pages}
     for slide in slides:
         if not isinstance(slide, dict):
             continue
-        explicit = _normalize_page_numbers(slide.get("source_pages"), valid_pages=valid_pages)
-        slide["source_pages"] = explicit or _match_source_pages(slide, pages)
+        slide["source_pages"] = _slide_source_pages(slide, pages)
     return deck
-
-
-def select_relevant_source_excerpt(
-    source_text: str,
-    user_instruction: str = "",
-    *,
-    max_chars: int = 9000,
-) -> str:
-    """Chọn các trang nguồn khớp phạm vi người dùng yêu cầu (chương, mục, trang cụ thể)."""
-    source = str(source_text or "")
-    pages = _split_source_pages(source)
-    folded_instruction = _fold(user_instruction)
-    if len(source) <= max_chars:
-        return source
-
-    query_tokens = _tokens(user_instruction)
-    if not pages or not query_tokens:
-        return source[:max_chars]
-
-    scope_anchors = set(
-        re.findall(
-            r"\b(?:chapter|chuong|section|unit|module|lesson|bai)\s+\d+(?:\.\d+)*\b",
-            folded_instruction,
-        )
-    )
-    scored: List[Tuple[float, int, str]] = []
-    for page_number, page_text in pages:
-        page_tokens = _tokens(page_text)
-        overlap = query_tokens & page_tokens
-        if not overlap:
-            continue
-        score = sum(2.0 if len(token) >= 6 else 1.0 for token in overlap)
-        folded_page = _fold(page_text)
-        score += 20.0 * sum(anchor in folded_page for anchor in scope_anchors)
-        scored.append((score, page_number, page_text))
-
-    if not scored:
-        return source[:max_chars]
-
-    scored.sort(key=lambda item: (-item[0], item[1]))
-    best_score = scored[0][0]
-    focused = [item for item in scored if item[0] >= max(2.0, best_score * 0.6)]
-    primary_numbers = sorted(page for _, page, _ in focused[:8])
-    selected_numbers = set(primary_numbers)
-    page_map = {page: text for page, text in pages}
-    for page in list(selected_numbers):
-        if page - 1 in page_map:
-            selected_numbers.add(page - 1)
-        if page + 1 in page_map:
-            selected_numbers.add(page + 1)
-
-    parts: List[str] = []
-    used = 0
-    ordered_numbers = primary_numbers + [
-        page for page in sorted(selected_numbers) if page not in primary_numbers
-    ]
-    for page in ordered_numbers:
-        part = f"{SOURCE_PAGE_MARKER.format(page=page)}\n{page_map[page].strip()}"
-        if parts and used + len(part) > max_chars:
-            break
-        if not parts and len(part) > max_chars:
-            part = part[:max_chars]
-        parts.append(part)
-        used += len(part)
-    return "\n\n".join(parts) or source[:max_chars]
 
 
 def build_source_page_index(source_text: str, *, max_chars: int = 22000) -> str:
@@ -381,26 +313,53 @@ def _split_source_pages(source_text: str) -> List[Tuple[int, str]]:
     return pages
 
 
-def _match_source_pages(slide: Dict[str, Any], pages: Sequence[Tuple[int, str]]) -> List[int]:
-    """Tìm các trang nguồn có nhiều từ trùng nhất với tiêu đề và ý của slide."""
-    if not pages:
-        return []
+def _page_scores(slide: Dict[str, Any], pages: Sequence[Tuple[int, str]]) -> List[Tuple[float, int]]:
+    """Điểm khớp từ ngữ giữa slide (tiêu đề và các ý) với từng trang, cao trước; chỉ gồm trang có từ trùng."""
     slide_text = " ".join(
         [str(slide.get("title") or "")]
         + [str(item) for item in (slide.get("bullets") or [])]
     )
     wanted = _tokens(slide_text)
-    if not wanted:
+    if not wanted or not pages:
         return []
     scored: List[Tuple[float, int]] = []
     for page_number, page_text in pages:
-        page_tokens = _tokens(page_text)
-        overlap = len(wanted & page_tokens)
+        overlap = len(wanted & _tokens(page_text))
         if overlap:
             scored.append((overlap / max(4, len(wanted)), page_number))
+    return sorted(scored, reverse=True)
+
+
+def _slide_source_pages(slide: Dict[str, Any], pages: Sequence[Tuple[int, str]]) -> List[int]:
+    """Trang nguồn của slide: trang AI ghi chỉ được giữ khi chữ của trang đó thật sự chứa nội dung slide.
+
+    Model hay điền số thứ tự slide hoặc số tự nghĩ vào source_pages; số đó vẫn là một trang có thật của tài liệu dài
+    nên kiểm tra "trang có tồn tại" không bắt được. Trang AI ghi được giữ khi điểm khớp của nó gần với trang khớp
+    nhất; không trang nào đạt thì dùng các trang khớp nhất do code tìm.
+    """
+    explicit = _normalize_page_numbers(slide.get("source_pages"), valid_pages={p for p, _ in pages})
+    scored = _page_scores(slide, pages)
+    if explicit and scored:
+        best = scored[0][0]
+        score_of = {page: score for score, page in scored}
+        backed = [page for page in explicit if score_of.get(page, 0.0) >= max(0.10, best * 0.5)]
+        if backed:
+            return backed
+    elif explicit and not pages:
+        return explicit
+    return _match_source_pages(slide, pages, scored)
+
+
+def _match_source_pages(
+    slide: Dict[str, Any], pages: Sequence[Tuple[int, str]], scored: List[Tuple[float, int]] | None = None,
+) -> List[int]:
+    """Tìm các trang nguồn có nhiều từ trùng nhất với tiêu đề và ý của slide."""
+    if not pages:
+        return []
+    if scored is None:
+        scored = _page_scores(slide, pages)
     if not scored:
         return []
-    scored.sort(reverse=True)
     best = scored[0][0]
     if best < 0.16:
         return []

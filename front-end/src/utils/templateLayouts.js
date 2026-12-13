@@ -17,18 +17,18 @@ export const ADAPTIVE_TEMPLATES = new AdaptiveTemplateSet([
 // treatment and their default cover/closing composition — NOT by moving the
 // everyday content slide away from the traditional "title on top, text below".
 const DESIGN = {
-  'soft-blue': { accent: '#0d5099', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: null, cover: 'cover-left', closing: 'closing-cards' },
-  'royal-purple': { accent: '#9948ff', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: null, cover: 'cover-center', closing: 'closing-center' },
-  'clean-white': { accent: '#4f46e5', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: null, cover: 'cover-split', closing: 'closing-list' },
-  'modern-dark': { accent: '#6c63ff', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-hero', closing: 'closing-cards' },
-  'playful-yellow': { accent: '#f59e0b', onAccent: '#2e1e0a', titleSize: 38, weight: 400, decor: 'underline', cover: 'cover-center', closing: 'closing-center' },
-  'gradient-border': { accent: '#6c63ff', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-left', closing: 'closing-cards' },
-  'blue-planet': { accent: '#00f2fe', onAccent: '#031233', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-left', closing: 'closing-cards', safeRight: 740, circleImages: true },
-  'nature-green': { accent: '#2ecc71', onAccent: '#062314', titleSize: 34, weight: 700, decor: 'underline', cover: 'cover-split', closing: 'closing-cards' },
-  'tech-purple': { accent: '#e056fd', onAccent: '#1a0526', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-center', closing: 'closing-cards' },
-  'ocean-teal': { accent: '#0f766e', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-left', closing: 'closing-cards' },
-  'editorial-paper': { accent: '#c2410c', onAccent: '#fefefe', titleSize: 34, weight: 700, decor: 'underline', cover: 'cover-split', closing: 'closing-list' },
-  'midnight-gold': { accent: '#f5c542', onAccent: '#1a1300', titleSize: 38, weight: 700, decor: 'underline', cover: 'cover-hero', closing: 'closing-center' },
+  'soft-blue': { accent: '#0d5099', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: null, cover: 'cover-left', closing: 'closing-hero' },
+  'royal-purple': { accent: '#9948ff', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: null, cover: 'cover-center', closing: 'closing-hero' },
+  'clean-white': { accent: '#4f46e5', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: null, cover: 'cover-split', closing: 'closing-hero' },
+  'modern-dark': { accent: '#6c63ff', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-hero', closing: 'closing-hero' },
+  'playful-yellow': { accent: '#f59e0b', onAccent: '#2e1e0a', titleSize: 38, weight: 400, decor: 'underline', cover: 'cover-center', closing: 'closing-hero' },
+  'gradient-border': { accent: '#6c63ff', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-left', closing: 'closing-hero' },
+  'blue-planet': { accent: '#00f2fe', onAccent: '#031233', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-left', closing: 'closing-hero', safeRight: 740, circleImages: true },
+  'nature-green': { accent: '#2ecc71', onAccent: '#062314', titleSize: 34, weight: 700, decor: 'underline', cover: 'cover-split', closing: 'closing-hero' },
+  'tech-purple': { accent: '#e056fd', onAccent: '#1a0526', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-center', closing: 'closing-hero' },
+  'ocean-teal': { accent: '#0f766e', onAccent: '#fefefe', titleSize: 36, weight: 700, decor: 'underline', cover: 'cover-left', closing: 'closing-hero' },
+  'editorial-paper': { accent: '#c2410c', onAccent: '#fefefe', titleSize: 34, weight: 700, decor: 'underline', cover: 'cover-split', closing: 'closing-hero' },
+  'midnight-gold': { accent: '#f5c542', onAccent: '#1a1300', titleSize: 38, weight: 700, decor: 'underline', cover: 'cover-hero', closing: 'closing-hero' },
 };
 const designOf = (theme) => ({
   pad: 64,
@@ -46,6 +46,8 @@ export const LAYOUT_VARIANTS = {
     { id: 'rail', label: 'Tiêu đề trái' },
     { id: 'centered', label: 'Căn giữa' },
     { id: 'banner', label: 'Banner' },
+    { id: 'timeline', label: 'Các bước' },
+    { id: 'stats', label: 'Số lớn' },
   ],
   image: [
     { id: 'image-right', label: 'Ảnh phải' },
@@ -65,6 +67,7 @@ export const LAYOUT_VARIANTS = {
     { id: 'cover-hero', label: 'Nổi bật' },
   ],
   closing: [
+    { id: 'closing-hero', label: 'Nổi bật' },
     { id: 'closing-cards', label: 'Thẻ' },
     { id: 'closing-list', label: 'Danh sách' },
     { id: 'closing-center', label: 'Căn giữa' },
@@ -72,17 +75,40 @@ export const LAYOUT_VARIANTS = {
   ],
 };
 
+// Indent of a timeline step (its numbered dot) and the space between steps, in em (ElementCanvas.css).
+const TIMELINE_INDENT_EM = 2.6;
+const TIMELINE_GAP_EM = 0.85;
+
 // Width of the number badge on a closing slide's cards, in em of the body text (ElementCanvas.css).
 const TAKEAWAY_BADGE_EM = 1.7;
 
 const VARIANT_KEYS = new Set(['--slide-cols', '--slide-card-cols', '--decor-accent', '--takeaway-accent', '--takeaway-ink']);
-const LIST_VARIANT_CLASSES = ['slide-cards', 'slide-plain', 'slide-takeaways'];
+const LIST_VARIANT_CLASSES = ['slide-cards', 'slide-plain', 'slide-takeaways', 'slide-timeline', 'slide-stats'];
 
 /* ───────────────────────────── Small helpers ─────────────────────────────── */
 
 const box = (x, y, width, height) => ({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
 const textLength = (value) => String(value || '').replace(/<[^>]*>/g, '').length;
 const itemCount = (html) => (String(html || '').match(/<li\b/gi) || []).length;
+
+// A point that opens with a figure ("62% hài lòng", "350 sinh viên"): the figure is the point. A list number
+// ("1. ...") is not a figure, so a number must be followed by a space or the end and may carry a percent sign.
+const STAT_LEAD = /^(\d+(?:[.,]\d+)*\s?%?)(?=\s|$)/;
+const statLead = (text) => (String(text || '').trim().match(STAT_LEAD) || [])[1] || '';
+// Every one of 2-4 points opens with a figure, so they read as numbers with captions.
+const isStatList = (html) => {
+  const items = splitItems(html);
+  return items.length >= 2 && items.length <= 4 && items.every((item) => statLead(item));
+};
+
+// The figure at the start of each point set in bold, so the cards can show it large. Plain bold keeps the
+// editor's own formatting working: nothing but a <strong> is added to the point's text.
+function boldLeadingFigures(html) {
+  // The space after the figure goes inside the bold run: shown as its own line, the figure would otherwise
+  // leave that space at the start of the caption, while exported text still reads "62% sinh viên".
+  return String(html || '').replace(/<li\b([^>]*)>(\s*(?:<p\b[^>]*>)?\s*)(\d+(?:[.,]\d+)*\s?%?)(\s*)(?=\S|<|$)/gi,
+    (match, attrs, open, figure, space) => `<li${attrs}>${open}<strong>${figure.trim()}${space ? ' ' : ''}</strong>`);
+}
 
 // The layout model mirrors what the canvas actually paints (list indent, item
 // spacing, unbreakable column items, card padding) so a saved box always holds
@@ -148,6 +174,19 @@ function measureBody(html, width, size, { lineHeight = 1.5, cols = 1, mode = 'li
     for (let row = 0; row < heights.length; row += cardCols) total += Math.max(...heights.slice(row, row + cardCols));
     return Math.ceil(total + 14 * (Math.ceil(heights.length / cardCols) - 1) + (numbered ? 16 : 8));
   }
+  if (mode === 'stats') {
+    // A card is the figure on its own line (about 2.9 lines of caption text) over the caption, with its padding.
+    const cardW = (width - 14 * (cardCols - 1)) / cardCols;
+    const heights = itemHeights(items.map((item) => item.replace(STAT_LEAD, '').trim()), cardW - 34, size, 1.4, 0)
+      .map((h) => h + size * 2.9 + 40);
+    return Math.ceil(Math.max(...heights) + 10);
+  }
+  if (mode === 'timeline') {
+    // Each step sits right of a numbered dot (TIMELINE_INDENT_EM) with room for the line between steps.
+    // Half a line of room: a step that wraps one word further than estimated must not lose its last line.
+    const heights = itemHeights(items, width, size, lineHeight, TIMELINE_INDENT_EM);
+    return Math.ceil(packColumns(heights, size * TIMELINE_GAP_EM, 1) + 10 + size * lineHeight * 0.5);
+  }
   const indent = mode === 'plain' ? 0 : LIST_INDENT_EM;
   const colW = cols > 1 ? (width - 40 * (cols - 1)) / cols : width;
   const trailing = mode === 'plain' && items.length > 1 ? size * 0.6 : 0;
@@ -178,31 +217,84 @@ function planBody(html, width, maxHeight, { min = 13, max = 24, ...options } = {
 // Lines a title takes when it wraps at word boundaries, as the canvas does: counting characters
 // alone said "Executive Overview: 2025 Performance Review" took two lines where it takes three,
 // and the subtitle placed under two lines was then covered by the third.
+// The places a line may break: between words, and right after a hyphen inside one ("(1914-" | "1918):"), as the
+// browser does. Counting "(1914-1918):" as one unbreakable word said a cover title took three lines where it
+// took four, and the fourth covered the subtitle (Chiến tranh thế giới thứ nhất, 13/12).
+function breakPieces(text) {
+  return String(text || '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean)
+    .flatMap((word) => word.split(/(?<=[^\s-]-)(?=[^\s-])/).map((part, i) => ({ part, glued: i > 0 })));
+}
+
 function wrappedLines(text, cpl) {
-  const words = String(text || '').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean);
-  if (!words.length) return 1;
+  const pieces = breakPieces(text);
+  if (!pieces.length) return 1;
   let lines = 1;
   let used = 0;
-  words.forEach((word) => {
-    if (word.length > cpl) {
-      lines += (used ? 1 : 0) + Math.ceil(word.length / cpl) - 1;
-      used = word.length % cpl;
+  pieces.forEach(({ part, glued }) => {
+    const gap = used && !glued ? 1 : 0;
+    if (part.length > cpl) {
+      lines += (used ? 1 : 0) + Math.ceil(part.length / cpl) - 1;
+      used = part.length % cpl;
       return;
     }
-    if (used && used + 1 + word.length > cpl) {
+    if (used && used + gap + part.length > cpl) {
       lines += 1;
-      used = word.length;
+      used = part.length;
     } else {
-      used += (used ? 1 : 0) + word.length;
+      used += gap + part.length;
     }
   });
   return lines;
 }
 
-function fitTitle(text, width, { max, min = 22, maxLines = 2, weight = 700, extra = 0 }) {
+// Lines a title takes at `size`, measured with the theme's own font where a browser can measure it. The
+// character-count estimate said "Bước 3: Giáng thủy - Mưa, tuyết và mưa đá" took two lines where it takes one:
+// the text and the picture were placed under a second line that never came, and the slide sat 40px lower
+// than its neighbours once the title box shrank to its one real line.
+let measureContext;
+function measuredLines(text, width, size, weight, font) {
+  if (!font || typeof document === 'undefined') return null;
+  try {
+    measureContext = measureContext || document.createElement('canvas').getContext('2d');
+  } catch {
+    return null;
+  }
+  if (!measureContext) return null;
+  const spec = `${weight} ${size}px ${font}`;
+  // A theme font still loading is measured in the narrower fallback face: a cover title counted three lines took
+  // four once Nunito arrived, and covered the subtitle (13/12). Until it is loaded the character estimate is used.
+  try {
+    if (document.fonts && !document.fonts.check(spec)) {
+      document.fonts.load(spec).catch(() => {});
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  measureContext.font = spec;
+  const pieces = breakPieces(text);
+  if (!pieces.length) return 1;
+  const space = measureContext.measureText(' ').width;
+  let lines = 1;
+  let used = 0;
+  pieces.forEach(({ part, glued }) => {
+    const w = measureContext.measureText(part).width;
+    const gap = used && !glued ? space : 0;
+    if (used && used + gap + w > width) {
+      lines += 1 + Math.floor(w / width);
+      used = w % width;
+    } else {
+      used += gap + w;
+    }
+  });
+  return lines;
+}
+
+function fitTitle(text, width, { max, min = 22, maxLines = 2, weight = 700, extra = 0, font = '' }) {
   // Average advance of a bold display face (Nunito, Plus Jakarta, Playfair ...) is close to 0.58em.
   const glyph = weight >= 700 ? 0.58 : 0.52;
-  const linesAt = (size) => wrappedLines(text, Math.max(6, Math.floor((width - 16) / (size * glyph))));
+  const linesAt = (size) => measuredLines(text, width - 16, size, weight, font)
+    ?? wrappedLines(text, Math.max(6, Math.floor((width - 16) / (size * glyph))));
   let size = max;
   for (; size > min; size -= 1) {
     if (linesAt(size) <= maxLines) break;
@@ -329,6 +421,32 @@ export function resolveVariant(kind, requested, theme, ctx) {
   return list.some((item) => item.id === requested) ? requested : defaultVariant(kind, theme, ctx);
 }
 
+// A point that opens with its place in a sequence: a year, a date, or "<word> 2:" / "3." .
+const SEQUENCE_LEAD = /^(\d{4}\b|\d{1,2}\/\d{1,2}|(?:[^\s\d:.]{1,12}\s)?\d{1,2}\s*[:.)(])/;
+
+// The composition the slide's own points call for, or null when the plain list suits them best.
+export function contentVariant(slide, html) {
+  if (slide?.type === 'twoColumn') return 'columns';
+  const list = splitItems(html).map((item) => item.trim());
+  const items = list.length;
+  const chars = textLength(html);
+  const nested = hasNestedList(html);
+  // Two to four points that each open with a figure show as large numbers over their captions.
+  if (isStatList(html)) return 'stats';
+  // Steps of an example, or points in order (dates, numbered stages), read as a timeline.
+  const role = String(slide?.pedagogicalRole || '').toLowerCase();
+  const sequence = list.filter((item) => SEQUENCE_LEAD.test(item)).length >= Math.max(3, items - 1);
+  if ((['worked_example', 'demonstration'].includes(role) || sequence) && items >= 3 && items <= 6 && chars <= 560
+    && !nested) return 'timeline';
+  // Points that open with their own label ("Cause: …", "Fix: …"), or a few short ones, are parallel parts of
+  // one topic: one card each.
+  const labelled = list.filter((item) => /^[^:.!?]{2,30}:\s+\S/.test(item)).length;
+  if (!nested && items >= 3 && items <= 6 && chars <= 620
+    && (labelled >= 3 || (chars <= 360 && list.every((item) => item.length <= 90)))) return 'cards';
+  if (items >= 7 || chars > 620) return 'columns';
+  return null;
+}
+
 // Spreads richer layouts across a deck without ever leaving the traditional
 // one behind: only every other suitable slide gets a variation.
 export function suggestVariant(slide, index, theme) {
@@ -344,8 +462,8 @@ export function suggestVariant(slide, index, theme) {
   const items = itemCount(html);
   const avg = items ? textLength(html) / items : textLength(html);
   const chars = textLength(html);
-  if (items >= 3 && items <= 6 && avg <= 110 && chars <= 520) return index % 3 === 0 ? 'cards' : 'classic';
-  if (items >= 7 || chars > 620) return 'columns';
+  const byContent = contentVariant(slide, html);
+  if (byContent) return byContent;
   if (chars <= 220 && items <= 3) return index % 2 ? 'centered' : 'rail';
   return index % 4 === 1 ? 'banner' : 'classic';
 }
@@ -356,7 +474,7 @@ export function suggestVariant(slide, index, theme) {
 export function layoutTemplateElements(slide, source, theme, colors) {
   // An uploaded template's art can reserve part of the slide (see templateArt.js).
   const D = { ...designOf(theme), ...(slide?.richText?._safe || {}) };
-  const fitT = (text, width, options) => fitTitle(text, width, { ...options, extra: D.decor ? 12 : 0 });
+  const fitT = (text, width, options) => fitTitle(text, width, { ...options, extra: D.decor ? 12 : 0, font: colors?.title });
   const elements = normalizeBoundaryElements(
     mergeColumnPairs(mergeLayoutBodies(source)), slide.type, theme,
   ).map((el) => ({ ...el, style: el.style ? { ...el.style } : undefined }));
@@ -377,7 +495,9 @@ export function layoutTemplateElements(slide, source, theme, colors) {
   // Compositions centred on the whole canvas would run into art on one side, so a
   // slide with a reserved area uses their left-aligned counterparts.
   // A two-column slide is laid out in columns unless the user picked another composition.
-  const requestedVariant = slide?.richText?._layoutVariant || (slide?.type === 'twoColumn' ? 'columns' : undefined);
+  // Nobody chose a composition: the slide's own points decide it (cards, a timeline, large figures…).
+  const requestedVariant = slide?.richText?._layoutVariant
+    || (kind === 'text' ? contentVariant(slide, bodyHtml) || undefined : undefined);
   const chosenVariant = resolveVariant(kind, requestedVariant, theme, { bullets, chars });
   const variant = slide?.richText?._safe
     ? ({ centered: 'classic', 'cover-center': 'cover-left', 'closing-center': 'closing-list' }[chosenVariant] || chosenVariant)
@@ -438,10 +558,22 @@ export function layoutTemplateElements(slide, source, theme, colors) {
     extras.forEach((el, index) => place(el, box(area.x, area.y + (index + 1) * (share + gap), area.width, share), bodyStyle(fs, align)));
   };
 
-  const putCode = (top, left, width) => {
+  // A code block is set at the largest size that shows all of it in its box (down to 11px); a fixed size ran off the
+  // bottom of the slide and over the text for a program of twenty lines.
+  const codeText = code ? String(code.content || '').replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : '';
+  const codeRows = codeText.split('\n').map((row) => row.replace(/\s+$/, ''));
+  while (codeRows.length > 1 && !codeRows[codeRows.length - 1]) codeRows.pop();
+  const codeFont = (width, height) => {
+    const widest = Math.max(1, ...codeRows.map((row) => row.length));
+    const byWidth = (width - 28) / (widest * 0.6);
+    const byHeight = (height - 24) / (Math.max(1, codeRows.length) * 1.45);
+    return Math.max(11, Math.min(16, Math.floor(Math.min(byWidth, byHeight))));
+  };
+  const putCode = (top, left, width, maxHeight) => {
     if (!code) return top;
-    const height = Math.max(90, 500 - top);
-    place(code, box(left, top, width, height), { fontSize: 15 });
+    const height = maxHeight || Math.max(90, 500 - top);
+    place(code, box(left, top, width, height), { fontSize: codeFont(width, height) });
     return top + height;
   };
 
@@ -469,16 +601,31 @@ export function layoutTemplateElements(slide, source, theme, colors) {
   /* ── text ─────────────────────────────────────────────────────────────── */
   if (kind === 'text' || kind === 'closing') {
     const isClosing = kind === 'closing';
-    const flat = ['classic', 'closing-list', 'columns', 'cards', 'closing-cards', 'banner'];
+    const flat = ['classic', 'closing-list', 'columns', 'cards', 'closing-cards', 'banner', 'timeline', 'stats'];
     const railLike = variant === 'rail' || variant === 'closing-split';
     const centered = variant === 'centered' || variant === 'closing-center';
     const maxSize = isClosing ? 24 : 23;
 
     // Body + optional code block below it, inside `area`.
-    const putBody = (area, options, align = 'left') => {
+    const putBody = (area, options, align = 'left', extraStyle = {}) => {
+      // Points and program side by side when the program is long, or when the points stacked above it would
+      // have to shrink below a readable size (a twelve-step trace above an 8-line program came out at 9px).
+      const stackedFs = code ? planBody(bodyHtml, area.width, Math.min(area.height, 170), options).fs : 99;
+      if (code && area.width >= 560 && (codeRows.length >= 9 || stackedFs < 13)) {
+        // A long program needs the slide's height: the points go in a narrow column beside it, not above it.
+        // The program gets the width its longest line needs at 14px (at most 60%), the points the rest.
+        const widest = Math.max(1, ...codeRows.map((row) => row.length));
+        const codeW = Math.min(Math.round(area.width * 0.6), Math.max(Math.round(area.width * 0.4), Math.ceil(widest * 0.6 * 14 + 28)));
+        const leftW = area.width - codeW - 20;
+        const sidePlan = planBody(bodyHtml, leftW, area.height, { ...options, cols: 1, mode: undefined });
+        place(primary, box(area.x, area.y, leftW, Math.min(sidePlan.h, area.height)), bodyStyle(sidePlan.fs, align, extraStyle));
+        if (bodies.length > 1) stackExtras(box(area.x, area.y, leftW, area.height), sidePlan.fs, align);
+        putCode(area.y, area.x + leftW + 20, area.width - leftW - 20, area.height + 20);
+        return sidePlan;
+      }
       const room = code ? Math.min(area.height, 170) : area.height;
       const plan = planBody(bodyHtml, area.width, room, options);
-      const style = {};
+      const style = { ...extraStyle };
       if (options.cols > 1) style['--slide-cols'] = options.cols;
       if (options.mode === 'cards' || options.mode === 'takeaways') style['--slide-card-cols'] = options.cardCols;
       if (options.mode === 'takeaways') {
@@ -492,7 +639,42 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       return plan;
     };
 
-    if (flat.includes(variant)) {
+    const takeawayCards = () => {
+      const ok = primary && !hasNestedList(bodyHtml);
+      if (ok) primary.content = restyleLists(primary.content, ['slide-cards', 'slide-takeaways']);
+      return ok;
+    };
+    if (variant === 'closing-cards') {
+      // Full-width accent band across the top holds the title; numbered takeaway cards below it.
+      const bandH = 150;
+      const tFit = fitT(titleText, 960 - P * 2, { max: D.titleSize + 4, min: 24, maxLines: 2, weight: 800 });
+      place(title, box(0, 0, 960, bandH), titleStyle(tFit.size, 'left', {
+        color: D.onAccent, verticalAlign: 'middle', fontWeight: 800, padding: `0 ${P}px`,
+      }), { decor: 'panel' });
+      const n = Math.max(1, splitItems(bodyHtml).length);
+      const cards = takeawayCards();
+      const area = box(P, bandH + 36, W, 500 - bandH - 36);
+      putBody(area, cards
+        ? { min: 15, max: 22, lineHeight: 1.45, mode: 'takeaways', cardCols: n <= 2 ? n : 2 }
+        : { min: 14, max: 22 });
+    } else if (variant === 'closing-list') {
+      // Mirror of closing-hero: the takeaways on the left, the accent panel with the title on the right.
+      // Themes that keep the lower right clear for a decoration put the panel on the left instead.
+      const panelW = 340;
+      const pad = 40;
+      const onRight = !(D.safeRight < 896);
+      const tFit = fitT(titleText, panelW - pad * 2, { max: 38, min: 22, maxLines: 6, weight: 800 });
+      place(title, box(onRight ? 960 - panelW : 0, 0, panelW, 540), titleStyle(tFit.size, 'left', {
+        color: D.onAccent, verticalAlign: 'middle', fontWeight: 800,
+      }), { decor: 'panel' });
+      const cards = takeawayCards();
+      const textX = onRight ? P : panelW + 48;
+      const textR = onRight ? 960 - panelW - 48 : R;
+      const plan = putBody(box(textX, 60, textR - textX, 420), cards
+        ? { min: 15, max: 22, lineHeight: 1.45, mode: 'takeaways', cardCols: 1 }
+        : { min: 14, max: 22 });
+      if (primary && !code && bodies.length <= 1) primary.y = Math.round(Math.max(40, 270 - plan.h / 2));
+    } else if (flat.includes(variant)) {
       const isBanner = variant === 'banner';
       const bannerW = Math.min(832, W);
       const tFit = fitT(titleText, isBanner ? bannerW : W, { max: isClosing ? D.titleSize + 2 : D.titleSize, weight: D.weight });
@@ -508,13 +690,28 @@ export function layoutTemplateElements(slide, source, theme, colors) {
         const cardCols = n === 1 ? 1 : n <= 3 && avg <= 90 ? n : n === 4 ? 2 : avg > 110 ? 2 : 3;
         const numbered = isClosing && !hasNestedList(bodyHtml);
         if (primary && !hasNestedList(bodyHtml)) primary.content = restyleLists(primary.content, numbered ? ['slide-cards', 'slide-takeaways'] : ['slide-cards']);
-        putBody(area, { min: isClosing ? 16 : 14, max: isClosing ? 24 : 21, lineHeight: 1.45, mode: numbered ? 'takeaways' : 'cards', cardCols });
+        const plan = putBody(area, { min: isClosing ? 16 : 14, max: isClosing ? 24 : 21, lineHeight: 1.45, mode: numbered ? 'takeaways' : 'cards', cardCols });
+        // A row or two of short cards sits a little above the middle of the free space, as the figures do, not
+        // under the title with the lower half of the slide empty (vòng tuần hoàn nước 13/12, slides 2, 5, 8).
+        if (primary && !code && bodies.length <= 1) primary.y = Math.round(area.y + Math.max(0, (area.height - plan.h) * 0.4));
+      } else if (variant === 'stats' && primary && isStatList(bodyHtml)) {
+        // Figures as the headline of each card: the survey's 62% and 350 students, a report's key results.
+        primary.content = boldLeadingFigures(restyleLists(primary.content, ['slide-cards', 'slide-stats']));
+        const plan = putBody(area, { min: 16, max: 24, lineHeight: 1.4, mode: 'stats', cardCols: splitItems(bodyHtml).length },
+          'left', { '--slide-card-cols': splitItems(bodyHtml).length, '--takeaway-accent': D.accent });
+        // A row of figures is short: it sits a little above the middle of the free space, not under the title
+        // with the lower half of the slide empty.
+        if (!code && bodies.length <= 1) primary.y = Math.round(area.y + Math.max(0, (area.height - plan.h) * 0.4));
+      } else if (variant === 'timeline' && primary && !hasNestedList(bodyHtml)) {
+        // The steps in order down a line, each with its number: a process, stages, a history.
+        primary.content = restyleLists(primary.content, ['slide-timeline']);
+        putBody(area, { min: 13, max: 22, lineHeight: 1.5, mode: 'timeline' }, 'left', { '--takeaway-accent': D.accent, '--takeaway-ink': D.onAccent });
       } else {
         putBody(area, { min: isClosing ? 16 : 13, max: maxSize, cols: variant === 'columns' ? 2 : 1 });
       }
     } else if (railLike) {
       const rail = 270;
-      const tFit = fitT(titleText, rail, { max: 34, min: 22, maxLines: 5, weight: D.weight });
+      const tFit = fitT(titleText, rail - (isClosing ? 22 : 0), { max: isClosing ? 40 : 34, min: 22, maxLines: 5, weight: isClosing ? 800 : D.weight });
       const bx = P + rail + 44;
       const area = box(bx, 84, R - bx, 416);
       const split = variant === 'closing-split' && primary && !hasNestedList(bodyHtml);
@@ -526,12 +723,37 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       const titleY = isClosing && primary
         ? Math.round(Math.max(60, Math.min(500 - tFit.height, primary.y + plan.h / 2 - tFit.height / 2)))
         : 96;
-      place(title, box(P, titleY, rail, tFit.height), titleStyle(tFit.size, 'left'), { decor: decorFor('left') });
+      place(title, box(P, titleY, rail, tFit.height),
+        titleStyle(tFit.size, 'left', isClosing ? { color: D.accent, fontWeight: 800 } : {}),
+        { decor: isClosing ? 'rule-left' : decorFor('left') });
+    } else if (variant === 'closing-hero') {
+      // Closing with a signature look: the theme's accent fills the left side behind the title, the takeaways
+      // sit beside it as numbered cards, centred on the slide's height.
+      const panelW = 372;
+      const pad = 44;
+      const tFit = fitT(titleText, panelW - pad * 2, { max: 40, min: 24, maxLines: 6, weight: 800 });
+      place(title, box(0, 0, panelW, 540), titleStyle(tFit.size, 'left', {
+        color: D.onAccent, verticalAlign: 'middle', fontWeight: 800,
+      }), { decor: 'panel' });
+      const bx = panelW + 48;
+      const cards = primary && !hasNestedList(bodyHtml);
+      if (cards) primary.content = restyleLists(primary.content, ['slide-cards', 'slide-takeaways']);
+      let plan = putBody(box(bx, 60, R - bx, 420), cards
+        ? { min: 16, max: 24, lineHeight: 1.45, mode: 'takeaways', cardCols: 1 }
+        : { min: 15, max: 24 });
+      // Four long takeaways do not fit as numbered cards beside the panel: the cards' padding and badges shrank
+      // them to 13.5px (summary slides, 13/12). A plain list in the same place keeps them readable.
+      if (cards && plan.fs < 16 && !code && bodies.length <= 1) {
+        primary.content = restyleLists(primary.content, ['slide-content-flow']);
+        plan = putBody(box(bx, 60, R - bx, 420), { min: 15, max: 24 });
+      }
+      if (primary && !code && bodies.length <= 1) primary.y = Math.round(Math.max(40, 270 - plan.h / 2));
     } else if (centered) {
       const tw = symWidth(720, 200);
-      const tFit = fitT(titleText, tw, { max: D.titleSize + 4, weight: D.weight });
-      const tBox = box(480 - tw / 2, isClosing ? 70 : 60, tw, tFit.height);
-      place(title, tBox, titleStyle(tFit.size, 'center'), { decor: decorFor('center') });
+      const tFit = fitT(titleText, tw - (isClosing ? 52 : 0), { max: D.titleSize + 4, weight: isClosing ? 800 : D.weight });
+      const tBox = box(480 - tw / 2, isClosing ? 64 : 60, tw, tFit.height + (isClosing ? 24 : 0));
+      place(title, tBox, titleStyle(tFit.size, 'center', isClosing ? { color: D.onAccent, fontWeight: 800 } : {}),
+        { decor: isClosing ? 'band' : decorFor('center') });
       const y = tBox.y + tBox.height + 30;
       const aw = symWidth(660, 500);
       if (primary) primary.content = restyleLists(primary.content, ['slide-plain']);
@@ -561,18 +783,38 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       if (bodies.length > 1) stackExtras(area, plan.fs);
       if (code) putCode(area.y + plan.h + 12, area.x, area.width);
     };
+    // The text column widens (the picture narrows) until the points read at 15px or more: five long points beside a
+    // fixed 440px column came out at 11px (Cách mạng tháng Tám 13/12, slides 4-7).
+    const textWidth = (base) => {
+      if (!images.length || !bodyHtml || code) return base;
+      for (const width of [base, base + 60, base + 120]) {
+        if (planBody(bodyHtml, width, usableH, { min: 13, max: 22 }).fs >= 15) return width;
+      }
+      return base + 120;
+    };
     if (variant === 'image-left') {
-      stackImages(box(P, top, 380, usableH));
-      putText(box(P + 420, top, R - (P + 420), usableH));
+      const textW = textWidth(R - (P + 420));
+      const imageW = R - P - textW - 40;
+      stackImages(box(P, top, imageW, usableH));
+      putText(box(P + imageW + 40, top, textW, usableH));
     } else if (variant === 'image-top') {
-      const imgH = Math.min(190, usableH - 130);
+      // The text first, at a size that reads (15px or more), and the picture takes the rest up to its own
+      // shape: a fixed 190px band squeezed four points down to 13px under a mountain panorama.
       const w = (W - 16 * (images.length - 1)) / Math.max(1, images.length);
+      const cols = itemCount(bodyHtml) >= 3 ? 2 : 1;
+      const textNeed = bodyHtml ? planBody(bodyHtml, W, usableH - 120, { min: 15, max: 16, cols }).h : 0;
+      const natural = Math.round(w / (Number(images[0]?.aspect) || 4.4));
+      const imgH = Math.max(110, Math.min(natural, usableH - 18 - textNeed));
+      // One picture of known shape gets a box of that same shape, centred: shown whole, with no blank card around
+      // it and nothing cut off.
+      const aspect = images.length === 1 ? Number(images[0].aspect) || 0 : 0;
+      const bw = aspect ? Math.min(w, Math.round(imgH * aspect)) : w;
       images.forEach((el, index) => {
-        const b = box(P + index * (w + 16), top, w, imgH);
+        const b = box(P + index * (w + 16) + (w - bw) / 2, top, bw, imgH);
         place(el, D.circleImages ? squareIn(b) : b);
       });
       const y = top + imgH + 18;
-      putText(box(P, y, W, 500 - y), { cols: itemCount(bodyHtml) >= 3 ? 2 : 1, max: 20 });
+      putText(box(P, y, W, 500 - y), { cols, max: 20 });
     } else if (variant === 'image-focus') {
       // Themes that keep the lower-right clear put the text column on the left.
       const flip = D.safeRight < 896;
@@ -584,7 +826,7 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       const y = 84 + tFit.height + 18;
       putText(box(textX, y, textW, 500 - y));
     } else {
-      const textW = images.length ? 440 : W;
+      const textW = images.length ? textWidth(440) : W;
       stackImages(box(P + textW + 36, top, R - (P + textW + 36), usableH));
       putText(box(P, top, textW, usableH));
     }
@@ -616,7 +858,18 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       if (code) putCode(y, P, WW);
     } else {
       const left = variant !== 'data-side-right';
-      const railW = crowded ? 300 : 236;
+      // The text column is as wide as the text needs: a long explanation beside a table ran off the bottom of a
+      // fixed 300px column, so it widens (the table narrows) until the text fits.
+      const floor = !left && D.safeRight < 896 ? 340 : 500;
+      let railW = crowded ? 300 : 236;
+      if (crowded) {
+        for (const width of [300, 360, 420, 470]) {
+          railW = width;
+          const head = fitT(titleText, width, { max: 30, min: 20, maxLines: 5, weight: D.weight }).height;
+          // measureBody is the text's own height; planBody's is cut to the box, so it always seemed to fit.
+          if (measureBody(bodyHtml, width, 12) <= floor - (60 + head + 18)) break;
+        }
+      }
       const rx = left ? P : RW - railW;
       const vx = left ? P + railW + 36 : P;
       const vw = WW - railW - 36;
@@ -625,8 +878,7 @@ export function layoutTemplateElements(slide, source, theme, colors) {
       let y = 60 + tFit.height + 18;
       if (describes) {
         // A right-hand rail sits where some themes draw a decoration low on the slide.
-        const floor = !left && D.safeRight < 896 ? 340 : 500;
-        const plan = planBody(bodyHtml, railW, Math.max(60, floor - y), { min: 13, max: 18 });
+        const plan = planBody(bodyHtml, railW, Math.max(60, floor - y), { min: crowded ? 12 : 13, max: 18 });
         place(primary, box(rx, y, railW, Math.min(plan.h, floor - y)), bodyStyle(plan.fs));
         y += plan.h + 14;
       }

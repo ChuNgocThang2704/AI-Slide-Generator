@@ -289,7 +289,9 @@ export function formatSlidePage(page, { presentationMode = 'presentation', theme
   };
   if (ADAPTIVE_TEMPLATES.has(theme) && !['title', 'thankyou', 'quote'].includes(type)
     && isLegacyGeneratedLayout(formatted.elements)) {
-    return { ...formatted, elements: reflowSlideTemplate(formatted, theme).elements };
+    // An already saved deck of the first generator returns to the plain arrangement it was made for.
+    const plain = { ...formatted, richText: { _layoutVariant: 'classic', ...formatted.richText } };
+    return { ...formatted, elements: reflowSlideTemplate(plain, theme).elements };
   }
   return formatted;
 }

@@ -144,7 +144,7 @@ export default function Navbar() {
           )}
 
           {/* Mobile hamburger */}
-          <button className="mobile-menu-btn" onClick={() => setMenuOpen(!menuOpen)}>
+          <button type="button" className="mobile-menu-btn" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? tr('Đóng menu') : tr('Mở menu')} aria-expanded={menuOpen}>
             {menuOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
         </div>

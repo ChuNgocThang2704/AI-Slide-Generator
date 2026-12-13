@@ -119,7 +119,6 @@ class DeckContractTests(unittest.TestCase):
             plan_targets=[1],
             wants_deck_restructure=False,
             forced_table_targets=set(),
-            fallback_table=None,
             chart_type_targets={},
             wants_image_revision=False,
             image_instruction_targets=[],
@@ -159,7 +158,7 @@ class DeckContractTests(unittest.TestCase):
 
         reviewed = review_revised_spec_payload(
             payload, previous_structured_content=old, revision_prompt="Add a comparison table slide",
-            plan_targets=[], wants_deck_restructure=True, forced_table_targets=set(), fallback_table=None,
+            plan_targets=[], wants_deck_restructure=True, forced_table_targets=set(),
             chart_type_targets={}, wants_image_revision=False, image_instruction_targets=[],
             untouched_slides={0: old["slides"][0], 1: old["slides"][1], 3: old["slides"][2], 4: old["slides"][3]},
         )
@@ -193,7 +192,6 @@ class DeckContractTests(unittest.TestCase):
             plan_targets=[1],
             wants_deck_restructure=False,
             forced_table_targets=set(),
-            fallback_table=None,
             chart_type_targets={},
             wants_image_revision=False,
             image_instruction_targets=[],

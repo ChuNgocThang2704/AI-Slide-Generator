@@ -174,3 +174,81 @@ def test_a_problem_without_its_givens_is_not_computed():
     fence = chr(96) * 3
     assert asyncio.run(ask("INCOMPLETE")) == _INCOMPLETE
     assert asyncio.run(ask(chr(10).join([fence + "python", "INCOMPLETE", fence]))) == _INCOMPLETE
+
+
+def test_a_problem_the_program_writer_calls_incomplete_is_still_solved_by_the_model():
+    class CallsItIncomplete(FakeExtractor):
+        async def _llm_completion_plain_text(self, messages, **kwargs):
+            if messages[0]["content"].startswith("Write a short Python 3 program"):
+                return "INCOMPLETE"
+            return await super()._llm_completion_plain_text(messages, **kwargs)
+
+    wrong = [{"index": 1, "field": "bullets", "quote": "2 + 2 = 5", "replacement": "2 + 2 = 4"}]
+    extractor = CallsItIncomplete(wrong=wrong)
+    out = _run(extractor, _deck())
+    assert out["slides"][1]["bullets"][1] == "Kết quả: 2 + 2 = 4"
+    assert extractor.solved == ["Tính 2 + 2", "Tính 2 + 2"]
+
+
+def test_a_thin_slide_is_topped_up_without_new_figures(monkeypatch):
+    import asyncio
+
+    from services.quality import deck_review
+
+    async def fake_ask(extractor, system, payload, *, max_tokens):
+        return {"bullets": ["38% sinh viên chưa hài lòng về giá", "Giảm 90% phàn nàn", "Đề xuất khảo sát lại"]}
+
+    monkeypatch.setattr(deck_review, "_ask", fake_ask)
+    deck = {"slides": [{"title": "Bìa"}, {"title": "Giá", "bullets": ["62% hài lòng về giá"]}, {"title": "Hết"}]}
+
+    after = asyncio.run(deck_review.top_up_thin_slides(None, deck, request="62% hài lòng về giá", source=""))
+
+    assert after["slides"][1]["bullets"] == [
+        "62% hài lòng về giá",
+        "38% sinh viên chưa hài lòng về giá",
+        "Đề xuất khảo sát lại",
+    ]
+
+
+def test_a_fact_correction_must_cite_the_reference_it_was_given():
+    from services.quality.deck_review import _grounded
+
+    reference = ("Sáng ngày 19 tháng 8, hàng chục vạn người dân ở Hà Nội kéo về quảng trường Nhà hát Lớn. "
+                 "Ngày 25 tháng 8, hàng ngàn người tụ tập trước cửa Ngọ Môn.")
+    against = {"kind": "wrong_fact", "field": "bullets", "quote": "Sáng 19/8 mít tinh tại Nhà hát Lớn.",
+               "replacement": "Chiều tối 19/8 mít tinh tại Nhà hát Lớn.", "evidence": "Cuộc mít tinh diễn ra buổi tối."}
+    assert not _grounded(against, reference)
+    assert not _grounded({**against, "evidence": ""}, reference)
+    cited = {"kind": "wrong_fact", "field": "bullets", "quote": "Ngày 30 tháng 8, người dân tụ tập trước Ngọ Môn.",
+             "replacement": "Ngày 25 tháng 8, người dân tụ tập trước Ngọ Môn.",
+             "evidence": "Ngày 25 tháng 8, hàng ngàn người  tụ tập trước cửa Ngọ Môn."}
+    assert _grounded(cited, reference)
+    assert not _grounded({**cited, "replacement": "Ngày 26 tháng 8, người dân tụ tập trước Ngọ Môn."}, reference)
+    # Without a source or reference, and for titles or other kinds, nothing has to be cited.
+    assert _grounded(against, "")
+    assert _grounded({**against, "field": "title"}, reference)
+    assert _grounded({**against, "kind": "language"}, reference)
+
+
+def test_a_cited_sentence_about_something_else_does_not_ground_a_correction():
+    from services.quality.deck_review import _grounded
+
+    reference = ("Ngày 23 tháng 8, khởi nghĩa giành chính quyền ở Huế thắng lợi. "
+                 "Ngày 24 tháng 8, quân Đồng minh tiến vào Đông Dương. "
+                 "Năm 1941, Mặt trận Việt Nam Độc lập Đồng minh được thành lập. "
+                 "Huỳnh Phú Sổ kết hợp các tổ chức Cao Đài, Hoà Hảo, Việt Nam Quốc dân đảng thành Mặt trận Quốc gia "
+                 "Việt Nam Thống nhất.")
+    date = {"kind": "wrong_fact", "field": "bullets",
+            "quote": "Cuộc khởi nghĩa ở Huế giành thắng lợi ngày 23 tháng 8.",
+            "replacement": "Cuộc khởi nghĩa ở Huế giành thắng lợi ngày 24 tháng 8.",
+            "evidence": "Ngày 24 tháng 8, quân Đồng minh tiến vào Đông Dương."}
+    assert not _grounded(date, reference)
+    front = {"kind": "wrong_fact", "field": "bullets",
+             "quote": "Cao Đài, Hoà Hảo, Việt Nam Quốc dân đảng kết hợp thành Mặt trận Quốc gia Việt Nam Thống nhất.",
+             "replacement": "Cao Đài, Hoà Hảo, Việt Nam Quốc dân đảng kết hợp thành Mặt trận Việt Nam Độc lập Đồng minh.",
+             "evidence": "Năm 1941, Mặt trận Việt Nam Độc lập Đồng minh được thành lập."}
+    assert not _grounded(front, reference)
+    # The right correction, the other way round, is grounded by the sentence that states it.
+    back = {**front, "quote": front["replacement"], "replacement": front["quote"],
+            "evidence": "Huỳnh Phú Sổ kết hợp các tổ chức Cao Đài, Hoà Hảo, Việt Nam Quốc dân đảng thành Mặt trận Quốc gia Việt Nam Thống nhất."}
+    assert _grounded(back, reference)

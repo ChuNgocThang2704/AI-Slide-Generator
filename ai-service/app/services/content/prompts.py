@@ -185,7 +185,7 @@ Rules:
 - No markdown, no explanation outside JSON."""
 
 
-MAX_BULLETS_PER_SLIDE = 5
+MAX_BULLETS_PER_SLIDE = 6
 MAX_WORDS_PER_BULLET = 18   # Hard max — dùng nhất quán toàn pipeline
 BULLET_WORD_RANGE = "12–18" # Human-readable, dùng trong prompt f-string
 

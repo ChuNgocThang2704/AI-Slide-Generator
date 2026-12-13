@@ -1,4 +1,5 @@
 import PptxGenJS from 'pptxgenjs';
+import { mathToText } from '../utils/mathHtml';
 import JSZip from 'jszip';
 import { projectService } from './documentService';
 import { createElementsFromSlide } from '../utils/slideElements';
@@ -93,7 +94,7 @@ function pathToPoints(d, w, h) {
 function htmlText(value) {
   const holder = document.createElement('div');
   holder.innerHTML = String(value || '');
-  return (holder.innerText || holder.textContent || '').replace(/\u00a0/g, ' ').trim();
+  return mathToText((holder.innerText || holder.textContent || '').replace(/\u00a0/g, ' ').trim());
 }
 
 // A CSS colour (hex or rgb()) as the six hex digits PowerPoint wants, or null.
@@ -131,7 +132,8 @@ function inlineFormat(node, format) {
 function inlineRuns(node, format, runs) {
   node.childNodes.forEach((child) => {
     if (child.nodeType === 3) {
-      const text = child.textContent.replace(/\u00a0/g, ' ').replace(/[\r\n]+/g, ' ');
+      // Công thức LaTeX ($...$) thành chữ Unicode: PowerPoint không dựng được LaTeX.
+      const text = mathToText(child.textContent.replace(/\u00a0/g, ' ').replace(/[\r\n]+/g, ' '));
       if (text) runs.push({ text, format });
     } else if (child.nodeType === 1) {
       if (child.tagName === 'UL' || child.tagName === 'OL') return;
@@ -361,6 +363,8 @@ function addDecor(pptxSlide, element) {
   const line = { color: accent, width: 0 };
   if (element.decor === 'band') {
     pptxSlide.addShape('roundRect', { x, y, w, h, fill, line, rectRadius: 0.12 });
+  } else if (element.decor === 'panel') {
+    pptxSlide.addShape('rect', { x, y, w, h, fill, line });
   } else if (element.decor === 'underline') {
     pptxSlide.addShape('rect', { x: x + 0.05, y: y + h - 0.07, w: 0.9, h: 0.055, fill, line });
   } else if (element.decor === 'underline-center') {
@@ -400,6 +404,7 @@ function boxLook(style) {
 function decorMargin(element, margin) {
   const [left, right, bottom, top] = Array.isArray(margin) ? margin : [margin, margin, margin, margin];
   if (element.decor === 'rule-left') return [Math.max(left, 22), right, bottom, top];
+  if (element.decor === 'panel') return [Math.max(left, 44), Math.max(right, 44), bottom, top];
   if (element.decor === 'underline' || element.decor === 'underline-center') return [left, right, Math.max(bottom, 16), top];
   return margin;
 }

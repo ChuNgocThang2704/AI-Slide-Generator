@@ -16,7 +16,7 @@ from services.content.prompts import MAX_WORDS_PER_BULLET
 
 # A bullet is rewritten when it runs past this; the target stays MAX_WORDS_PER_BULLET.
 _FLAG_WORDS = MAX_WORDS_PER_BULLET + 4
-_ACCEPT_WORDS = MAX_WORDS_PER_BULLET + 4
+LECTURE_MAX_WORDS = 28
 _COLUMN_PREFIX = re.compile(r"^(.{1,48}?)\s[—–-]\s(?=\S)")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
@@ -41,7 +41,7 @@ def _is_code_like(text: str) -> bool:
     return bool(re.search(r"[{};=]|^\s*[$>#]\s|\(\)|->|=>", text)) and _words(text) <= 14
 
 
-def long_bullets(deck: Dict[str, Any]) -> List[Dict[str, Any]]:
+def long_bullets(deck: Dict[str, Any], flag_words: int = _FLAG_WORDS) -> List[Dict[str, Any]]:
     """Tìm các gạch đầu dòng quá dài cần rút gọn, kèm vị trí."""
     found: List[Dict[str, Any]] = []
     slides = deck.get("slides") if isinstance(deck, dict) else None
@@ -55,15 +55,15 @@ def long_bullets(deck: Dict[str, Any]) -> List[Dict[str, Any]]:
             if not isinstance(bullet, str) or _is_code_like(bullet):
                 continue
             prefix, body = _split_prefix(bullet, layout)
-            if _words(body) > _FLAG_WORDS:
+            if _words(body) > flag_words:
                 found.append({"slide": slide_index, "bullet": bullet_index, "prefix": prefix, "text": body})
     return found
 
 
-def _acceptable(original: str, rewritten: str) -> bool:
+def _acceptable(original: str, rewritten: str, limit: int = MAX_WORDS_PER_BULLET) -> bool:
     """Bản rút gọn chỉ nhận nếu ngắn hơn bản gốc nhưng vẫn đủ ý (không quá ngắn)."""
     new = str(rewritten or "").strip()
-    if not new or _words(new) > _ACCEPT_WORDS or _words(new) >= _words(original):
+    if not new or _words(new) > limit + 4 or _words(new) >= _words(original):
         return False
     if _words(new) < 4:
         return False
@@ -77,8 +77,13 @@ def _acceptable(original: str, rewritten: str) -> bool:
 
 
 async def condense_long_bullets(content_extractor, deck: Dict[str, Any]) -> Dict[str, Any]:
-    """Nhờ AI viết lại các ý quá dài cho gọn trong một lần gọi; phần dài chuyển sang ghi chú, không cắt cụt chữ."""
-    items = long_bullets(deck)
+    """Nhờ AI viết lại các ý quá dài cho gọn trong một lần gọi; phần dài chuyển sang ghi chú, không cắt cụt chữ.
+
+    Bài giảng cho phép mỗi ý dài hơn (một câu đủ nghĩa kèm chi tiết, tối đa LECTURE_MAX_WORDS từ), nên chỉ ý vượt
+    mức đó mới bị viết gọn."""
+    lecture = isinstance(deck, dict) and str(deck.get("presentation_mode") or "").strip().lower() == "lecture"
+    limit = LECTURE_MAX_WORDS if lecture else MAX_WORDS_PER_BULLET
+    items = long_bullets(deck, limit + 4)
     if not items or not hasattr(content_extractor, "_llm_completion_plain_text"):
         return deck
     payload = [{"id": index, "text": item["text"]} for index, item in enumerate(items)]
@@ -87,7 +92,7 @@ async def condense_long_bullets(content_extractor, deck: Dict[str, Any]) -> Dict
             "role": "system",
             "content": (
                 "You shorten slide bullets so they can be read on a projected slide. For each item, rewrite the "
-                f"text as ONE complete line of at most {MAX_WORDS_PER_BULLET} words, in the same language. Keep the "
+                f"text as ONE complete line of at most {limit} words, in the same language. Keep the "
                 "leading 'Label:' exactly when there is one, keep every number, name and unit that carries the "
                 "point, and keep the main claim; drop examples, asides, and second clauses. Never add facts or "
                 "numbers. Do not end with an ellipsis. Return strict JSON only: "
@@ -118,7 +123,7 @@ async def condense_long_bullets(content_extractor, deck: Dict[str, Any]) -> Dict
     applied = 0
     for index, item in enumerate(items):
         new = rewritten.get(index, "").strip()
-        if not _acceptable(item["text"], new):
+        if not _acceptable(item["text"], new, limit):
             continue
         slide = slides[item["slide"]]
         slide["bullets"][item["bullet"]] = item["prefix"] + new

@@ -55,6 +55,8 @@ async def _try_secondary_ai_image_fallback(
     if time.monotonic() < _imagen_blocked_until:
         return None
     model = (IMAGE_FALLBACK_MODEL or "").strip()
+    if model.lower() in {"off", "none", "false", "0"}:
+        return None   # paid fallback turned off in .env
     if not model or model.startswith("black-forest-labs") or model.startswith("imagen-3.0"):
         model = "imagen-4.0-fast-generate-001"
 
@@ -79,6 +81,10 @@ async def _try_secondary_ai_image_fallback(
     elif not GEMINI_API_KEY:
         print("[slide_images] secondary AI fallback skipped: GEMINI_API_KEY not set")
         return None
+
+    if model.startswith("gemini-") and not use_vertex:
+        # Gemini image models (the Imagen models are gone from the Gemini API key: 404 since 12/2026).
+        return await _gemini_image(client, model, prompt, negative_prompt, aspect_ratio)
 
     if use_vertex or is_imagen4:
         req: Dict[str, Any] = {
@@ -183,6 +189,48 @@ async def _try_secondary_ai_image_fallback(
             f"[slide_images] Gemini Imagen fallback: unexpected format "
             f"(model={attempt_model}, first 4 bytes={raw[:4]!r})"
         )
+    return None
+
+
+_WORDLESS = (
+    "You draw wordless pictures for presentation slides. The picture never contains any text: no labels, captions, "
+    "titles, letters, numbers, signs, screens with writing or watermarks. The slide adds its own text."
+)
+
+
+async def _gemini_image(
+    client: httpx.AsyncClient, model: str, prompt: str, negative_prompt: str, aspect_ratio: str
+) -> Optional[bytes]:
+    """Ảnh dự phòng bằng model ảnh của Gemini (generateContent). Ảnh có chữ vẫn bị khâu chấm ảnh loại như ảnh FLUX."""
+    global _imagen_blocked_until
+    avoid = f" Avoid: {negative_prompt[:400]}." if negative_prompt else ""
+    req = {
+        "systemInstruction": {"parts": [{"text": _WORDLESS + avoid}]},
+        "contents": [{"parts": [{"text": (prompt or "")[:2000]}]}],
+        "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": aspect_ratio}},
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+    read_timeout = float(IMAGE_FALLBACK_TIMEOUT_SEC)
+    try:
+        resp = await client.post(url, json=req, timeout=httpx.Timeout(read_timeout, connect=min(25.0, read_timeout)))
+    except Exception as error:
+        print(f"[slide_images] Gemini image fallback failed ({model}, {type(error).__name__})")
+        return None
+    if resp.status_code != 200:
+        print(f"[slide_images] Gemini image fallback HTTP {resp.status_code} ({model}): {resp.text[:300]}")
+        if resp.status_code in (400, 401, 403, 404):
+            _imagen_blocked_until = time.monotonic() + 3600.0
+        return None
+    data = resp.json()
+    for candidate in data.get("candidates") or []:
+        for part in ((candidate or {}).get("content") or {}).get("parts") or []:
+            inline = (part or {}).get("inlineData") or {}
+            if isinstance(inline.get("data"), str) and inline["data"].strip():
+                raw = base64.b64decode(inline["data"])
+                if raw.startswith(b"\x89PNG") or raw.startswith(b"\xff\xd8\xff"):
+                    print(f"[slide_images] Gemini image fallback succeeded ({model})")
+                    return raw
+    print(f"[slide_images] Gemini image fallback: no image in response ({model})")
     return None
 
 

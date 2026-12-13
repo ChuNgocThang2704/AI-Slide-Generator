@@ -1,6 +1,6 @@
 """Xử lý file: docx, pdf"""
 from pathlib import Path
-from docx import Document
+from services.source.docx_reader import read_docx
 from typing import Union
 import re
 import asyncio
@@ -31,6 +31,9 @@ class FileProcessor:
         t = t.replace("_x000D_", " ")
         t = t.replace("\\r", " ")
         t = t.replace("\r\n", "\n").replace("\r", "\n")
+        # Pieces of tall brackets and braces (⎡ ⎢ ⎣ ⎤ ⎥ ⎦ ⎧ ⎨ ⎩ ...): a PDF draws a matrix's brackets from them, one
+        # per line and apart from the numbers, so they carry nothing and were copied into a table as "⎡⎣⎢2 3 0⎤⎦⎥".
+        t = re.sub(r"[\u239b-\u23ad]+", " ", t)
         
         # Split into lines (giữ cả dòng rỗng để nhận biết ngắt đoạn thật)
         lines = [ln.strip() for ln in t.split("\n")]
@@ -150,65 +153,13 @@ class FileProcessor:
             raise ValueError(f"Unsupported file type: {extension}")
     
     def _extract_docx_text(self, file_path: Path) -> str:
-        """Đọc nội dung DOCX (paragraphs + tables) theo luồng sync."""
-        doc = Document(file_path)
-        paragraphs = []
-
-        for paragraph in doc.paragraphs:
-            text = paragraph.text.strip()
-            if not text:
-                continue
-
-            # Clean artifacts
-            text = text.replace("\u00a0", " ")
-            text = text.replace("_x000D_", " ")
-            text = re.sub(r" +", " ", text)
-
-            # Phát hiện style (Heading 1, 2, 3...)
-            style_name = paragraph.style.name if paragraph.style else ""
-
-            # Thêm markup để LLM hiểu cấu trúc
-            if "Heading 1" in style_name or "Title" in style_name:
-                text = f"# {text}"  # Heading cấp 1
-            elif "Heading 2" in style_name:
-                text = f"## {text}"  # Heading cấp 2
-            elif "Heading 3" in style_name:
-                text = f"### {text}"  # Heading cấp 3
-            elif "Heading" in style_name:
-                text = f"#### {text}"  # Heading cấp khác
-
-            paragraphs.append(text)
-
-        # Đọc thêm text trong bảng, giữ cấu trúc dạng Markdown để LLM hiểu cột/hàng.
-        for table_idx, table in enumerate(doc.tables, start=1):
-            rows = []
-            for row in table.rows:
-                cells = []
-                for cell in row.cells:
-                    val = re.sub(r"\s+", " ", cell.text.replace("\u00a0", " ")).strip()
-                    cells.append(val)
-                if any(cells):
-                    rows.append(cells)
-            if not rows:
-                continue
-
-            max_cols = max(len(r) for r in rows)
-            normalized = [r + [""] * (max_cols - len(r)) for r in rows]
-            table_lines = [f"Table {table_idx}:"]
-            header = normalized[0]
-            table_lines.append("| " + " | ".join(header) + " |")
-            table_lines.append("| " + " | ".join("---" for _ in header) + " |")
-            for row in normalized[1:]:
-                table_lines.append("| " + " | ".join(row) + " |")
-            paragraphs.append("\n".join(table_lines))
-
-        # Join với double newline để phân biệt paragraph breaks
-        return "\n\n".join(paragraphs)
+        """Đọc nội dung DOCX theo đúng thứ tự (đoạn, bảng, công thức thành LaTeX) — xem `docx_reader`."""
+        return read_docx(file_path)
 
     async def _process_docx(self, file_path: Path) -> str:
-        """Xử lý file DOCX - đọc styles (Heading 1, 2, 3...) để phân tích cấu trúc"""
-        result = await asyncio.to_thread(self._extract_docx_text, file_path)
-        return self._clean_extracted_text(result)
+        """Xử lý file DOCX. Đoạn văn của Word đã là đoạn thật nên không gộp dòng kiểu PDF (bước đó làm dính tiêu đề
+        vào đoạn sau, dồn các mục danh sách và các hàng bảng thành một dòng)."""
+        return await asyncio.to_thread(self._extract_docx_text, file_path)
 
     def _validate_extraction_quality(self, text: str) -> bool:
         """Phát hiện text bị nối liền do PDF extract lỗi (ví dụ: 'MỤCLỤC2LỜICẢMƠN3').

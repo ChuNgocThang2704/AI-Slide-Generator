@@ -18,6 +18,7 @@ from core.config import (
 )
 from services.llm.json_utils import parse_json_response
 from services.quality.issues import normalize_quality_issue
+from services.quality.math_text import MATH_RULE
 
 _ENABLED = DECK_COHERENCE_JUDGE_ENABLE
 _MAX_REFINES = DECK_COHERENCE_MAX_REFINES
@@ -319,9 +320,11 @@ _EXAMPLE_QUESTION = (
     "input, code, or situation. shows_steps: it walks through the steps or mechanism in order, not just names "
     "them (\"compute the waiting time\" or \"simulate each step\" is not a step). states_result: it gives the "
     "concrete final result or output. Also report raw_code_or_markup: true when program code or markup is squeezed "
-    "into a sentence or bullet instead of being shown as readable code. Return strict JSON only: "
+    "into a sentence or bullet instead of being shown as readable code, and code_only_described: true when the "
+    "example is about a program (its variables, loops, functions or output) but the slide never shows the "
+    "program's own lines of code. Return strict JSON only: "
     "{\"has_concrete_inputs\":boolean,\"shows_steps\":boolean,\"states_result\":boolean,"
-    "\"raw_code_or_markup\":boolean}"
+    "\"raw_code_or_markup\":boolean,\"code_only_described\":boolean}"
 )
 _DEFERRAL_QUESTION = (
     "You check one slide from a presentation, reading its title, bullets, table and speaker notes together. "
@@ -396,6 +399,9 @@ async def _role_contract_gaps(
             )
             if parsed.get(key) is False
         ]
+        if parsed.get("code_only_described") is True:
+            missing.append("show the program itself as readable code, one multiline bullet that keeps its "
+                           "indentation, and trace it to the output it really prints")
         if parsed.get("raw_code_or_markup") is True:
             missing.append("lay out code or markup squeezed into a sentence as readable code, one multiline bullet that keeps its indentation")
         if not missing:
@@ -415,6 +421,19 @@ async def _role_contract_gaps(
     if not isinstance(tasks, list):
         return None
     tasks = [item for item in tasks if isinstance(item, dict) and str(item.get("task") or "").strip()]
+    if not tasks:
+        # A practice or check slide with no task at all (only statements) fails its role outright.
+        return {
+            "index": index,
+            "type": "role_mismatch",
+            "severity": "high",
+            "instruction": (
+                "This slide must give the learner actual questions or tasks about what the earlier slides taught, "
+                "each answerable from them, with the answers or expected solution in the speaker notes."
+            ),
+            "target_fields": ["title", "bullets", "notes"],
+            "unanswered": [],
+        }
     no_data = [str(item["task"]).strip()[:200] for item in tasks if item.get("has_needed_data") is False]
     untaught = [str(item["task"]).strip()[:200] for item in tasks if item.get("taught") is False]
     unanswered = [str(item["task"]).strip()[:200] for item in tasks if item.get("answered_in_notes") is False]
@@ -745,23 +764,12 @@ async def _audit_instruction_coverage(
     for requirement in parsed.get("requirements") or []:
         if not isinstance(requirement, dict):
             continue
-        required = [
-            str(value or "").strip()
-            for value in (requirement.get("required_components") or [])
-            if str(value or "").strip()
-        ]
-        covered = {
-            str(value or "").strip().casefold()
-            for value in (requirement.get("covered_components") or [])
-            if str(value or "").strip()
-        }
-        explicit_missing = [
+        # What is missing is the model's judgement by meaning. Diffing the component names it lists as covered against
+        # the required ones by text would call a part missing whenever the model words its name differently.
+        missing = [
             str(value or "").strip()
             for value in (requirement.get("missing_components") or [])
             if str(value or "").strip()
-        ]
-        missing = explicit_missing or [
-            value for value in required if value.casefold() not in covered
         ]
         if not missing:
             continue
@@ -828,6 +836,27 @@ async def _audit_instruction_coverage(
     return list(unique.values())[:_MAX_REFINES]
 
 
+def _restates_table(bullets: List[str], table: Any) -> bool:
+    """Gạch đầu dòng mới phần lớn chỉ chép lại ô của bảng trên cùng slide (bài Hệ Mặt Trời 12/12: bảng so sánh bị
+    chép thành "Đặc điểm: Gồm", "Đặc điểm: Kích thước"...). Bảng đã hiện dữ liệu đó; chữ trên slide phải nói ý nghĩa."""
+    if not isinstance(table, dict) or not bullets:
+        return False
+    cells = {
+        " ".join(str(cell or "").split()).casefold()
+        for row in [table.get("headers") or [], *(table.get("rows") or [])] if isinstance(row, list)
+        for cell in row if len(str(cell or "").strip()) >= 2
+    }
+    if not cells:
+        return False
+
+    def from_table(bullet: str) -> bool:
+        parts = [" ".join(part.split()).casefold() for part in re.split(r"[:;|]", bullet) if part.strip()]
+        return bool(parts) and sum(part in cells for part in parts) >= max(1, len(parts) - 1)
+
+    copied = sum(from_table(bullet) for bullet in bullets)
+    return copied * 2 >= len(bullets)
+
+
 async def _refine(
     content_extractor,
     structured: Dict[str, Any],
@@ -888,7 +917,9 @@ async def _refine(
                 "For a requested chart, preserve each supported label-value pair as a separate bullet in the exact "
                 "form 'Label: number'. You may create an illustrative numeric series only when user_instruction "
                 "explicitly permits illustrative, sample, simulated, or hypothetical data; then clearly label one "
-                "bullet as illustrative. Otherwise never invent chart values. "
+                "bullet as illustrative. Otherwise never invent chart values. A slide that already has a table or "
+                "chart (has_table, has_chart) shows its data there: never restate its rows, cells or values as "
+                "bullets; the bullets say what the data means. "
                 "Do not change slide count, layout, table, chart, or image. For each target, change only fields named "
                 "in issue.target_fields; copy every other returned field exactly from the supplied target. "
                 "Fulfill the corresponding locked_outline purpose, required_components, and semantic role in the "
@@ -898,7 +929,7 @@ async def _refine(
                 "questions; and a closing slide must synthesize instead of introducing a new topic. "
                 "In lecture mode you may also return pedagogical_role when the target is genuinely converted into a "
                 "worked_example, demonstration, practice, or knowledge_check. In presentation mode omit that field. "
-                "Use plain text, zero-based indices, and strict JSON: "
+                f"{MATH_RULE} Use zero-based indices and strict JSON: "
                 "{\"slides\":[{\"index\":number,\"title\":string,\"bullets\":[string],\"notes\":string,"
                 "\"pedagogical_role\":\"optional\"}]}"
             ),
@@ -938,6 +969,9 @@ async def _refine(
         clean_bullets = [str(value or "").strip() for value in bullets if str(value or "").strip()]
         old_bullets = improved_slides[index].get("bullets") or []
         if not clean_bullets or (old_bullets and len(clean_bullets) < min(2, len(old_bullets))):
+            continue
+        if _restates_table(clean_bullets, improved_slides[index].get("table")):
+            print(f"[deck_coherence] refine of slide {index + 1} only restated its table; kept the slide")
             continue
         allowed_fields = target_fields_by_index.get(index, {"title", "bullets", "notes"})
         # The cover and the closing slide frame the deck: a repair may improve their wording but never turn them
@@ -1068,6 +1102,28 @@ async def improve_deck_coherence(
         return structured
 
 
+# What the free-form judge may send to a rewrite on a locked deck: claims that can be checked against the source,
+# the request or the deck itself (a title that promises what the body does not give is checked against the slide).
+# Its taste calls (overloaded_slide, weak_closing, weak_progression, ...) and its
+# frame calls (missing_example, role_mismatch, ...) are left out: read from before/after dumps of seven decks
+# (12/12), they invented limits ("at most 3 bullets"), asked to delete answers from the notes, turned a requested
+# topic into a forced example, and each rewrite risked new errors (a wrong matrix result, a date changed to 1941).
+# The frame is kept in code, and examples and checks have their own contract checks (_audit_role_contracts).
+_CHECKABLE_ISSUES = {
+    "factual_accuracy", "unsupported_claim", "contradiction", "missing_requirement", "incomplete_coverage",
+    "off_topic", "duplicate_content", "format_artifact", "list_title_mismatch",
+}
+
+
+def _checkable(issues: Any) -> List[Dict[str, Any]]:
+    """Chỉ giữ những lỗi AI chấm nêu mà đối chiếu được (với nguồn, đề hoặc chính bài)."""
+    kept = [issue for issue in issues or [] if isinstance(issue, dict) and issue.get("type") in _CHECKABLE_ISSUES]
+    dropped = sorted({str(issue.get("type")) for issue in issues or [] if isinstance(issue, dict)} - _CHECKABLE_ISSUES)
+    if dropped:
+        print(f"[deck_coherence] judge issues not sent to a rewrite: {dropped}")
+    return kept
+
+
 async def improve_locked_outline_deck(
     content_extractor,
     structured: Dict[str, Any],
@@ -1096,6 +1152,7 @@ async def improve_locked_outline_deck(
         if isinstance(judged, BaseException):
             raise judged
         score, semantic_issues = judged
+        semantic_issues = _checkable(semantic_issues)
         if isinstance(coverage, BaseException):
             print(f"[deck_coherence] instruction coverage audit failed: {coverage}")
             coverage = []
@@ -1147,6 +1204,7 @@ async def improve_locked_outline_deck(
                 if isinstance(judged_again, BaseException):
                     raise judged_again
                 validation_score, remaining = judged_again
+                remaining = _checkable(remaining)
                 activity_left = [] if isinstance(activity_again, BaseException) else list(activity_again or [])
                 report["validation_score"] = validation_score
                 report["remaining_issues"] = remaining

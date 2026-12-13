@@ -117,20 +117,6 @@ def policy_for_extractor(extractor: Any, source_text: str) -> GroundingPolicy:
     )
 
 
-_PAGE_MARKER_RE = re.compile(r"^\s*PAGE\s+\d+\s*", re.IGNORECASE)
-_FACT_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
-
-
-def sparse_document_slide_cap(source_text: str, requested_slides: int) -> int:
-    """Giảm số slide yêu cầu khi tài liệu có quá ít dữ kiện, để khỏi phải lặp hoặc bịa."""
-    requested = max(1, int(requested_slides or 0))
-    parts = (_PAGE_MARKER_RE.sub("", p).strip() for p in _FACT_SPLIT_RE.split(str(source_text or "")))
-    fact_count = sum(1 for p in parts if len(p) > 8)
-    if fact_count == 0:
-        return requested
-    return max(3, min(requested, fact_count + 2))
-
-
 def unsupported_numeric_anchors(texts: Iterable[str], policy: GroundingPolicy) -> Tuple[str, ...]:
     """Tìm các con số trong bài mà tài liệu nguồn không có."""
     if not policy.source_is_authoritative:

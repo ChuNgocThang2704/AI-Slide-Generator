@@ -323,6 +323,11 @@
   content:''; position:absolute; inset:0; z-index:-1; border-radius:14px; pointer-events:none;
   background:var(--decor-accent, var(--slide-accent, currentColor));
 }
+.canvas-text.decor-panel { isolation:isolate; padding:0 44px !important; }
+.canvas-text.decor-panel::before {
+  content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:var(--decor-accent, var(--slide-accent, currentColor));
+}
 .canvas-text.decor-rule-left { padding-left:22px !important; }
 .canvas-text.decor-rule-left::before {
   content:''; position:absolute; left:4px; top:6px; bottom:6px; width:3px; border-radius:2px; pointer-events:none;
@@ -387,4 +392,41 @@
 .element-canvas-actions.docked {
   position: relative; z-index: 5; opacity: 1; backdrop-filter: none;
   box-shadow: 0 4px 14px rgba(0,0,0,.22);
+}
+
+/* Timeline: the steps down one line, each numbered in the theme's accent. The dot is one text line tall so
+   it sits level with the step's first line; the dot column is 2.6em (TIMELINE_INDENT_EM) and steps are .85em
+   apart (TIMELINE_GAP_EM) in templateLayouts.js. */
+.canvas-element .canvas-text ul.slide-timeline {
+  counter-reset:step; list-style:none !important; margin:0; padding:0 0 0 2.6em !important; position:relative;
+}
+.canvas-element .canvas-text ul.slide-timeline > li {
+  counter-increment:step; position:relative; list-style:none !important;
+  margin:0 0 .85em !important; padding-left:0 !important;
+}
+.canvas-element .canvas-text ul.slide-timeline > li > p { margin:0 !important; }
+.canvas-element .canvas-text ul.slide-timeline > li:last-child { margin-bottom:0 !important; }
+.canvas-element .canvas-text ul.slide-timeline > li::before {
+  content:counter(step) !important; display:flex !important; align-items:center; justify-content:center;
+  position:absolute; left:-2.45em; top:0; width:1.45em; height:1.45em; border-radius:50%;
+  background:var(--takeaway-accent, var(--slide-accent, currentColor)); color:var(--takeaway-ink, #fff);
+  font-size:1em; font-weight:800; font-style:normal; line-height:1; transform:none; z-index:1;
+}
+/* The line joining one step's dot to the next. */
+.canvas-element .canvas-text ul.slide-timeline > li:not(:last-child)::after {
+  content:'' !important; display:block !important; position:absolute; left:calc(-2.45em + .725em - 1px);
+  top:1.45em; bottom:-.85em; width:2px; pointer-events:none;
+  background:var(--takeaway-accent, var(--slide-accent, currentColor)); opacity:.35;
+}
+
+/* Large numbers: each card leads with its figure (the bold text at the start of the point), shown big in the
+   theme's accent over its caption. templateLayouts.js measures a card as the figure (2.9 lines) plus caption. */
+.canvas-element .canvas-text ul.slide-cards.slide-stats > li {
+  padding:20px 20px 22px !important; border:0 !important; border-top:4px solid var(--takeaway-accent, var(--slide-accent, currentColor)) !important;
+  border-radius:6px 6px 14px 14px; box-shadow:none; line-height:1.4;
+}
+.canvas-element .canvas-text ul.slide-cards.slide-stats > li > p:first-child > strong:first-child,
+.canvas-element .canvas-text ul.slide-cards.slide-stats > li > strong:first-child {
+  display:block; font-size:2.6em; line-height:1.05; font-weight:800; letter-spacing:-.02em; margin-bottom:.3em;
+  color:var(--takeaway-accent, var(--slide-accent, currentColor));
 }

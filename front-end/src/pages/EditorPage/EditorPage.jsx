@@ -24,7 +24,6 @@ import ThemeTuner from '../../components/slides/ThemeTuner';
 import { hasOwnOrnaments, themeOrnaments } from '../../utils/themeOrnaments';
 import { artToElements, isBackdrop } from '../../utils/templateArt';
 import { applyCustomTemplateResult, prepareTemplateContent, restoreBuiltInTemplate } from '../../utils/templateSwitching';
-import { recommendTemplateForDeck } from '../../utils/dynamicTemplate';
 import { useI18n } from '../../i18n/I18nContext';
 import { buildGeneratedTheme, codeFromBrief, isGeneratedTheme, makeThemeCode, parseThemeCode, subjectOf } from '../../utils/generatedTheme';
 import {
@@ -145,7 +144,7 @@ function TemplateCard({ template, selected, disabled, deleting, onSelect, onDele
         aria-pressed={selected}
       >
         {selected && <span className="e2-tmpl-check"><Check size={11} /></span>}
-        {template.isDynamic || template.isGenerative ? (
+        {template.isGenerative ? (
           <span className="e2-tmpl-thumb" style={{ background: template.preview }}>
             <span className="e2-tmpl-th-title" style={{ color: template.isLight ? '#1a1a1a' : 'white' }}>
               {template.name}
@@ -157,7 +156,6 @@ function TemplateCard({ template, selected, disabled, deleting, onSelect, onDele
           <TemplatePreview theme={template.id} title={tr('Tiêu đề bài trình chiếu')} fallback={template.preview} />
         )}
         <span className="e2-tmpl-name" title={template.name}>{template.name}</span>
-        {template.isDynamic && <span className="e2-tmpl-custom-tag">{tr('Linh hoạt')}</span>}
         {template.isGenerative && <span className="e2-tmpl-custom-tag">{tr('Sinh mới')}</span>}
         {template.isGenerated && <span className="e2-tmpl-custom-tag">{tr('Của bài này')}</span>}
         {template.isSaved && <span className="e2-tmpl-custom-tag">{tr('Đã lưu')}</span>}
@@ -1141,19 +1139,6 @@ export default function EditorPage() {
   };
   const handleTemplateSwitch = async (tmplId) => {
     const customOptions = customTemplates.map(toCustomTemplateOption);
-    if (tmplId === 'auto-topic') {
-      const project = projects.find((item) => item.id === id);
-      const recommendation = recommendTemplateForDeck(project, slidesRef.current);
-      const recommendedTemplate = TEMPLATES.find((item) => item.id === recommendation.themeId);
-      if (recommendedTemplate) {
-        await applyTemplate(
-          recommendedTemplate,
-          `Chủ đề “${recommendation.label}”: áp dụng ${recommendedTemplate.name} và đa dạng hóa bố cục ✓`,
-          { mixLayouts: true },
-        );
-      }
-      return;
-    }
     if (isGeneratedTheme(tmplId)) {
       // A template saved earlier (or picked from the library) is just its code.
       await applyTemplate(generatedTemplateOption(tmplId), 'Đã áp dụng template đã lưu ✓', { mixLayouts: true });

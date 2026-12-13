@@ -151,9 +151,9 @@ public class ProjectService {
     private void ensureDeckQuotaLeft(UUID ownerId) {
         // Lượt chỉ bị trừ khi bài xong, nên bài đang tạo chưa nằm trong số đã dùng. Phải trừ chúng khỏi số
         // lượt còn lại, nếu không người dùng bấm tạo nhiều bài cùng lúc sẽ qua được bước kiểm này.
-        // Chỉ đếm bài tạo trong 25 phút gần nhất: bài bị bỏ dở vì máy chủ khởi động lại không chặn người dùng mãi.
+        // Chỉ đếm bài tạo trong 50 phút gần nhất (lâu hơn thời gian chờ task 45 phút: bài 50 slide lúc máy đông quá 20 phút): bài bị bỏ dở vì máy chủ khởi động lại không chặn người dùng mãi.
         long inProgress = projectRepository.countByOwnerIdAndStatusAndCreatedAtAfter(
-                ownerId, Constants.PROJECT_STATUS.CREATE, Instant.now().minus(Duration.ofMinutes(25)));
+                ownerId, Constants.PROJECT_STATUS.CREATE, Instant.now().minus(Duration.ofMinutes(50)));
         ensureDeckLeft(ownerId, Constants.QUOTA_KEY.DECKS_PER_DAY, inProgress, ErrorCode.QUOTA_EXCEEDED);
         ensureDeckLeft(ownerId, Constants.QUOTA_KEY.DECKS_TOTAL, inProgress, ErrorCode.TRIAL_QUOTA_EXCEEDED);
     }
@@ -215,6 +215,13 @@ public class ProjectService {
             response.set("outline", result.path("outline"));
             response.put("deckTitle", result.path("deck_title").asText(""));
             response.put("presentationMode", result.path("presentation_mode").asText(""));
+            // Số slide người dùng xin khi tài liệu chỉ đủ cho ít hơn (0 khi không giảm), để giao diện báo lý do.
+            response.put("reducedFromSlides", result.path("reduced_from_slides").asInt(0));
+            // Tin nhắn của AI kèm dàn ý: {intro, overview, source_notes, suggestions}, hoặc null khi không viết được.
+            JsonNode message = result.path("assistant_message");
+            if (message.isObject()) {
+                response.set("assistantMessage", message);
+            }
         } else if ("failed".equals(status)) {
             response.put("errorMessage", result.path("error").asText("Không lập được dàn ý."));
         }

@@ -560,3 +560,38 @@ class LectureScriptWorkbookTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_slides_a_batch_reply_skips_are_written_one_by_one():
+    """The model writes only the first slide of a group twice: the others are asked for alone, not left empty."""
+    from services.lecture_script import writer
+
+    text = "Các em hãy cùng nhìn vào nội dung của slide này, đây là phần quan trọng của bài học hôm nay nhé."
+
+    class Model:
+        def __init__(self):
+            self.sizes = []
+
+        async def _llm_completion_plain_text(self, messages, **kwargs):
+            slides = json.loads(messages[-1]["content"])["slides"]
+            self.sizes.append(len(slides))
+            return json.dumps({"items": [{"slide": slides[0]["slide"], "script": text}]})
+
+    model = Model()
+    batch = [{"number": number, "title": f"Phần {number}", "text": "Nội dung"} for number in (7, 8, 9)]
+    found = asyncio.run(writer._write_batch(model, "Khí hậu", "", batch, "", "", True))
+    assert sorted(found) == [7, 8, 9]
+    assert model.sizes[:2] == [3, 3] and sorted(model.sizes[2:]) == [1, 1]
+
+
+class SplitTranslationTests(unittest.TestCase):
+    def test_a_one_block_row_translated_into_several_paragraphs_is_kept(self):
+        class Splitter(_Translator):
+            async def _llm_completion_plain_text(self, messages, **kwargs):
+                payload = json.loads(messages[1]["content"])
+                return json.dumps({"rows": [{"i": row["i"], "paragraphs": ["EN:first half", "EN:second half"]}
+                                            for row in payload["rows"]]})
+
+        result = asyncio.run(translate_scripts(Splitter(), ["Một khối lời thoại dài không xuống dòng."], "en"))
+        self.assertEqual(result["failed"], [])
+        self.assertEqual(result["items"][0]["text"], "EN:first half\n\nEN:second half")

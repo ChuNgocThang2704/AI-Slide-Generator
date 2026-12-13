@@ -442,11 +442,21 @@
   .preview-main { width: 220px; }
   .preview-sm { width: 140px; }
   .stats-grid { grid-template-columns: repeat(2,1fr); }
-  .stat-value { min-height: 36px; font-size: 1.35rem; white-space: normal; }
+  .stat-value { min-height: 36px; font-size: 1.35rem; white-space: normal; text-wrap: balance; }
   .features-grid { grid-template-columns: 1fr; }
   .templates-showcase { grid-template-columns: 1fr; }
   .steps-grid { grid-template-columns: 1fr; }
   .step-arrow { display: none; }
   .footer-top { flex-direction: column; }
   .footer-links { flex-wrap: wrap; gap: 32px; }
+}
+
+/* On a phone the four facts are short phrases, not numbers: smaller type keeps each on one or two even lines. */
+@media (max-width: 480px) {
+  .stats-section { padding: 28px 0; }
+  .stats-grid { gap: 22px 14px; }
+  .stat-value { min-height: 0; margin-bottom: 4px; font-size: 1.08rem; }
+  .stat-label { font-size: .78rem; }
+  .footer-bottom { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .footer-bottom a { white-space: nowrap; }
 }

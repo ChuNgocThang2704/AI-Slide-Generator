@@ -118,7 +118,7 @@ def sentence_case_title(title: str, proper: Set[str], seen_lower: Set[str]) -> s
                 or previous_kept_capital or word.lower() in proper or word.lower() not in seen_lower
             )
         out.append(token if keep else f"{lead}{word.lower()}{trail}")
-        if word:
+        if any(ch.isalpha() for ch in word):   # a section number ("5.2.") does not start the sentence
             previous_kept_capital = keep and _is_capitalised_word(word) and not first
             first = False
         after_break = bool(word) and trail.rstrip().endswith((":", "·", "|")) or (not word and token.strip() in {"·", "|", "-", "—", "–"})

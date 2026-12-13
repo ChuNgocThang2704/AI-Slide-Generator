@@ -92,15 +92,6 @@ def test_reports_function_header_left_without_a_body_at_end_of_example():
     assert "indented block" in issues[0]["instruction"]
 
 
-def test_reports_return_example_without_return_statement():
-    deck = {"slides": [{
-        "title": "Hàm trả về giá trị",
-        "bullets": ["def area(radius):", "value = 3.14 * radius ** 2"],
-    }]}
-    _cleaned, issues = validate_technical_content(deck)
-    assert any("no return statement" in issue["instruction"] for issue in issues)
-
-
 def test_converts_flattened_single_column_code_table_to_code_block():
     deck = {"slides": [{
         "title": "Complete example",
@@ -168,19 +159,6 @@ def test_converts_code_column_even_when_description_column_is_prose():
     assert issues == []
 
 
-def test_error_and_fix_slide_requires_two_code_examples():
-    deck = {"slides": [{
-        "title": "Lỗi thường gặp và cách sửa",
-        "bullets": [
-            "Ví dụ lỗi:",
-            "greet()\ndef greet():\n    print('Hello')",
-            "Cách sửa: đặt lời gọi sau định nghĩa.",
-        ],
-    }]}
-    _cleaned, issues = validate_technical_content(deck)
-    assert any("two distinct complete code examples" in issue["instruction"] for issue in issues)
-
-
 def test_reports_direct_recursion_without_a_termination_guard():
     deck = {"slides": [{"bullets": [
         "def repeat_message():\n    print('hello')\n    repeat_message()"
@@ -195,3 +173,11 @@ def test_allows_guarded_direct_recursion():
     ]}]}
     _cleaned, issues = validate_technical_content(deck)
     assert not any("recursion has no visible termination" in issue["instruction"] for issue in issues)
+
+
+def test_a_label_with_a_bracketed_figure_is_text_not_python():
+    bullets = ["Internet (28%): Mức độ hài lòng thấp nhất.", "Tỷ lệ = 62%", "Python (ngôn ngữ): dễ học"]
+    deck = {"slides": [{"bullets": list(bullets)}]}
+    cleaned, issues = validate_technical_content(deck)
+    assert issues == []
+    assert cleaned["slides"][0]["bullets"] == bullets

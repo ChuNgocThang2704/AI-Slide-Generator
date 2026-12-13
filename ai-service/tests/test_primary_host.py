@@ -64,11 +64,17 @@ def test_a_failed_call_falls_back_without_benching_the_host(monkeypatch):
 
 
 def test_an_unreachable_host_is_skipped_for_a_while(monkeypatch):
-    _setup(monkeypatch, [httpx.ConnectError("refused")])
+    # The connection is tried twice; only when both fail is the host skipped for a while.
+    _setup(monkeypatch, [httpx.ConnectError("refused"), httpx.ConnectError("refused")])
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr(client_module.asyncio, "sleep", no_sleep)
     assert asyncio.run(client_module._primary_host_completion({"messages": []})) is None
     assert not client_module.primary_host_ready()
     assert asyncio.run(client_module._primary_host_completion({"messages": []})) is None
-    assert len(_FakeClient.bodies) == 1
+    assert len(_FakeClient.bodies) == 2
 
 
 def test_a_rejected_json_schema_is_retried_as_plain_json(monkeypatch):

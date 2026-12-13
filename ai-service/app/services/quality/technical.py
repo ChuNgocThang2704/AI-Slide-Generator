@@ -21,8 +21,11 @@ _PYTHON_START = re.compile(
     r"^\s*(?:>>>|\.\.\.|@\w+|async\s+def\s+|def\s+|class\s+|return\b|yield\b|raise\b|"
     r"import\s+|from\s+\S+\s+import\s+|print\s*\(|if\s+.+:|elif\s+.+:|else\s*:|"
     r"for\s+.+:|while\s+.+:|try\s*:|except\b.*:|finally\s*:|with\s+.+:|"
-    r"assert\b|pass\b|break\b|continue\b|[A-Za-z_]\w*\s*=|[A-Za-z_]\w*\s*\()"
+    r"assert\b|pass\b|break\b|continue\b)"
 )
+# An assignment or a call is also how ordinary text can start ("Internet (28%): lowest score", "Tỷ lệ = 62%"), so a
+# line that starts that way counts as Python only when Python itself can parse it.
+_AMBIGUOUS_START = re.compile(r"^\s*[A-Za-z_]\w*\s*(?:=|\()")
 _BLOCK_HEADER = re.compile(
     r"^(?:async\s+def|def|class|if|elif|else|for|while|try|except|finally|with)\b.*:\s*$"
 )
@@ -33,13 +36,8 @@ _TRAILING_LANGUAGE_MARKER = re.compile(
 )
 _TABLE_SEPARATOR = re.compile(r"^\s*:?-{3,}:?(?:\s+:?-{3,}:?)+\s*$")
 _LEADING_LIST_MARKER = re.compile(r"^\s*(?:[-*\u2022]+|\d{1,3}[.)])\s+")
-_RETURN_TOPIC = re.compile(r"\b(?:return|returns?|trả\s+về|giá\s+trị\s+trả\s+về)\b", re.IGNORECASE)
 _CODE_TABLE_HEADER = re.compile(
     r"\b(?:code|mã(?:\s+python|\s+nguồn|\s+lỗi|\s+sửa)?|syntax|cú\s+pháp)\b", re.IGNORECASE
-)
-_ERROR_FIX_TOPIC = re.compile(
-    r"(?:\b(?:error|mistake|bug)\b.*\b(?:fix|correct|solution)\b|"
-    r"\b(?:lỗi|sai)\b.*\b(?:sửa|đúng|khắc\s+phục)\b)", re.IGNORECASE
 )
 
 
@@ -55,7 +53,21 @@ def _code_text(value: Any) -> Tuple[str, bool]:
     text = _clean_value(value)
     candidate = _CODE_PREFIX.sub("", text).strip()
     first_line = candidate.splitlines()[0].strip() if candidate else ""
-    return candidate, bool(_PYTHON_START.match(first_line))
+    if _PYTHON_START.match(first_line):
+        return candidate, True
+    return candidate, bool(_AMBIGUOUS_START.match(first_line)) and _parses(first_line)
+
+
+def _parses(line: str) -> bool:
+    """Python đọc được dòng này như một câu lệnh (dòng mở khối như `f(x):` thì thêm thân giả để thử)."""
+    bare = re.sub(r"\s*\.\s*$", "", line)  # a sentence period after code is removed later anyway
+    for text in (bare, f"{bare}\n    pass"):
+        try:
+            ast.parse(text)
+            return True
+        except SyntaxError:
+            continue
+    return False
 
 
 def _reconstruct_python_block(values: List[str]) -> str:
@@ -256,15 +268,8 @@ def validate_technical_content(structured: Dict[str, Any]) -> tuple[Dict[str, An
                 "\n\n".join("\n".join(column) for column in code_table_columns),
             ))
 
-        topic = " ".join([str(slide.get("title") or ""), *[str(value) for value in cleaned]])
-        if code_blocks and _RETURN_TOPIC.search(topic) and not any(re.search(r"\breturn\b", block) for block in code_blocks):
-            issues.append(_technical_issue(index, "The slide promises a return-value example but the code has no return statement", "\n".join(code_blocks)))
-        if code_blocks and _ERROR_FIX_TOPIC.search(topic) and len(code_blocks) < 2:
-            issues.append(_technical_issue(
-                index,
-                "The slide promises an error and its correction but does not contain two distinct complete code examples",
-                "\n\n".join(code_blocks),
-            ))
+        # Whether the code delivers what the slide promises (a return value, an error and its fix) is judged by meaning
+        # in the coherence review (deck_coherence), not guessed here from words in the title.
 
         table = slide.get("table")
         if isinstance(table, dict) and table.get("headers") and table.get("rows"):

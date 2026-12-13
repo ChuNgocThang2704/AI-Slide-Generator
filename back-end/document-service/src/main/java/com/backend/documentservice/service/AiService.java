@@ -50,7 +50,7 @@ public class AiService {
 
     /** Khoảng cách giữa hai lần hỏi trạng thái, và thời gian chờ tối đa một task (cũng là read timeout của HTTP). */
     private static final Duration AI_POLL_INTERVAL = Duration.ofSeconds(2);
-    private static final Duration AI_MAX_WAIT = Duration.ofMinutes(20);
+    private static final Duration AI_MAX_WAIT = Duration.ofMinutes(45);
 
     private final ObjectMapper objectMapper;
     private final S3Client s3Client;

@@ -1,5 +1,6 @@
 import apiClient from './apiClient';
 import { createRequestQueue } from '../utils/requestQueue';
+import { steadyProgress } from '../utils/progressFloor';
 
 const imageDownloads = createRequestQueue();
 
@@ -160,7 +161,7 @@ export const projectService = {
   // Lấy tiến độ xử lý của project
   async getProgress(id) {
     const response = await apiClient.get(`/document/projects/${id}/progress`);
-    return normalizeApiResponse(response.data);
+    return steadyProgress(id, normalizeApiResponse(response.data));
   },
 
   // Hủy tác vụ sinh slide

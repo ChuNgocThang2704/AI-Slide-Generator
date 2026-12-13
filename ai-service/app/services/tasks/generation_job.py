@@ -72,6 +72,7 @@ class GenerationRequest:
     source_is_document: bool
     source_file_path: Optional[str]   # file PDF gốc, để lấy hình có sẵn làm ảnh minh hoạ
     slide_count_notice: Optional[str]
+    reduced_from_slides: Optional[int]  # số slide người dùng xin khi tài liệu chỉ đủ cho ít hơn (báo lúc duyệt dàn ý)
     slide_theme: Optional[str]
     mode: str                         # "lecture", "presentation" hoặc "" (AI tự đoán)
     outline_only: bool
@@ -97,6 +98,7 @@ class GenerationRequest:
             source_is_document=bool(data.get("source_is_document")),
             source_file_path=data.get("source_file_path"),
             slide_count_notice=data.get("slide_count_notice"),
+            reduced_from_slides=data.get("reduced_from_slides"),
             slide_theme=data.get("slide_theme"),
             mode=str(data.get("mode") or ""),
             outline_only=bool(data.get("outline_only")),
@@ -167,15 +169,9 @@ class GenerationJob:
         else:
             await self.progress.stage(15, 60, 3 * request.deck_size)
 
-        async def on_chunk(done: int, total: int) -> None:
-            """Báo tiến độ (từ 20 đến 55%) mỗi khi xong một phần của tài liệu dài."""
-            if total > 0:
-                await self.progress.set(20 + int(35 * done / total), result={"chunks": {"done": done, "total": total}})
-
         try:
             deck = await self.extractor.extract_and_structure(
                 request.raw_content,
-                progress_cb=on_chunk,
                 should_stop=self.cancelled,
                 target_slides_override=request.target_slides,
                 force_exact_slide_count=request.target_slides is not None,
@@ -183,7 +179,8 @@ class GenerationJob:
                 source_is_document=request.source_is_document,
             )
         except OutlineReady as ready:
-            await finish_outline_task(self.queue, request.task_id, ready)
+            await finish_outline_task(self.queue, request.task_id, ready, reduced_from=request.reduced_from_slides,
+                                      extractor=self.extractor, raw_chars=len(request.raw_content or ""))
             return None
         if not deck.get("_outline_locked"):
             # Nguồn đã viết sẵn từng slide ("Slide 1: ..."): không qua dàn ý nên trau chuốt chữ và chỉnh số slide ở đây.
