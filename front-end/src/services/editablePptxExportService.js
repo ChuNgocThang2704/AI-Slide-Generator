@@ -540,7 +540,33 @@ function columnGroups(element) {
   return groups.map((group) => `${open}${group.map((item) => item.outerHTML).join('')}${close}`);
 }
 
+// A code block's dark panel is drawn by the page's style sheet, so as plain text the file showed light
+// letters on the slide's own background with the lines run together. It is written as a panel of its own.
+function addCodeBlock(pptxSlide, element) {
+  const holder = document.createElement('div');
+  holder.innerHTML = String(element.content || '');
+  const block = holder.querySelector('.slide-code-block');
+  if (!block) return false;
+  pptxSlide.addText(block.textContent.replace(/\s+$/, ''), {
+    shape: 'roundRect',
+    rectRadius: 0.08,
+    fill: { color: '0F172A' },
+    x: toInches(element.x),
+    y: toInches(element.y),
+    w: Math.max(0.1, toInches(element.width)),
+    h: Math.max(0.1, toInches(element.height)),
+    fontFace: 'Consolas',
+    fontSize: Math.max(5, (Number(element.style?.fontSize) || 16) * 0.82),
+    color: 'E2E8F0',
+    align: 'left',
+    valign: 'top',
+    margin: 10,
+  });
+  return true;
+}
+
 function addEditableText(pptxSlide, element, theme, themeId) {
+  if (addCodeBlock(pptxSlide, element)) return;
   if (/class="[^"]*slide-cards/.test(String(element.content || '')) && addCardList(pptxSlide, element, theme, themeId)) return;
   const groups = columnGroups(element);
   if (groups) {
