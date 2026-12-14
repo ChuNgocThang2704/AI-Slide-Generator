@@ -430,3 +430,7 @@
   display:block; font-size:2.6em; line-height:1.05; font-weight:800; letter-spacing:-.02em; margin-bottom:.3em;
   color:var(--takeaway-accent, var(--slide-accent, currentColor));
 }
+/* A hint for an empty box while editing: drawn by the style sheet, so it is never saved, presented or exported. */
+.element-canvas:not(.readonly) .canvas-text .canvas-text-content:has(> p:only-child > br.ProseMirror-trailingBreak:only-child)::before {
+  content:attr(data-placeholder); position:absolute; opacity:.4; pointer-events:none;
+}

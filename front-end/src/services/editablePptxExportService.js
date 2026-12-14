@@ -50,7 +50,17 @@ const blend = (top, bottom, alpha) => {
   return a.map((value, i) => Math.round(value * alpha + b[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('').toUpperCase();
 };
 
-const cleanFont = (value) => String(value || 'Arial').split(',')[0].replace(/["']/g, '').trim() || 'Arial';
+// The canvas loads its fonts from the web; the machine that opens the file usually has none of
+// them, and the substitute PowerPoint picks runs wider than the boxes. Those are exported as the
+// closest font every machine has; any other font (one from an uploaded template) is kept.
+const WEB_SERIF_FONTS = /^(playfair display|merriweather|lora)$/i;
+const WEB_SANS_FONTS = /^(inter|nunito|plus jakarta sans|space grotesk|exo 2|saira|baloo 2|be vietnam pro|quicksand|dancing script|montserrat|poppins|roboto|open sans|lato|raleway|oswald|dm sans|system-ui|sans-serif)$/i;
+const cleanFont = (value) => {
+  const name = String(value || '').split(',')[0].replace(/["']/g, '').trim();
+  if (WEB_SERIF_FONTS.test(name) || name === 'serif') return 'Times New Roman';
+  if (name === 'monospace') return 'Consolas';
+  return !name || WEB_SANS_FONTS.test(name) ? 'Arial' : name;
+};
 const toInches = (value) => Math.max(0, Number(value) || 0) / PX_PER_INCH;
 const safeFileName = (value) => String(value || 'presentation')
   .replace(/[\\/:*?"<>|]+/g, '')

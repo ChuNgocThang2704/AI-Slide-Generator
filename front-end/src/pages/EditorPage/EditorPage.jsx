@@ -896,7 +896,10 @@ export default function EditorPage() {
   }, [activeIdx, duplicateSlide]);
 
   const applySyncResult = useCallback((savedPages, savingVersion) => {
-    if (Array.isArray(savedPages) && savedPages.length) {
+    // Saved ids are matched by position, so they only fit the deck that was sent. If it changed while
+    // the save was running (slide added, undone...), matching would give two slides one id and the
+    // next save would drop one of them; the next save returns the right ids instead.
+    if (editVersionRef.current === savingVersion && Array.isArray(savedPages) && savedPages.length) {
       let changed = false;
       const reconciled = slidesRef.current.map((slide, index) => {
         const savedPage = savedPages.find((page) => page.pageIndex === index) || savedPages[index];
