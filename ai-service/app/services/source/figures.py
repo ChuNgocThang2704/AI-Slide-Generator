@@ -23,10 +23,6 @@ _CAPTION_RE = re.compile(
     r"^\s*(?:figure|fig\.?|hình|hinh|chart|biểu\s*đồ|bieu\s*do|diagram|sơ\s*đồ|so\s*do)\s*\d+[\w.-]*\s*[:.\-–—]?\s*(.*)$",
     re.IGNORECASE,
 )
-_TOKEN_STOP = {
-    "and", "the", "for", "with", "from", "this", "that", "figure", "chart",
-    "hinh", "bieu", "do", "slide", "trang", "cac", "cho", "cua", "trong", "voi",
-}
 
 
 def _block_text(block: Dict[str, Any]) -> str:

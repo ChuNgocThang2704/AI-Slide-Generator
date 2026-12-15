@@ -6,8 +6,6 @@
 // Geometry lives here (pure data) so the canvas, the PPTX export and the tests all agree on
 // what a shape looks like. Polygon points are in a 0..100 box and stretch with the element.
 
-const uid = () => `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
 const starPoints = (spikes = 5, inner = 0.42) => {
   const points = [];
   for (let i = 0; i < spikes * 2; i += 1) {
@@ -58,47 +56,6 @@ export const ICON_NAMES = [
   'Zap', 'Flame', 'Droplet', 'Wifi', 'Cpu', 'Code', 'Database', 'BarChart3', 'PieChart', 'TrendingUp',
   'Briefcase', 'Home', 'Building2', 'Truck', 'Car', 'Plane', 'ThumbsUp', 'Smile', 'MessageCircle', 'Quote',
 ];
-
-export const isKnownIcon = (name) => ICON_NAMES.includes(name);
-
-/** A new shape element, centred, coloured with the deck's accent unless a colour is given. */
-export function createShapeElement(shape, { accent = '#6c63ff', x, y } = {}) {
-  const info = shapeInfo(shape);
-  const [width, height] = info.size;
-  const isLine = info.kind === 'line';
-  return {
-    id: uid(),
-    type: 'shape',
-    role: 'shape',
-    shape: info.id,
-    x: Math.round(x ?? (960 - width) / 2),
-    y: Math.round(y ?? (info.id === 'wave' ? 540 - height : (540 - height) / 2)),
-    width,
-    height,
-    rotation: 0,
-    fill: isLine ? 'transparent' : accent,
-    borderColor: isLine ? accent : 'transparent',
-    borderWidth: isLine ? 4 : 0,
-    opacity: 1,
-  };
-}
-
-export function createIconElement(icon, { accent = '#6c63ff', x, y } = {}) {
-  return {
-    id: uid(),
-    type: 'icon',
-    role: 'icon',
-    icon: isKnownIcon(icon) ? icon : 'Star',
-    x: Math.round(x ?? (960 - 72) / 2),
-    y: Math.round(y ?? (540 - 72) / 2),
-    width: 72,
-    height: 72,
-    rotation: 0,
-    color: accent,
-    strokeWidth: 2,
-    opacity: 1,
-  };
-}
 
 /** Normalised view of a shape element, filling in what older elements never stored. */
 export function resolveShape(element) {

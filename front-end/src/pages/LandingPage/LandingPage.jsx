@@ -9,9 +9,9 @@ const FEATURES = [
   { icon: <Sparkles size={24} />, title: 'AI Tạo Slide Tự Động', desc: 'Nhập yêu cầu hoặc tải tài liệu để hệ thống xây dựng nội dung và bố cục bài trình chiếu.' },
   { icon: <Palette size={24} />, title: 'Nhiều phong cách trình bày', desc: 'Chọn giao diện phù hợp với bài giảng, báo cáo hoặc bài thuyết trình thông thường.' },
   { icon: <Download size={24} />, title: 'Xuất PPTX và PDF', desc: 'Tải bài trình chiếu về để tiếp tục chỉnh sửa hoặc sử dụng ngoại tuyến.' },
-  { icon: <FileText size={24} />, title: 'Nhiều Loại Slide', desc: 'Title, Content, Two-Column, Image+Text, Quote, Thank You – đầy đủ cấu trúc bài thuyết trình.' },
-  { icon: <Zap size={24} />, title: 'Quy trình tự động', desc: 'Hệ thống xử lý nội dung, lựa chọn bố cục và bổ sung thành phần trực quan theo tiến trình.' },
-  { icon: <BarChart3 size={24} />, title: 'Quản Lý Dễ Dàng', desc: 'Lưu trữ toàn bộ bài thuyết trình, chỉnh sửa lại bất cứ lúc nào, không bao giờ mất dữ liệu.' },
+  { icon: <FileText size={24} />, title: 'Nhiều Loại Slide', desc: 'Slide bìa, nội dung, ảnh kèm chữ, bảng, biểu đồ và tổng kết – đầy đủ cấu trúc bài thuyết trình.' },
+  { icon: <Zap size={24} />, title: 'Quy trình tự động', desc: 'Duyệt dàn ý trước khi sinh slide, sau đó chỉnh sửa thủ công hoặc bằng trợ lý AI.' },
+  { icon: <BarChart3 size={24} />, title: 'Quản Lý Dễ Dàng', desc: 'Lưu trữ toàn bộ bài thuyết trình, chỉnh sửa lại bất cứ lúc nào.' },
 ];
 
 // Real templates from the editor, rendered with the real slide renderer.
@@ -87,7 +87,7 @@ export default function LandingPage() {
             </div>
             <div className="hero-trust">
               <CheckCircle size={15} color="#2ecc71" />
-              <span>{tr('Hỗ trợ prompt, PDF và DOCX')}</span>
+              <span>{tr('Hỗ trợ tiếng Việt và tiếng Anh; nhập yêu cầu, PDF hoặc DOCX')}</span>
             </div>
           </div>
 
@@ -276,10 +276,6 @@ export default function LandingPage() {
           </div>
           <div className="footer-bottom">
             <span>© 2026 PSlide. Developed at PTIT.</span>
-            <div className="flex gap-4">
-              <a href="#">{tr('Điều khoản')}</a>
-              <a href="#">{tr('Bảo mật')}</a>
-            </div>
           </div>
         </div>
       </footer>

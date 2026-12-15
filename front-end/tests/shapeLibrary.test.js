@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ICON_NAMES, SHAPE_CATALOG, createIconElement, createShapeElement, isUserGraphic, isValidColor, resolveShape, shapeInfo,
+  ICON_NAMES, SHAPE_CATALOG, isUserGraphic, isValidColor, resolveShape, shapeInfo,
 } from '../src/utils/shapeLibrary.js';
 import { applyCustomTemplateResult, restoreBuiltInTemplate } from '../src/utils/templateSwitching.js';
 import { reflowSlideTemplate } from '../src/utils/slideElements.js';
 import { toSlidePageUpdate } from '../src/utils/slideMapping.js';
+
+// The elements a saved slide holds when a user's shape or icon is on it.
+const graphic = (fields) => ({ id: `g-${Math.random().toString(36).slice(2)}`, x: 444, y: 234, width: 72, height: 72, rotation: 0, opacity: 1, ...fields });
+const shapeElement = (shape, accent = '#6c63ff') => graphic({ type: 'shape', role: 'shape', shape, fill: accent, borderColor: 'transparent', borderWidth: 0 });
+const iconElement = (icon) => graphic({ type: 'icon', role: 'icon', icon, color: '#6c63ff', strokeWidth: 2 });
 
 test('every catalogue shape has valid geometry', () => {
   SHAPE_CATALOG.forEach((shape) => {
@@ -21,18 +26,8 @@ test('every catalogue shape has valid geometry', () => {
   assert.equal(new Set(SHAPE_CATALOG.map((shape) => shape.id)).size, SHAPE_CATALOG.length, 'ids are unique');
 });
 
-test('new shapes and icons are centred, inside the slide and use the given colour', () => {
-  SHAPE_CATALOG.forEach((shape) => {
-    const el = createShapeElement(shape.id, { accent: '#ff5500' });
-    assert.equal(el.type, 'shape');
-    assert.ok(el.x >= 0 && el.y >= 0 && el.x + el.width <= 960 && el.y + el.height <= 540, shape.id);
-    assert.ok([el.fill, el.borderColor].includes('#ff5500'), `${shape.id} uses the accent`);
-  });
-  const icon = createIconElement('Rocket', { accent: '#123456' });
-  assert.equal(icon.type, 'icon');
-  assert.equal(icon.color, '#123456');
-  assert.equal(createIconElement('NotAnIcon').icon, 'Star', 'unknown icon names fall back');
-  assert.equal(new Set(ICON_NAMES).size, ICON_NAMES.length, 'icon names are unique');
+test('icon names are unique', () => {
+  assert.equal(new Set(ICON_NAMES).size, ICON_NAMES.length);
 });
 
 test('shapes made before the catalogue existed still resolve as rectangles', () => {
@@ -54,9 +49,9 @@ const plainMatch = { layoutId: 'x', backgroundColor: '#ffffff', titleStyle: { co
 
 test('a shape the user placed survives layout changes and template switches, a template ornament does not', () => {
   let slide = reflowSlideTemplate(baseSlide(), 'soft-blue');
-  const star = createShapeElement('star', { accent: '#ff0000' });
-  const icon = createIconElement('Heart');
-  const ornament = { ...createShapeElement('ellipse'), ornament: true, id: 'orn-1' };
+  const star = shapeElement('star', '#ff0000');
+  const icon = iconElement('Heart');
+  const ornament = { ...shapeElement('ellipse'), ornament: true, id: 'orn-1' };
   slide = { ...slide, elements: [ornament, ...slide.elements, star, icon] };
 
   const reflowed = reflowSlideTemplate({ ...slide, richText: { _layoutVariant: 'cards' } }, 'soft-blue');
@@ -75,7 +70,7 @@ test('a shape the user placed survives layout changes and template switches, a t
 });
 
 test('user graphics are saved with the slide', () => {
-  const star = createShapeElement('star');
+  const star = shapeElement('star');
   const saved = toSlidePageUpdate({ ...reflowSlideTemplate(baseSlide(), 'soft-blue'), elements: [...reflowSlideTemplate(baseSlide(), 'soft-blue').elements, star] });
   assert.ok(saved.elements.some((el) => el.id === star.id && el.shape === 'star'));
   assert.equal(isUserGraphic(star), true);

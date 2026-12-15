@@ -13,14 +13,9 @@ from services.quality.slide_text import fold_text
 _MAX_COLS = 8
 _MAX_DATA_ROWS = 12
 _MAX_CELL_CHARS = 120
-_PAIR_LINE_RE = re.compile(r"^\s*([^:;\-–—]{2,48})\s*:\s*([^:]{2,})$")
 
 
 _MD_SEPARATOR_RE = re.compile(r"^\s*:?-{2,}:?\s*$")
-_NUMERIC_VALUE_RE = re.compile(
-    r"^\s*[-+]?\d+(?:[.,]\d+)?\s*(?:%|/10|/100|diem|score|k|m|tr|trieu|ty)?\s*$",
-    re.IGNORECASE,
-)
 _SENTENCE_END_RE = re.compile(r"[.!?。]\s*$")
 
 
