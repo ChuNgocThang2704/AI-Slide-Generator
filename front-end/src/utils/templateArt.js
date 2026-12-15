@@ -90,7 +90,6 @@ export function resolveArtLayout(decor) {
   return { decor: art, safe: { pad: left, safeRight: right } };
 }
 
-export const computeSafeArea = (decor) => resolveArtLayout(decor).safe;
 
 export function buildTemplateArt(match) {
   const source = Array.isArray(match?.elements) ? match.elements : [];

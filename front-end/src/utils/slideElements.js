@@ -404,5 +404,5 @@ export function createElementsFromSlide(slide, theme = 'clean-white') {
 }
 
 export function createTextElement() {
-  return textElement('custom', 'Nhập nội dung', 280, 220, 400, 80, { fontSize: 28 });
+  return textElement('custom', '', 280, 220, 400, 80, { fontSize: 28 });
 }

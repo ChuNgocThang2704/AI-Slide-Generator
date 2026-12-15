@@ -1096,6 +1096,7 @@ export default function ElementCanvas({
               }}
               className={`canvas-text${element.decor ? ` decor-${element.decor}` : ''}`}
               value={element.content}
+              placeholder={readonly ? '' : tr('Nhập nội dung')}
               autoFit={false}
               autoResizeHeight={!readonly && resizingId !== element.id && element.decor !== 'panel'}
               minHeight={element.role === 'title' ? 40 : element.role === 'pageNumber' ? 20 : 60}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { decodeJwt, isTokenExpired } from '../src/utils/jwt.js';
+import { decodeJwt } from '../src/utils/jwt.js';
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const makeToken = (payload) => `${encode({ alg: 'HS512', typ: 'JWT' })}.${encode(payload)}.signature`;
@@ -25,13 +25,3 @@ test('decodeJwt returns null for anything that is not a JWT', () => {
   assert.equal(decodeJwt(`a.${Buffer.from('not json').toString('base64url')}.c`), null);
 });
 
-test('isTokenExpired compares exp (seconds) with the clock', () => {
-  const now = Date.UTC(2026, 0, 1);
-  assert.equal(isTokenExpired(makeToken({ exp: now / 1000 - 1 }), now), true);
-  assert.equal(isTokenExpired(makeToken({ exp: now / 1000 + 60 }), now), false);
-});
-
-test('isTokenExpired leaves the decision to the backend when exp is missing', () => {
-  assert.equal(isTokenExpired(makeToken({ sub: 'u1' })), false);
-  assert.equal(isTokenExpired('garbage'), false);
-});

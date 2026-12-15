@@ -10,7 +10,6 @@ service gọi máy này qua `IMAGE_GEN_API_BASE_URL`; máy không phản hồi t
 | `flux-server.env.example` | Mẫu biến môi trường của máy chủ ảnh (chép thành `/root/flux-server.env`, không commit file thật) |
 | `setup-flux.sh` | Cài máy chủ ảnh trên máy Ubuntu 22.04 trở lên (gói hệ thống, môi trường Python, PyTorch, supervisor) |
 | `flux-api-supervisor.conf`, `flux-api-supervisor.sh` | Chạy máy chủ ảnh bằng supervisor, tự khởi động lại khi lỗi |
-| `flux_static/` | Tệp tĩnh của trang kiểm tra máy chủ ảnh |
 
 ## Yêu cầu máy
 
@@ -23,7 +22,7 @@ Máy cần driver NVIDIA (`nvidia-smi` chạy được); máy trắng thì cài 
 `sudo apt-get install -y ubuntu-drivers-common && sudo ubuntu-drivers install && sudo reboot`. Không cần có sẵn Python
 hay PyTorch.
 
-Chép `flux_api_server.py`, `requirements-flux-server.txt`, `flux_static/`, `flux-server.env.example`,
+Chép `flux_api_server.py`, `requirements-flux-server.txt`, `flux-server.env.example`,
 `flux-api-supervisor.sh` và `setup-flux.sh` lên máy GPU, rồi trên máy đó:
 
 ```bash

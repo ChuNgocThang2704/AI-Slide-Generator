@@ -43,28 +43,3 @@ export function projectStatusGroup(project, progress) {
   return 'processing';
 }
 
-export function filterProjectsByStatus(projects, filter, progressById = {}) {
-  if (!filter || filter === 'all') return [...(projects || [])];
-  return (projects || []).filter((project) => {
-    const group = projectStatusGroup(project, progressById[project.id]);
-    return group === filter || (filter === 'failed' && group === 'cancelled');
-  });
-}
-
-export function sortProjects(projects, sort = 'updatedAt:desc', locale = 'vi') {
-  const [field, direction = 'asc'] = String(sort).split(':');
-  const factor = direction === 'desc' ? -1 : 1;
-  return [...(projects || [])].sort((left, right) => {
-    if (field === 'name') {
-      return factor * String(left.name || '').localeCompare(String(right.name || ''), locale, {
-        numeric: true,
-        sensitivity: 'base',
-      });
-    }
-    const leftTime = new Date(left[field] || left.updatedAt || left.createdAt || 0).getTime();
-    const rightTime = new Date(right[field] || right.updatedAt || right.createdAt || 0).getTime();
-    const difference = leftTime - rightTime;
-    if (difference) return factor * difference;
-    return String(left.name || '').localeCompare(String(right.name || ''), locale, { numeric: true, sensitivity: 'base' });
-  });
-}

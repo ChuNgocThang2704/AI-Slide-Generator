@@ -11,8 +11,6 @@ Hoặc: uvicorn flux_api_server:app --host 0.0.0.0 --port 8080
 
 Backend slide (máy khác) gọi HTTP tới URL này qua IMAGE_GEN_API_BASE_URL — không trùng VLLM/slide API.
 
-Giao diện web: mở http://HOST:PORT/ hoặc http://HOST:PORT/ui/
-
 Test local (Windows, tránh proxy làm reset kết nối):
   curl.exe --noproxy "*" -sS http://127.0.0.1:8080/ping
   curl.exe --noproxy "*" -sS http://127.0.0.1:8080/health
@@ -29,8 +27,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 
@@ -61,7 +58,6 @@ _load_env_file(Path(__file__).resolve().parent / ".env")
 _load_env_file(Path(__file__).resolve().parent.parent / ".env")
 _load_env_file(Path(__file__).resolve().parent.parent / "app" / ".env")
 
-STATIC_DIR = Path(__file__).resolve().parent / "flux_static"
 
 # Lazy load pipeline
 _pipe = None
@@ -170,12 +166,6 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="FLUX API", lifespan=lifespan)
-
-
-@app.get("/")
-async def root():
-    """Chuyển tới giao diện thử ảnh."""
-    return RedirectResponse(url="/ui/")
 
 
 @app.get("/ping")
@@ -321,14 +311,6 @@ async def clip_score(body: ClipScoreBody) -> Any:
         "model_id": os.getenv("CLIP_MODEL_ID", "openai/clip-vit-base-patch32"),
         "score": round(score, 6),
     }
-
-
-if STATIC_DIR.is_dir():
-    app.mount(
-        "/ui",
-        StaticFiles(directory=str(STATIC_DIR), html=True),
-        name="ui",
-    )
 
 
 if __name__ == "__main__":

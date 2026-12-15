@@ -50,7 +50,17 @@ const blend = (top, bottom, alpha) => {
   return a.map((value, i) => Math.round(value * alpha + b[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('').toUpperCase();
 };
 
-const cleanFont = (value) => String(value || 'Arial').split(',')[0].replace(/["']/g, '').trim() || 'Arial';
+// The canvas loads its fonts from the web; the machine that opens the file usually has none of
+// them, and the substitute PowerPoint picks runs wider than the boxes. Those are exported as the
+// closest font every machine has; any other font (one from an uploaded template) is kept.
+const WEB_SERIF_FONTS = /^(playfair display|merriweather|lora)$/i;
+const WEB_SANS_FONTS = /^(inter|nunito|plus jakarta sans|space grotesk|exo 2|saira|baloo 2|be vietnam pro|quicksand|dancing script|montserrat|poppins|roboto|open sans|lato|raleway|oswald|dm sans|system-ui|sans-serif)$/i;
+const cleanFont = (value) => {
+  const name = String(value || '').split(',')[0].replace(/["']/g, '').trim();
+  if (WEB_SERIF_FONTS.test(name) || name === 'serif') return 'Times New Roman';
+  if (name === 'monospace') return 'Consolas';
+  return !name || WEB_SANS_FONTS.test(name) ? 'Arial' : name;
+};
 const toInches = (value) => Math.max(0, Number(value) || 0) / PX_PER_INCH;
 const safeFileName = (value) => String(value || 'presentation')
   .replace(/[\\/:*?"<>|]+/g, '')
@@ -530,7 +540,33 @@ function columnGroups(element) {
   return groups.map((group) => `${open}${group.map((item) => item.outerHTML).join('')}${close}`);
 }
 
+// A code block's dark panel is drawn by the page's style sheet, so as plain text the file showed light
+// letters on the slide's own background with the lines run together. It is written as a panel of its own.
+function addCodeBlock(pptxSlide, element) {
+  const holder = document.createElement('div');
+  holder.innerHTML = String(element.content || '');
+  const block = holder.querySelector('.slide-code-block');
+  if (!block) return false;
+  pptxSlide.addText(block.textContent.replace(/\s+$/, ''), {
+    shape: 'roundRect',
+    rectRadius: 0.08,
+    fill: { color: '0F172A' },
+    x: toInches(element.x),
+    y: toInches(element.y),
+    w: Math.max(0.1, toInches(element.width)),
+    h: Math.max(0.1, toInches(element.height)),
+    fontFace: 'Consolas',
+    fontSize: Math.max(5, (Number(element.style?.fontSize) || 16) * 0.82),
+    color: 'E2E8F0',
+    align: 'left',
+    valign: 'top',
+    margin: 10,
+  });
+  return true;
+}
+
 function addEditableText(pptxSlide, element, theme, themeId) {
+  if (addCodeBlock(pptxSlide, element)) return;
   if (/class="[^"]*slide-cards/.test(String(element.content || '')) && addCardList(pptxSlide, element, theme, themeId)) return;
   const groups = columnGroups(element);
   if (groups) {

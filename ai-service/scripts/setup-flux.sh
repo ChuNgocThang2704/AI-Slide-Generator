@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cài máy chủ ảnh FLUX trên máy Ubuntu 22.04 trở lên (kể cả máy trắng), chạy lâu dài bằng supervisor.
-# Chạy từ thư mục này (đã chép flux_api_server.py, requirements-flux-server.txt, flux_static/ lên máy GPU):
+# Chạy từ thư mục này (đã chép flux_api_server.py, requirements-flux-server.txt lên máy GPU):
 #   bash setup-flux.sh
 # Chạy lại nhiều lần vẫn an toàn. Máy chưa có driver NVIDIA: chạy deploy/gpu-host/setup.sh trước (bước 1 cài driver).
 

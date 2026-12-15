@@ -62,10 +62,11 @@ public class SourceDocumentService {
         log.info("[document-service] upload file lên S3: {} cho user: {}", file.getOriginalFilename(), userId);
 
         String fileName = file.getOriginalFilename();
-        // The web page only offers PDF and DOCX; a direct API call must not store anything else.
+        // Source documents are PDF or DOCX, and the slide editor uploads its pictures here too; a
+        // direct API call must not store anything else.
         Integer fileType = determineFileType(fileName);
-        if (fileName == null || fileType.equals(Constants.DOCUMENT_TYPE.TEXT_PROMPT)) {
-            throw new AppException(ErrorCode.INVALID_KEY, "Chỉ nhận tài liệu PDF hoặc DOCX.");
+        if (fileName == null || (fileType.equals(Constants.DOCUMENT_TYPE.TEXT_PROMPT) && !isEditorImage(fileName))) {
+            throw new AppException(ErrorCode.INVALID_KEY, "Chỉ nhận tài liệu PDF, DOCX hoặc ảnh PNG, JPG, WebP, GIF.");
         }
         String s3Key = "documents/" + userId + "/" + UUID.randomUUID() + "_" + fileName;
 
@@ -258,6 +259,10 @@ public class SourceDocumentService {
             log.error("Could not extract S3 key from URL: {}", url);
             return null;
         }
+    }
+
+    private boolean isEditorImage(String fileName) {
+        return fileName.toLowerCase().matches(".*\\.(png|jpe?g|webp|gif)");
     }
 
     private Integer determineFileType(String fileName) {
